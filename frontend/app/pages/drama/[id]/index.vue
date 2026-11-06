@@ -4,7 +4,7 @@
     <span v-if="!error">正在进入工作台…</span>
     <template v-else>
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="navigateTo('/')">返回项目列表</button>
+      <button type="button" class="btn" @click="navigateTo('/projects')">返回项目列表</button>
     </template>
   </div>
 </template>

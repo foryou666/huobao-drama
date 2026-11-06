@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { desc, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, created, badRequest, notFound, forbidden, now } from '../utils/response.js'
 import { generateImage } from '../services/image-generation.js'
@@ -32,7 +32,6 @@ import {
   JIMENG_IMAGE_DEFAULT_ASPECT,
   JIMENG_IMAGE_QUANTITIES,
   JIMENG_IMAGE_DEFAULT_QUANTITY,
-  JIMENG_STUDIO_IMAGE_MODEL_DREAM50_PRO,
   JIMENG_STUDIO_IMAGE_MODEL_LABEL,
   encodeJimengImageQuality,
   isJimengDream50ProModel,
@@ -42,10 +41,11 @@ import {
   resolveJimengImageSize,
 } from '../constants/jimeng-web-image.js'
 import { listJimengWebSessions } from '../services/jimeng-web-session.js'
-import { resolveActiveTeamId } from '../services/team-access.js'
+import { resolveActiveTeamId, assertDramaAccess } from '../services/team-access.js'
 import { getTeamMemberUserIds } from '../services/team-audit.js'
 import { attachGeneratedImageToEntity } from '../services/image-entity-attach.js'
-import { listImageLedger, invalidateImageOwnerMapsCache } from '../services/image-ledger.js'
+import { listImageLedger, invalidateImageOwnerMapsCache, userCanAccessImageRecord, userCanMutateImageRecord } from '../services/image-ledger.js'
+import { listImageShowcase } from '../services/platform-showcase.js'
 import { toSnakeCase } from '../utils/transform.js'
 import { resolveDisplayMediaUrl } from '../utils/media-display-url.js'
 import { getImageSizeForAspectRatio } from '../utils/image-size.js'
@@ -53,6 +53,27 @@ import { getMaxImageReferenceCount } from '../utils/image-reference-limits.js'
 import { supportsImageReference, imageReferenceSupportHint } from '../utils/image-reference-support.js'
 import { sanitizeUserFacingProviderError } from '../utils/provider-error-sanitize.js'
 import { canViewAllImageStudio } from '../utils/image-studio-access.js'
+import { isInfiniteCanvasClient, CLIENT_SOURCE_INFINITE_CANVAS } from '../utils/client-source.js'
+import {
+  COMFY_QWEN_1K_MAX_SIDE,
+  COMFY_QWEN_ASPECT_RATIOS,
+  COMFY_QWEN_CREDIT_ACTIONS,
+  COMFY_QWEN_DEFAULT_ASPECT_RATIO,
+  COMFY_QWEN_DEFAULT_RESOLUTION,
+  COMFY_QWEN_IMAGE_MODEL,
+  COMFY_QWEN_IMAGE_MODEL_LABEL,
+  COMFY_QWEN_MAX_REFERENCE_IMAGES,
+  COMFY_QWEN_MAX_SIDE,
+  COMFY_QWEN_MIN_SIDE,
+  COMFY_QWEN_RESOLUTIONS,
+  canUseComfyQwen,
+  comfyQwenSizeFor,
+  isComfyQwenImageModel,
+  normalizeComfyQwenAspectRatio,
+  parseComfyQwenSize,
+  type ComfyQwenResolution,
+} from '../constants/comfy-qwen.js'
+import type { Context } from 'hono'
 
 const app = new Hono()
 
@@ -88,12 +109,150 @@ function formatImageRecord(row: typeof schema.imageGenerations.$inferSelect | nu
   })
 }
 
+function parseOptionalInt(raw: unknown): number | undefined | null {
+  if (raw == null || String(raw).trim() === '') return undefined
+  const n = Number(raw)
+  return Number.isInteger(n) ? n : null
+}
+
+function comfyQwenCreditCost(resolution: ComfyQwenResolution): number {
+  return resolution === '2k'
+    ? (getActionCost(CREDIT_ACTIONS.IMAGE_GENERATE_APIMART_2K) || APIMART_IMAGE_2K_CREDIT_COST)
+    : (getActionCost(CREDIT_ACTIONS.IMAGE_GENERATE_APIMART_1K) || APIMART_IMAGE_1K_CREDIT_COST)
+}
+
+/** 通道14 · 局域网 Qwen-Image：独立分支，不走上游路由；按 Image 2 同档价扣费 */
+async function generateComfyQwenImage(c: Context, body: Record<string, any>) {
+  const user = getAuthUser(c)
+  if (!canUseComfyQwen(user)) return forbidden(c, '该图片模型暂未开放')
+
+  const aspectRaw = String(body.aspect_ratio || '').trim()
+  const aspect = aspectRaw ? normalizeComfyQwenAspectRatio(aspectRaw) : COMFY_QWEN_DEFAULT_ASPECT_RATIO
+  if (!aspect) return badRequest(c, `比例仅支持 ${COMFY_QWEN_ASPECT_RATIOS.join(' / ')}`)
+
+  const width = parseOptionalInt(body.width)
+  const height = parseOptionalInt(body.height)
+  if (width === null || height === null) return badRequest(c, 'width / height 须为整数')
+  let explicit = width && height ? { width, height } : null
+  if (!explicit && (width || height)) return badRequest(c, 'width 与 height 须同时提供')
+  if (!explicit && body.size) {
+    explicit = parseComfyQwenSize(String(body.size))
+    if (!explicit) return badRequest(c, 'size 格式应为 宽x高')
+  }
+  if (explicit && [explicit.width, explicit.height].some(v => v < COMFY_QWEN_MIN_SIDE || v > COMFY_QWEN_MAX_SIDE)) {
+    return badRequest(c, `宽高须在 ${COMFY_QWEN_MIN_SIDE}–${COMFY_QWEN_MAX_SIDE} 之间`)
+  }
+
+  const resolutionRaw = String(body.resolution || '').trim()
+  const requestedResolution = resolutionRaw ? parseStudioImageResolution(resolutionRaw) : COMFY_QWEN_DEFAULT_RESOLUTION
+  if (!requestedResolution) return badRequest(c, '分辨率仅支持 1k 或 2k')
+  const resolution: ComfyQwenResolution = explicit
+    ? (Math.max(explicit.width, explicit.height) > COMFY_QWEN_1K_MAX_SIDE ? '2k' : '1k')
+    : requestedResolution
+  const tierDims = comfyQwenSizeFor(aspect, resolution)
+  // 2K 以显式宽高下发，worker 走「显式尺寸优先」即可
+  const sendDims = explicit || (resolution === '2k' ? tierDims : null)
+  const dims = sendDims || tierDims
+
+  const seed = parseOptionalInt(body.seed)
+  if (seed === null || (seed != null && seed < 0)) return badRequest(c, 'seed 须为非负整数')
+
+  const referenceImages = Array.isArray(body.reference_images)
+    ? body.reference_images.map(String).filter(Boolean)
+    : []
+  if (referenceImages.length > COMFY_QWEN_MAX_REFERENCE_IMAGES) {
+    return badRequest(c, `参考图最多 ${COMFY_QWEN_MAX_REFERENCE_IMAGES} 张`)
+  }
+
+  const isStudio = !body.storyboard_id
+  const fromInfiniteCanvas = isInfiniteCanvasClient(body)
+  let dramaId: number | undefined = body.drama_id ? Number(body.drama_id) : undefined
+  if (body.storyboard_id && !dramaId) {
+    const [sb] = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, Number(body.storyboard_id))).all()
+    if (sb) {
+      const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId)).all()
+      if (ep) dramaId = ep.dramaId
+    }
+  }
+  const imageType = fromInfiniteCanvas
+    ? CLIENT_SOURCE_INFINITE_CANVAS
+    : (body.image_type || (isStudio ? 'studio' : undefined))
+  const resourceType = fromInfiniteCanvas ? 'infinite_canvas' : (isStudio ? 'image_studio' : 'storyboard')
+  const resourceId = body.storyboard_id ? Number(body.storyboard_id) : undefined
+  const summary = `${fromInfiniteCanvas ? '无限画布图片生成' : (isStudio ? '工作台图片生成' : '生成镜头图')} · ${COMFY_QWEN_IMAGE_MODEL_LABEL} ${resolution.toUpperCase()}`
+
+  const billed = tryChargeUser(c, COMFY_QWEN_CREDIT_ACTIONS[resolution], {
+    flatCost: comfyQwenCreditCost(resolution),
+    summary,
+    dramaId,
+    resourceType,
+    resourceId,
+    metadata: { image_model: COMFY_QWEN_IMAGE_MODEL, image_provider: 'comfy_qwen', image_resolution: resolution },
+  })
+  if (billed.error) return billed.error
+  const txId = Number(billed.charge.transactionId)
+  const linkedTxId = Number.isFinite(txId) && txId > 0 ? txId : undefined
+
+  let id: number
+  try {
+    id = await generateImage({
+      storyboardId: body.storyboard_id,
+      dramaId,
+      sceneId: body.scene_id,
+      characterId: body.character_id,
+      prompt: String(body.prompt),
+      model: COMFY_QWEN_IMAGE_MODEL,
+      size: `${dims.width}x${dims.height}`,
+      resolution,
+      referenceImages: referenceImages.length ? referenceImages : undefined,
+      frameType: body.frame_type,
+      imageType,
+      comfyQwen: true,
+      negativePrompt: body.negative_prompt ? String(body.negative_prompt) : undefined,
+      seed: seed ?? undefined,
+      width: sendDims?.width,
+      height: sendDims?.height,
+      creditTransactionId: linkedTxId,
+    })
+  } catch (err: any) {
+    // 任务未入队，失败退款由此处负责；入队后由任务自身失败/超时退款
+    if (linkedTxId) {
+      tryRefundCharge(linkedTxId, { summary: '图片生成失败退款', dramaId, resourceType, resourceId, metadata: { reason: err.message } })
+    }
+    logTaskError('ImageAPI', 'generate-comfy-qwen', { error: err.message })
+    return badRequest(c, sanitizeUserFacingProviderError(err.message))
+  }
+
+  const [record] = db.select().from(schema.imageGenerations).where(eq(schema.imageGenerations.id, id)).all()
+  const formatted = formatImageRecord(record)
+  logActivity(user, {
+    action: fromInfiniteCanvas ? 'image.generate.canvas' : 'image.generate',
+    summary,
+    resourceType,
+    resourceId,
+    dramaId,
+    creditCost: billed.charge.cost,
+    metadata: { generation_id: id, image_type: imageType, aspect_ratio: aspect, resolution, credit_tx_ids: linkedTxId ? [linkedTxId] : [], studio: isStudio },
+  })
+  invalidateImageOwnerMapsCache()
+  return created(c, {
+    ...formatted,
+    items: [formatted],
+    quantity: 1,
+    credits_balance: billed.charge.balance,
+    credit_cost: billed.charge.cost,
+    client_source: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : undefined,
+  })
+}
+
 // POST /images — Generate image
 app.post('/', async (c) => {
   const body = await c.req.json()
   if (!body.prompt) return badRequest(c, 'prompt is required')
+  if (isComfyQwenImageModel(body.model)) return generateComfyQwenImage(c, body)
 
   const isStudio = !body.storyboard_id
+  const fromInfiniteCanvas = isInfiniteCanvasClient(body)
 
   let imageConfig
   try {
@@ -108,6 +267,9 @@ app.post('/', async (c) => {
     model = resolveImageModel(body, imageConfig)
   } catch (err: any) {
     return badRequest(c, err.message || '无效的图片模型')
+  }
+  if (isJimengDream50ProModel(model) || isJimengDream50ProModel(String(body.model || ''))) {
+    return badRequest(c, 'dream5.0 pro 已下线，请使用 Image 2')
   }
 
   imageConfig = resolveImageConfig(body, model) || imageConfig
@@ -139,10 +301,15 @@ app.post('/', async (c) => {
   }
 
   const billingResolution = resolution || (isStudio ? (dreamModel ? JIMENG_IMAGE_DEFAULT_RESOLUTION : '1k') : undefined)
+  const chargeSummary = fromInfiniteCanvas
+    ? '无限画布图片生成'
+    : (isStudio ? '工作台图片生成' : '生成镜头图')
   const chargeContext = {
-    summary: isStudio ? '工作台图片生成' : '生成镜头图',
+    summary: chargeSummary,
     dramaId: body.drama_id ? Number(body.drama_id) : undefined,
-    resourceType: isStudio ? 'image_studio' : 'storyboard',
+    resourceType: fromInfiniteCanvas
+      ? 'infinite_canvas'
+      : (isStudio ? 'image_studio' : 'storyboard'),
     resourceId: body.storyboard_id ? Number(body.storyboard_id) : undefined,
   }
 
@@ -197,7 +364,10 @@ app.post('/', async (c) => {
       }
     }
 
-    const imageType = body.image_type || (isStudio ? 'studio' : undefined)
+    // 无限画布单独 image_type，避免混进图片工作台 studio 列表；生成记录仍可查
+    const imageType = fromInfiniteCanvas
+      ? CLIENT_SOURCE_INFINITE_CANVAS
+      : (body.image_type || (isStudio ? 'studio' : undefined))
 
     logTaskStart('ImageAPI', 'generate', {
       storyboardId: body.storyboard_id,
@@ -207,6 +377,7 @@ app.post('/', async (c) => {
       frameType: body.frame_type,
       imageType,
       studio: isStudio,
+      clientSource: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : null,
       quantity,
       aspectRatio: dreamModel ? dreamAspect : body.aspect_ratio,
     })
@@ -227,7 +398,7 @@ app.post('/', async (c) => {
           ...chargeContext,
           dramaId,
           summary: quantity > 1
-            ? `${isStudio ? '工作台图片生成' : '生成镜头图'}（${i + 1}/${quantity}）`
+            ? `${chargeSummary}（${i + 1}/${quantity}）`
             : chargeContext.summary,
         },
         imageConfig?.provider,
@@ -269,11 +440,13 @@ app.post('/', async (c) => {
     }
 
     logActivity(authUser, {
-      action: 'image.generate',
+      action: fromInfiniteCanvas ? 'image.generate.canvas' : 'image.generate',
       summary: quantity > 1
-        ? `${isStudio ? '工作台图片生成' : '生成镜头图片'} ×${quantity}`
-        : (isStudio ? '工作台图片生成' : '生成镜头图片'),
-      resourceType: isStudio ? 'image_studio' : 'storyboard',
+        ? `${chargeSummary} ×${quantity}`
+        : chargeSummary,
+      resourceType: fromInfiniteCanvas
+        ? 'infinite_canvas'
+        : (isStudio ? 'image_studio' : 'storyboard'),
       resourceId: body.storyboard_id ? Number(body.storyboard_id) : undefined,
       dramaId,
       creditCost: totalCost,
@@ -284,6 +457,7 @@ app.post('/', async (c) => {
         image_type: imageType,
         credit_tx_ids: linkedTxIds,
         studio: isStudio,
+        client_source: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : undefined,
         quantity,
         aspect_ratio: dreamModel ? dreamAspect : body.aspect_ratio,
       },
@@ -296,6 +470,7 @@ app.post('/', async (c) => {
       quantity: records.length,
       credits_balance: lastBalance,
       credit_cost: totalCost,
+      client_source: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : undefined,
     })
   } catch (err: any) {
     for (const txId of pendingRefundTxIds) {
@@ -310,7 +485,7 @@ app.post('/', async (c) => {
   }
 })
 
-const STUDIO_IMAGE_MODELS = ['gpt-image-2', JIMENG_STUDIO_IMAGE_MODEL_DREAM50_PRO] as const
+const STUDIO_IMAGE_MODELS = ['gpt-image-2'] as const
 
 function resolveStudioModels() {
   // Image 2 保持首位，作为默认
@@ -319,12 +494,16 @@ function resolveStudioModels() {
 
 function studioModelLabel(id: string): string {
   if (isJimengDream50ProModel(id)) return JIMENG_STUDIO_IMAGE_MODEL_LABEL
-  if (id === 'gpt-image-2') return 'Image 2'
+  // 无限画布 / 工作台对外展示名：不要直接显示 GPT-IMAGE2 / gpt-image-2
+  if (id === 'gpt-image-2') return 'image2'
   return id
 }
 
 function resolveImageModel(body: Record<string, unknown>, config: ReturnType<typeof getActiveConfig>) {
   const requested = String(body.model || '').trim()
+  if (isJimengDream50ProModel(requested)) {
+    throw new Error('dream5.0 pro 已下线，请使用 Image 2')
+  }
   if (!requested) return config?.model || STUDIO_IMAGE_MODELS[0]
   const configured = config?.models?.length
     ? config.models
@@ -374,14 +553,34 @@ app.get('/studio/capabilities', async (c) => {
   const dream2k = getActionCost(CREDIT_ACTIONS.IMAGE_GENERATE_DREAM50_PRO_2K) || DREAM50_PRO_IMAGE_2K_CREDIT_COST
   const dream4k = getActionCost(CREDIT_ACTIONS.IMAGE_GENERATE_DREAM50_PRO_4K) || DREAM50_PRO_IMAGE_4K_CREDIT_COST
   const jimengReady = listJimengWebSessions().length > 0
+  const comfyQwenOptions = canUseComfyQwen(user)
+    ? [{
+        id: COMFY_QWEN_IMAGE_MODEL,
+        label: COMFY_QWEN_IMAGE_MODEL_LABEL,
+        default: false,
+        available: true,
+        resolutions: COMFY_QWEN_RESOLUTIONS.map(res => ({
+          id: res,
+          label: res.toUpperCase(),
+          credit_cost: comfyQwenCreditCost(res),
+        })),
+        default_resolution: COMFY_QWEN_DEFAULT_RESOLUTION,
+        aspect_ratios: [...COMFY_QWEN_ASPECT_RATIOS],
+        default_aspect_ratio: COMFY_QWEN_DEFAULT_ASPECT_RATIO,
+        quantities: [1],
+        default_quantity: 1,
+        max_reference_images: COMFY_QWEN_MAX_REFERENCE_IMAGES,
+        supports_reference: true,
+      }]
+    : []
   return success(c, {
     max_reference_images: maxReferenceImages,
     supports_reference: config ? supportsImageReference(config.provider, defaultModel) : false,
     reference_hint: imageReferenceSupportHint(),
     provider: config?.provider || null,
     model: defaultModel,
-    models: studioModels,
-    model_options: studioModels.map(id => {
+    models: [...studioModels, ...comfyQwenOptions.map(item => item.id)],
+    model_options: [...studioModels.map(id => {
       const dream = isJimengDream50ProModel(id)
       return {
         id,
@@ -407,7 +606,7 @@ app.get('/studio/capabilities', async (c) => {
         max_reference_images: dream ? 10 : maxReferenceImages,
         supports_reference: true,
       }
-    }),
+    }), ...comfyQwenOptions],
     resolutions: STUDIO_IMAGE_RESOLUTIONS.map(id => ({
       id,
       label: id.toUpperCase(),
@@ -457,6 +656,17 @@ app.get('/admin/records', async (c) => {
   })
 
   return success(c, result)
+})
+
+// GET /images/showcase — 平台最新成图（只读，供新用户空页展示）
+app.get('/showcase', async (c) => {
+  getAuthUser(c)
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined
+  const offset = c.req.query('offset') ? Number(c.req.query('offset')) : undefined
+  return success(c, listImageShowcase({
+    limit: Number.isFinite(limit) ? limit : undefined,
+    offset: Number.isFinite(offset) ? offset : undefined,
+  }))
 })
 
 // GET /images/ledger — 图片生成流水
@@ -516,16 +726,41 @@ app.get('/ledger', async (c) => {
   return success(c, result)
 })
 
-// GET /images — List by storyboard_id or drama_id
+// GET /images — List by storyboard_id or drama_id（须有剧本访问权）
 app.get('/', async (c) => {
+  const user = getAuthUser(c)
   const storyboardId = c.req.query('storyboard_id')
   const dramaId = c.req.query('drama_id')
 
-  let rows = db.select().from(schema.imageGenerations).all()
+  if (!storyboardId && !dramaId) {
+    if (user.role !== 'admin') return badRequest(c, '请指定 drama_id 或 storyboard_id')
+  }
 
-  if (storyboardId) rows = rows.filter(r => r.storyboardId === Number(storyboardId))
-  if (dramaId) rows = rows.filter(r => r.dramaId === Number(dramaId))
-  rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+  if (dramaId) {
+    const id = Number(dramaId)
+    if (!Number.isFinite(id) || id <= 0) return badRequest(c, 'invalid drama_id')
+    const { error } = assertDramaAccess(c, id, user)
+    if (error) return error
+  }
+
+  if (storyboardId) {
+    const sbId = Number(storyboardId)
+    if (!Number.isFinite(sbId) || sbId <= 0) return badRequest(c, 'invalid storyboard_id')
+    const [sb] = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, sbId)).all()
+    if (!sb) return badRequest(c, '分镜不存在')
+    const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId)).all()
+    if (!ep) return badRequest(c, '集不存在')
+    const { error } = assertDramaAccess(c, ep.dramaId, user)
+    if (error) return error
+  }
+
+  const conditions = []
+  if (storyboardId) conditions.push(eq(schema.imageGenerations.storyboardId, Number(storyboardId)))
+  if (dramaId) conditions.push(eq(schema.imageGenerations.dramaId, Number(dramaId)))
+  const rows = db.select().from(schema.imageGenerations)
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(desc(schema.imageGenerations.createdAt), desc(schema.imageGenerations.id))
+    .all()
 
   return success(c, rows.map(row => formatImageRecord(row)))
 })
@@ -640,14 +875,23 @@ app.delete('/:id/pin', async (c) => {
 app.get('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   if (!Number.isFinite(id)) return badRequest(c, 'invalid id')
+  const user = getAuthUser(c)
   const [row] = db.select().from(schema.imageGenerations)
     .where(eq(schema.imageGenerations.id, id)).all()
+  if (!row) return success(c, null)
+  if (!userCanAccessImageRecord(row, user)) return forbidden(c, '无权访问该图片')
   return success(c, formatImageRecord(row))
 })
 
 // DELETE /images/:id
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, 'invalid id')
+  const user = getAuthUser(c)
+  const [row] = db.select().from(schema.imageGenerations)
+    .where(eq(schema.imageGenerations.id, id)).all()
+  if (!row) return success(c)
+  if (!userCanMutateImageRecord(row, user)) return forbidden(c, '无权删除该图片')
   db.delete(schema.imageGenerations).where(eq(schema.imageGenerations.id, id)).run()
   return success(c)
 })

@@ -1,13 +1,18 @@
 import { Hono } from 'hono'
-import { success, badRequest } from '../utils/response.js'
+import { success, badRequest, forbidden } from '../utils/response.js'
 import { requireAuth, requireAdmin, getAuthUser, type AuthVariables } from '../middleware/auth.js'
 import {
   getUserBalance,
   grantCredits,
+  deductCredits,
+  clearCredits,
   listCreditPricing,
   listCreditTransactions,
   updateCreditPricing,
 } from '../services/credits.js'
+import { buildPricingCatalog } from '../services/pricing-catalog.js'
+import { userCanSeeSpecialOffer, userIsSpecialInviteMember } from '../services/special-offer-access.js'
+import { buildSpecialOfferPriceHighlights } from '../services/special-offer-price-sheet.js'
 import {
   getAistarslabChannelEnabledMap,
   setAistarslabChannelEnabled,
@@ -36,13 +41,29 @@ app.get('/transactions', (c) => {
   const team = c.req.query('team') === '1'
   const teamId = c.req.query('team_id') ? Number(c.req.query('team_id')) : undefined
   const userIdParam = c.req.query('user_id') ? Number(c.req.query('user_id')) : undefined
+  const adminOnly = c.req.query('admin_only') === '1'
+  const actionsRaw = String(c.req.query('actions') || '').trim()
+  const actions = actionsRaw
+    ? actionsRaw.split(',').map((s) => s.trim()).filter(Boolean)
+    : undefined
   const limit = Number(c.req.query('limit') || 50)
   const offset = Number(c.req.query('offset') || 0)
+
+  // 管理员加减明细仅管理员可查
+  if (adminOnly && user.role !== 'admin') {
+    return forbidden(c, '需要管理员权限')
+  }
 
   const resolved = resolveAuditScope(c, user, { all, team, teamId, userId: userIdParam })
   if (!resolved.ok) return resolved.response
   const { scope } = resolved
-  const result = listCreditTransactions({ userIds: scope.userIds, limit, offset })
+  const result = listCreditTransactions({
+    userIds: scope.userIds,
+    limit,
+    offset,
+    adminOnly,
+    actions,
+  })
   return success(c, { ...result, scope: scope.mode, team_id: scope.teamId ?? null })
 })
 
@@ -51,6 +72,30 @@ app.get('/pricing', (c) => success(c, {
   aistarslab_channel_enabled: getAistarslabChannelEnabledMap(),
   chengmeng_model_enabled: getChengmengModelEnabledMap(),
 }))
+
+/** 价格表只对能看到特价通道的账号开放。专用链接用户只看特价价目。 */
+app.get('/pricing-catalog', (c) => {
+  const user = getAuthUser(c)
+  if (!userCanSeeSpecialOffer(user.id)) return forbidden(c, '价格表不可用')
+  const highlights = buildSpecialOfferPriceHighlights()
+  if (userIsSpecialInviteMember(user.id)) {
+    const items = highlights.reduce((n, block) => n + block.lines.length, 0)
+    return success(c, {
+      audience: 'special',
+      highlights,
+      groups: [],
+      stats: { groups: highlights.length, items },
+      note: '',
+    })
+  }
+  const catalog = buildPricingCatalog()
+  catalog.groups = catalog.groups.filter((g) => g.id !== 'video-special' && g.id !== 'video-special-2')
+  catalog.stats = {
+    groups: catalog.groups.length,
+    items: catalog.groups.reduce((n, g) => n + g.items.length, 0),
+  }
+  return success(c, { ...catalog, audience: 'full', highlights })
+})
 
 app.put('/chengmeng-models/:modelId/enabled', requireAdmin, async (c) => {
   const modelId = String(c.req.param('modelId') || '').trim()
@@ -94,15 +139,24 @@ app.put('/pricing/:action', requireAdmin, async (c) => {
   return success(c)
 })
 
+function assertActiveCreditTarget(userId: number) {
+  const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  if (!user) return { ok: false as const, message: '用户不存在' }
+  if (!user.isActive) return { ok: false as const, message: '该用户已冻结，无法调整积分' }
+  return { ok: true as const, user }
+}
+
 app.post('/grant', requireAdmin, async (c) => {
   const body = await c.req.json()
   const userId = Number(body.user_id)
   const amount = Number(body.amount)
   if (!userId) return badRequest(c, 'user_id is required')
+  const targetCheck = assertActiveCreditTarget(userId)
+  if (!targetCheck.ok) return badRequest(c, targetCheck.message)
   const admin = getAuthUser(c)
   const result = grantCredits(userId, amount, admin.id, body.summary)
   if (!result.ok) return badRequest(c, result.message || '充值失败')
-  const [targetUser] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  const targetUser = targetCheck.user
   const targetName = targetUser?.displayName || targetUser?.username
   const grantSummary = body.summary
     || (targetName
@@ -116,6 +170,58 @@ app.post('/grant', requireAdmin, async (c) => {
     metadata: { amount, balance: result.balance },
   })
   return success(c, { balance: result.balance, transaction_id: result.transactionId })
+})
+
+app.post('/deduct', requireAdmin, async (c) => {
+  const body = await c.req.json()
+  const userId = Number(body.user_id)
+  const amount = Number(body.amount)
+  if (!userId) return badRequest(c, 'user_id is required')
+  const targetCheck = assertActiveCreditTarget(userId)
+  if (!targetCheck.ok) return badRequest(c, targetCheck.message)
+  const admin = getAuthUser(c)
+  const result = deductCredits(userId, amount, admin.id, body.summary)
+  if (!result.ok) return badRequest(c, result.message || '扣减失败')
+  const targetUser = targetCheck.user
+  const targetName = targetUser?.displayName || targetUser?.username
+  const deductSummary = body.summary
+    || (targetName
+      ? `为用户 #${userId}（${targetName}）扣减 ${amount} 积分`
+      : `为用户 #${userId} 扣减 ${amount} 积分`)
+  logActivity(admin, {
+    action: 'credits.deduct',
+    summary: deductSummary,
+    resourceType: 'user',
+    resourceId: userId,
+    metadata: { amount, balance: result.balance },
+  })
+  return success(c, { balance: result.balance, transaction_id: result.transactionId })
+})
+
+app.post('/clear', requireAdmin, async (c) => {
+  const body = await c.req.json()
+  const userId = Number(body.user_id)
+  if (!userId) return badRequest(c, 'user_id is required')
+  const targetCheck = assertActiveCreditTarget(userId)
+  if (!targetCheck.ok) return badRequest(c, targetCheck.message)
+  const admin = getAuthUser(c)
+  const result = clearCredits(userId, admin.id, body.summary)
+  if (!result.ok) return badRequest(c, result.message || '清零失败')
+  const targetUser = targetCheck.user
+  const targetName = targetUser?.displayName || targetUser?.username
+  const clearedAmount = result.cost
+  const clearSummary = body.summary
+    || (targetName
+      ? `为用户 #${userId}（${targetName}）清零积分（${clearedAmount} 积分）`
+      : `为用户 #${userId} 清零积分（${clearedAmount} 积分）`)
+  logActivity(admin, {
+    action: 'credits.clear',
+    summary: clearSummary,
+    resourceType: 'user',
+    resourceId: userId,
+    metadata: { cleared: clearedAmount, balance: result.balance },
+  })
+  return success(c, { balance: result.balance, cleared: clearedAmount, transaction_id: result.transactionId })
 })
 
 export default app

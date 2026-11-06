@@ -208,7 +208,7 @@
             <template v-else-if="selectedNode.type === 'tts'">
               <p class="dim">
                 <strong>直接朗读小说原文</strong>，不改写。使用 RunningHub IndexTTS2。
-                无参考音色时可「自动匹配」：根据角色外貌/性格推断音色画像，再从音色库挑选最接近的参考音频。
+                新项目可直接选「系统」内置音色；也可「自动匹配」或上传项目参考音频（3~10 秒 MP3）。
               </p>
 
               <div class="narration-voice-section">
@@ -305,8 +305,10 @@
                 :voices="voiceAssets"
                 :selected="selectedNarratorAssetRef"
                 :max="1"
+                :drama-id="job?.drama_id || job?.dramaId || null"
                 @close="voicePickerOpen = false"
                 @confirm="onNarratorVoicePicked"
+                @change="voiceAssets = $event"
               />
             </template>
 
@@ -1045,13 +1047,9 @@ async function loadVoiceAssets() {
     const dramaId = job.value?.drama_id || job.value?.dramaId
     const params = { type: 'voice' }
     if (dramaId) params.drama_id = Number(dramaId)
-    let res = await assetAPI.list(params)
-    let list = Array.isArray(res) ? res : (res?.items || [])
-    if (!list.length && dramaId) {
-      res = await assetAPI.list({ type: 'voice' })
-      list = Array.isArray(res) ? res : (res?.items || [])
-    }
-    voiceAssets.value = list
+    // type=voice 时后端会附带 source_type=system 的全局内置音色
+    const res = await assetAPI.list(params)
+    voiceAssets.value = Array.isArray(res) ? res : (res?.items || [])
   } catch {
     voiceAssets.value = []
   } finally {

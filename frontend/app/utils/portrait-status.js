@@ -54,10 +54,30 @@ function candidatePortraitActive(candidate) {
   return true
 }
 
+function candidateSparkPortraitActive(candidate) {
+  if (!candidate) return false
+  const status = String(candidate.spark_hub_asset_status ?? candidate.sparkHubAssetStatus ?? '').toLowerCase()
+  const assetId = candidate.spark_hub_asset_id ?? candidate.sparkHubAssetId
+  if (!assetId || (status && status !== 'active')) return false
+  const certified = normalizePortraitPath(
+    candidate.spark_hub_certified_url ?? candidate.sparkHubCertifiedUrl ?? candidate.url,
+  )
+  const current = normalizePortraitPath(candidate.url)
+  if (certified && current && !pathsLikelySame(certified, current)) return false
+  return true
+}
+
 export function isCharacterPortraitActive(char) {
   if (!char) return false
   const status = String(char.seedance_asset_status ?? char.seedanceAssetStatus ?? '').toLowerCase()
   const assetId = char.seedance_asset_id ?? char.seedanceAssetId
+  return status === 'active' && !!assetId
+}
+
+export function isCharacterSparkPortraitActive(char) {
+  if (!char) return false
+  const status = String(char.spark_hub_asset_status ?? char.sparkHubAssetStatus ?? '').toLowerCase()
+  const assetId = char.spark_hub_asset_id ?? char.sparkHubAssetId
   return status === 'active' && !!assetId
 }
 
@@ -74,8 +94,25 @@ export function isOutfitPortraitActive(outfit) {
   return true
 }
 
+export function isOutfitSparkPortraitActive(outfit) {
+  if (!outfit) return false
+  const candidates = outfit.candidates || []
+  if (candidates.some(candidateSparkPortraitActive)) return true
+  const status = String(outfit.spark_hub_asset_status ?? outfit.sparkHubAssetStatus ?? '').toLowerCase()
+  const assetId = outfit.spark_hub_asset_id ?? outfit.sparkHubAssetId
+  if (!assetId || (status && status !== 'active')) return false
+  const certified = normalizePortraitPath(outfit.spark_hub_certified_url ?? outfit.sparkHubCertifiedUrl ?? outfit.url)
+  const current = normalizePortraitPath(outfit.url)
+  if (certified && current && !pathsLikelySame(certified, current)) return false
+  return true
+}
+
 export function isCandidatePortraitActive(candidate) {
   return candidatePortraitActive(candidate)
+}
+
+export function isCandidateSparkPortraitActive(candidate) {
+  return candidateSparkPortraitActive(candidate)
 }
 
 export function isCharacterPrimaryImagePath(char, imageUrl) {
@@ -104,14 +141,16 @@ export function findCandidateForImagePath(char, imageUrl) {
   return null
 }
 
-/** 该图是否会在通道2提交时改写为 asset:// */
+/** 该图是否会在通道2/通道10提交时改写为 asset://（任一通道已认证即标「已认证」） */
 export function isCertifiedPortraitImage(char, imageUrl) {
   if (!char || !imageUrl) return false
   if (isCharacterPortraitActive(char) && isCharacterPrimaryImagePath(char, imageUrl)) return true
+  if (isCharacterSparkPortraitActive(char) && isCharacterPrimaryImagePath(char, imageUrl)) return true
   const found = findCandidateForImagePath(char, imageUrl)
-  if (found && candidatePortraitActive(found.candidate)) return true
+  if (found && (candidatePortraitActive(found.candidate) || candidateSparkPortraitActive(found.candidate))) return true
   const outfit = findOutfitForImagePath(char, imageUrl)
-  return !!(outfit && isOutfitPortraitActive(outfit) && pathsLikelySame(outfit.url, imageUrl))
+  if (!outfit || !pathsLikelySame(outfit.url, imageUrl)) return false
+  return !!(isOutfitPortraitActive(outfit) || isOutfitSparkPortraitActive(outfit))
 }
 
 export function portraitStatusLabel(char) {

@@ -167,6 +167,7 @@ function formatVideoUpscaleJobBase(row: typeof schema.videoUpscaleJobs.$inferSel
     output_video_path: row.outputVideoPath,
     output_video_url: row.outputVideoPath ? `/${row.outputVideoPath}` : null,
     remote_task_id: row.remoteTaskId,
+    instance_type: row.instanceType ?? null,
     duration_sec: row.durationSec,
     file_size: row.fileSize,
     credit_transaction_id: row.creditTransactionId,
@@ -311,10 +312,34 @@ export async function processVideoUpscaleJob(jobId: number) {
   if (!early) return
   if (early.status === 'completed') return
 
-  // 通道8 橙星原生超分（2K）：不走 RunningHub
+  // 通道8 橙星原生超分（2K）/ 去字幕：不走 RunningHub
   const { isFunshionEnhanceInstance, processFunshionEnhanceJob } = await import('./funshion-web-enhance.js')
   if (isFunshionEnhanceInstance(early.instanceType)) {
     await processFunshionEnhanceJob(jobId)
+    return
+  }
+  const {
+    isFunshionSubtitleEraseInstance,
+    processFunshionSubtitleEraseJob,
+  } = await import('./funshion-web-subtitle-erase.js')
+  if (isFunshionSubtitleEraseInstance(early.instanceType)) {
+    await processFunshionSubtitleEraseJob(jobId)
+    return
+  }
+  const {
+    isRunningHubVideoSubtitleEraseInstance,
+    processRunningHubVideoSubtitleEraseJob,
+  } = await import('./video-upscale-runninghub-subtitle-erase.js')
+  if (isRunningHubVideoSubtitleEraseInstance(early.instanceType)) {
+    await processRunningHubVideoSubtitleEraseJob(jobId)
+    return
+  }
+  const {
+    isVolcEnhanceGenerativeInstance,
+    processVolcEnhanceJob,
+  } = await import('./video-upscale-volc-enhance.js')
+  if (isVolcEnhanceGenerativeInstance(early.instanceType)) {
+    await processVolcEnhanceJob(jobId)
     return
   }
 

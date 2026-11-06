@@ -154,13 +154,17 @@ function resolveDramaCovers(drama: typeof schema.dramas.$inferSelect, boardThumb
   const raw = meta.covers && typeof meta.covers === 'object' ? meta.covers : {}
   const cover34 = String(raw['3:4'] || '').trim() || null
   const cover43 = String(raw['4:3'] || '').trim() || null
+  const cover23 = String(raw['2:3'] || '').trim() || null
+  const cover710 = String(raw['7:10'] || '').trim() || null
   // 旧数据只有 thumbnail 时，视为竖版 3:4 保留
   const fallback = String(drama.thumbnail || boardThumbnail || '').trim() || null
   const covers = {
     '3:4': cover34 || fallback,
     '4:3': cover43,
+    '2:3': cover23,
+    '7:10': cover710,
   }
-  const coverUrl = covers['3:4'] || covers['4:3'] || null
+  const coverUrl = covers['3:4'] || covers['2:3'] || covers['7:10'] || covers['4:3'] || null
   return { covers, cover_url: coverUrl }
 }
 
@@ -195,6 +199,8 @@ export async function listAccessibleBoards(user: AuthUser, activeTeamId: number 
       cover_url: coverUrl,
       cover_3_4: covers['3:4'],
       cover_4_3: covers['4:3'],
+      cover_2_3: covers['2:3'],
+      cover_7_10: covers['7:10'],
       covers,
       thumbnail: coverUrl,
       episode_count: Array.isArray(extra.episodes) ? extra.episodes.length : (extra.total_episodes || 0),

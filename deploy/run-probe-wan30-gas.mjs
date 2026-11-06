@@ -1,0 +1,44 @@
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
+import { Client } from 'ssh2'
+
+const deployDir = path.dirname(fileURLToPath(import.meta.url))
+const text = fs.readFileSync(path.join(deployDir, '.env'), 'utf8')
+for (const line of text.split(/\r?\n/)) {
+  const m = line.match(/^([^#=]+)=(.*)$/)
+  if (m && !process.env[m[1].trim()]) process.env[m[1].trim()] = m[2].trim()
+}
+const APP = process.env.DEPLOY_APP_DIR || '/opt/hongguoduanju'
+const cfg = {
+  host: process.env.DEPLOY_SSH_HOST || '8.160.163.57',
+  port: Number(process.env.DEPLOY_SSH_PORT || 22),
+  username: process.env.DEPLOY_SSH_USER || 'root',
+  password: process.env.DEPLOY_SSH_PASSWORD || '',
+}
+const conn = new Client()
+await new Promise((resolve, reject) => {
+  conn.on('ready', resolve).on('error', reject).connect({ ...cfg, readyTimeout: 60000 })
+})
+function exec(command) {
+  return new Promise((resolve, reject) => {
+    conn.exec(command, (err, stream) => {
+      if (err) return reject(err)
+      let out = '', errOut = ''
+      stream.on('data', (d) => { out += d; process.stdout.write(d) })
+      stream.stderr.on('data', (d) => { errOut += d; process.stderr.write(d) })
+      stream.on('close', (code) => code === 0 ? resolve(out) : reject(new Error(errOut || out)))
+    })
+  })
+}
+await new Promise((resolve, reject) => {
+  conn.sftp((err, sftp) => {
+    if (err) return reject(err)
+    sftp.fastPut(path.join(deployDir, '_remote-probe-wan30-gas.mjs'), '/tmp/_remote-probe-wan30-gas.mjs', (e) => {
+      sftp.end()
+      e ? reject(e) : resolve()
+    })
+  })
+})
+await exec(`cp /tmp/_remote-probe-wan30-gas.mjs ${APP}/backend/ && cd ${APP}/backend && APP_DIR=${APP} npx --yes tsx _remote-probe-wan30-gas.mjs`)
+conn.end()

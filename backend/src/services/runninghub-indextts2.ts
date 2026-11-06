@@ -24,6 +24,7 @@ import {
   type RunningHubTtsProfile,
 } from '../constants/runninghub-indextts2.js'
 import { withRunningHubSlot } from './runninghub-concurrency.js'
+import { refundTtsCharges, settleTtsCharges } from './tts-credits.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const STORAGE_ROOT = process.env.STORAGE_PATH || path.resolve(__dirname, '../../../data/static')
@@ -374,6 +375,16 @@ export async function processRunningHubTtsGeneration(id: number) {
       })
       .where(eq(schema.ttsGenerations.id, id))
       .run()
+
+    if (row.userId) {
+      settleTtsCharges({
+        userId: row.userId,
+        resourceType: 'tts_generation',
+        resourceId: id,
+        durationSec: result.durationSec,
+        dramaId: row.dramaId,
+      })
+    }
   } catch (err: any) {
     const message = String(err?.message || err || '配音生成失败')
     db.update(schema.ttsGenerations)
@@ -384,6 +395,9 @@ export async function processRunningHubTtsGeneration(id: number) {
       })
       .where(eq(schema.ttsGenerations.id, id))
       .run()
+    if (row.userId) {
+      refundTtsCharges(row.userId, 'tts_generation', id, '配音失败退款')
+    }
   }
 }
 

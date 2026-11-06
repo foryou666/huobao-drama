@@ -8,7 +8,7 @@
 
         <h1 class="page-title">工作记录</h1>
 
-        <p class="page-desc">查看操作日志、生成记录与积分消耗明细{{ scopeHint }}</p>
+        <p class="page-desc">查看操作日志与积分消耗明细{{ scopeHint }}</p>
 
       </div>
 
@@ -72,8 +72,6 @@
 
       <button type="button" class="record-tab" :class="{ active: tab === 'activity' }" @click="switchTab('activity')">操作记录</button>
 
-      <button type="button" class="record-tab" :class="{ active: tab === 'generations' }" @click="switchTab('generations')">生成记录</button>
-
       <button type="button" class="record-tab" :class="{ active: tab === 'credits' }" @click="switchTab('credits')">积分明细</button>
 
       <button v-if="activeTeamId" type="button" class="record-tab" :class="{ active: tab === 'stats' }" @click="switchTab('stats')">团队统计</button>
@@ -122,7 +120,7 @@
                 <span v-else-if="row.credit_refund_partial" class="tag tag-refund-partial">部分退款</span>
               </td>
 
-              <td>{{ row.summary || '—' }}</td>
+              <td>{{ hideUpstreamModel(row.summary) || '—' }}</td>
 
               <td class="mono" :class="row.credit_cost && !(row.refunded || row.credit_refunded) ? 'cost-negative' : 'dim'">
                 <template v-if="row.credit_cost">
@@ -365,6 +363,7 @@
               <th>时间</th>
               <th v-if="showMultiUser">操作人</th>
               <th>类型</th>
+              <th>来源</th>
               <th>状态</th>
               <th>模型 / 通道</th>
               <th>说明</th>
@@ -377,6 +376,12 @@
               <td class="mono dim">{{ fmtTime(row.created_at) }}</td>
               <td v-if="showMultiUser">{{ row.operator_name || row.display_name || row.username || '—' }}</td>
               <td><span class="tag">{{ row.kind === 'video' ? '生视频' : '生图' }} #{{ row.id }}</span></td>
+              <td>
+                <span v-if="row.source_label || row.client_source === 'infinite_canvas'" class="tag tag-canvas">
+                  {{ row.source_label || '无限画布' }}
+                </span>
+                <span v-else class="dim">工作台</span>
+              </td>
               <td>
                 <span class="tag" :class="genStatusClass(row.status)">{{ genStatusLabel(row.status) }}</span>
               </td>
@@ -442,9 +447,9 @@
 
               <td v-if="showMultiUser">{{ row.operator_name || row.display_name || row.username || '—' }}</td>
 
-              <td><span class="tag">{{ row.action_label || row.action }}</span></td>
+              <td><span class="tag">{{ hideUpstreamModel(row.action_label || row.action) }}</span></td>
 
-              <td>{{ row.summary || '—' }}</td>
+              <td>{{ hideUpstreamModel(row.summary) || '—' }}</td>
 
               <td class="mono" :class="row.amount >= 0 ? 'cost-positive' : 'cost-negative'">{{ row.amount >= 0 ? `+${row.amount}` : row.amount }}</td>
 
@@ -529,20 +534,47 @@ const scopeHint = computed(() => {
 
 })
 
+function hideUpstreamModel(text) {
+  return String(text || '')
+    .replace(/wan3\.0-video/gi, 's2.5 ww')
+    .replace(/wan-?3\.0(?:-video)?/gi, 's2.5 ww')
+    .replace(/video\.generate\.blobdraw\.wan30/gi, 's2.5 ww（通道11）')
+    .replace(/video\.generate\.blobdraw\.minimax_h3/gi, 'H3（通道11）')
+    .replace(/MiniMax[\s_-]*H3/gi, 'H3')
+    .replace(/\bminimax-hailuo-0?2\b/gi, 'H3')
+    .replace(/Hailuo[\s_-]*3/gi, 'H3')
+    .replace(/MiniMax/gi, '')
+    .replace(/[（(]\s*[）)]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[·\s，。；:：/-]+|[·\s，。；:：/-]+$/g, '')
+    .trim()
+}
+
 function actionLabel(action) {
-
-  return ACTION_LABELS[action] || action
-
+  return hideUpstreamModel(ACTION_LABELS[action] || action)
 }
 
 function fmtTime(s) {
-
-  if (!s) return ''
-
-  const d = new Date(s)
-
+  if (s == null || s === '') return ''
+  const raw = String(s).trim()
+  if (!raw) return ''
+  // SQLite 常见 "YYYY-MM-DD HH:mm:ss" → 浏览器可解析的 ISO
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw)
+    ? raw.replace(' ', 'T')
+    : raw
+  const d = new Date(normalized)
+  if (Number.isNaN(d.getTime())) {
+    // 纯数字秒/毫秒时间戳
+    const n = Number(raw)
+    if (Number.isFinite(n) && n > 0) {
+      const d2 = new Date(n < 1e12 ? n * 1000 : n)
+      if (!Number.isNaN(d2.getTime())) {
+        return d2.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      }
+    }
+    return raw
+  }
   return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-
 }
 
 function listParams() {
@@ -757,12 +789,15 @@ function onScopeChange() {
 
 watch(tab, (value) => {
   if (value === 'stats') loadStats()
-  if (value === 'generations') loadGenerationsQuiet()
+  // 生成记录 Tab 已隐藏（列表过重卡顿）；旧链接落到积分明细
+  if (value === 'generations') tab.value = 'credits'
 })
 
 onMounted(async () => {
   const qTab = String(route.query.tab || '')
-  if (qTab === 'credits' || qTab === 'stats' || qTab === 'activity' || qTab === 'generations') {
+  if (qTab === 'generations') {
+    tab.value = 'credits'
+  } else if (qTab === 'credits' || qTab === 'stats' || qTab === 'activity') {
     tab.value = qTab
   }
   if (route.query.recharge === 'success') {
@@ -1114,12 +1149,16 @@ th { color: var(--text-3); font-weight: 500; font-size: 12px; }
 }
 .tag-refund-partial {
   margin-left: 6px;
-  background: rgba(200, 150, 40, 0.15);
-  color: #c89628;
+  background: var(--warning-bg);
+  color: var(--warning);
 }
-.tag-ok { background: rgba(61, 154, 106, 0.15); color: #3d9a6a; }
-.tag-fail { background: rgba(200, 70, 70, 0.15); color: #c84646; }
-.tag-run { background: rgba(200, 150, 40, 0.15); color: #c89628; }
+.tag-ok { background: var(--success-bg); color: var(--success); }
+.tag-fail { background: var(--error-bg); color: var(--error); }
+.tag-run { background: var(--warning-bg); color: var(--warning); }
+.tag-canvas {
+  background: color-mix(in srgb, var(--brand, #e8a05c) 18%, transparent);
+  color: var(--brand, #c9843a);
+}
 .gen-more {
   display: flex;
   justify-content: center;

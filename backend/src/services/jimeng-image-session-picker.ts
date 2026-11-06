@@ -5,7 +5,7 @@ import { getJimengUserCredit, type JimengUserCredit } from './jimeng-web-client.
 import {
   getActiveJimengSessionId,
   getJimengWebSession,
-  listJimengWebSessions,
+  listEnabledJimengWebSessions,
   type JimengWebSession,
 } from './jimeng-web-session.js'
 import { logTaskPayload, logTaskWarn } from '../utils/task-logger.js'
@@ -31,15 +31,16 @@ export async function resolveJimengSessionForImageGeneration(opts: {
   preferredSessionId?: string | null
   minCredit?: number
 }): Promise<ResolveJimengImageSessionResult> {
-  const sessions = listJimengWebSessions()
+  const sessions = listEnabledJimengWebSessions()
   if (!sessions.length) {
-    throw new Error('即梦通道4 Session 未配置，请联系管理员')
+    throw new Error('即梦通道4 Session 未配置或均已停用，请联系管理员')
   }
 
   const preferred = String(opts.preferredSessionId || '').trim()
   if (preferred) {
     const session = getJimengWebSession(preferred)
     if (!session) throw new Error('所选即梦 Session 不存在')
+    if (session.disabled) throw new Error('所选即梦 Session 已停用')
     const credit = await getJimengUserCredit(session)
     return {
       session,

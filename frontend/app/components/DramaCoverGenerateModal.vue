@@ -22,9 +22,15 @@
               :src="savedCoverSrc(ratio)"
               :alt="`${ratio} 封面`"
               class="view-img"
-              :class="ratio === '4:3' ? 'is-landscape' : 'is-portrait'"
+              :class="coverOrientationClass(ratio)"
+              :style="{ aspectRatio: String(coverAspectValue(ratio)) }"
             />
-            <div v-else class="view-empty" :class="ratio === '4:3' ? 'is-landscape' : 'is-portrait'">
+            <div
+              v-else
+              class="view-empty"
+              :class="coverOrientationClass(ratio)"
+              :style="{ aspectRatio: String(coverAspectValue(ratio)) }"
+            >
               暂无 {{ ratio }} 封面
             </div>
             <label class="upload-btn" :class="{ disabled: busy }">
@@ -69,7 +75,7 @@
             </div>
           </div>
           <p v-if="gallerySource === 'studio'" class="dim empty-hint studio-scope-hint">
-            从本项目图片生成记录中挑选，再裁切为 3:4 / 4:3 封面
+            从本项目图片生成记录中挑选，再裁切为 3:4 / 4:3 / 2:3 / 7:10 封面
             <button
               type="button"
               class="btn btn-sm inline-scope"
@@ -103,29 +109,22 @@
               </span>
               <div class="candidate-actions">
                 <button
+                  v-for="ratio in ratioOptions"
+                  :key="`view-assign-${ratio}`"
                   type="button"
                   class="btn btn-sm"
-                  :class="{ 'is-on': assignedGenerationId('3:4') === item.id }"
+                  :class="{ 'is-on': assignedGenerationId(ratio) === item.id }"
                   :disabled="busy"
-                  @click="assignCandidateToRatio(item, '3:4')"
+                  @click="assignCandidateToRatio(item, ratio)"
                 >
-                  →3:4
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :class="{ 'is-on': assignedGenerationId('4:3') === item.id }"
-                  :disabled="busy"
-                  @click="assignCandidateToRatio(item, '4:3')"
-                >
-                  →4:3
+                  →{{ ratio }}
                 </button>
               </div>
             </div>
           </div>
         </section>
         <div class="dialog-foot">
-          <span class="dim">可从封面候选或图片生成选取，再裁切为 3:4 / 4:3</span>
+          <span class="dim">可从封面候选或图片生成选取，再裁切为多个比例</span>
           <div class="foot-actions">
             <button
               type="button"
@@ -343,22 +342,15 @@
                 </span>
                 <div class="candidate-actions">
                   <button
+                    v-for="ratio in ratioOptions"
+                    :key="`select-assign-${ratio}`"
                     type="button"
                     class="btn btn-sm"
-                    :class="{ 'is-on': assignedGenerationId('3:4') === item.id }"
+                    :class="{ 'is-on': assignedGenerationId(ratio) === item.id }"
                     :disabled="busy"
-                    @click="assignCandidateToRatio(item, '3:4')"
+                    @click="assignCandidateToRatio(item, ratio)"
                   >
-                    →3:4
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    :class="{ 'is-on': assignedGenerationId('4:3') === item.id }"
-                    :disabled="busy"
-                    @click="assignCandidateToRatio(item, '4:3')"
-                  >
-                    →4:3
+                    →{{ ratio }}
                   </button>
                 </div>
               </div>
@@ -419,9 +411,10 @@
         </div>
         <div v-else class="assign-banner">
           <span>当前选用：</span>
-          <span>3:4 {{ assignedLabel('3:4') }}</span>
-          <span class="dim">·</span>
-          <span>4:3 {{ assignedLabel('4:3') }}</span>
+          <template v-for="(ratio, idx) in ratioOptions" :key="`banner-${ratio}`">
+            <span v-if="idx"> · </span>
+            <span>{{ ratio }} {{ assignedLabel(ratio) }}</span>
+          </template>
         </div>
         <div class="source-tabs gallery-tabs">
           <button
@@ -493,22 +486,15 @@
             </button>
             <div class="candidate-actions">
               <button
+                v-for="ratio in ratioOptions"
+                :key="`gallery-assign-${ratio}`"
                 type="button"
                 class="btn btn-sm"
-                :class="{ 'is-on': assignedGenerationId('3:4') === item.id }"
-                :disabled="busy || (galleryReturnToCrop && assignRatioTarget !== '3:4')"
-                @click="assignCandidateToRatio(item, '3:4')"
+                :class="{ 'is-on': assignedGenerationId(ratio) === item.id }"
+                :disabled="busy || (galleryReturnToCrop && assignRatioTarget !== ratio)"
+                @click="assignCandidateToRatio(item, ratio)"
               >
-                →3:4
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm"
-                :class="{ 'is-on': assignedGenerationId('4:3') === item.id }"
-                :disabled="busy || (galleryReturnToCrop && assignRatioTarget !== '4:3')"
-                @click="assignCandidateToRatio(item, '4:3')"
-              >
-                →4:3
+                →{{ ratio }}
               </button>
             </div>
           </div>
@@ -523,7 +509,7 @@
           显示更多（还有 {{ activeGalleryItems.length - candidateVisibleCount }}）
         </button>
         <div class="dialog-foot">
-          <span class="dim">3:4 与 4:3 可各选不同图，再进入裁切</span>
+          <span class="dim">各比例可各选不同图，再进入裁切</span>
           <div class="foot-actions">
             <button
               type="button"
@@ -599,14 +585,16 @@
             <div
               v-if="item.status === 'processing'"
               class="crop-loading"
-              :class="item.aspect_ratio === '4:3' ? 'is-landscape' : 'is-portrait'"
+              :class="coverOrientationClass(item.aspect_ratio)"
+              :style="{ aspectRatio: String(coverAspectValue(item.aspect_ratio)) }"
             >
               <Loader2 :size="22" class="animate-spin" />
             </div>
             <div
               v-else-if="item.status === 'failed'"
               class="crop-loading err"
-              :class="item.aspect_ratio === '4:3' ? 'is-landscape' : 'is-portrait'"
+              :class="coverOrientationClass(item.aspect_ratio)"
+              :style="{ aspectRatio: String(coverAspectValue(item.aspect_ratio)) }"
             >
               <span>{{ item.error || '生成失败' }}</span>
               <label class="upload-btn" :class="{ disabled: busy }">
@@ -623,7 +611,8 @@
             <div
               v-else-if="item.status === 'empty' || !item.src"
               class="crop-loading"
-              :class="item.aspect_ratio === '4:3' ? 'is-landscape' : 'is-portrait'"
+              :class="coverOrientationClass(item.aspect_ratio)"
+              :style="{ aspectRatio: String(coverAspectValue(item.aspect_ratio)) }"
             >
               <label class="upload-btn large" :class="{ disabled: busy }">
                 <input
@@ -641,7 +630,7 @@
               :ref="(el) => setCropperRef(item.aspect_ratio, el)"
               :src="item.src"
               :source-path="item.path"
-              :aspect="item.aspect_ratio === '4:3' ? 4 / 3 : 3 / 4"
+              :aspect="coverAspectValue(item.aspect_ratio)"
             />
           </div>
         </div>
@@ -707,9 +696,15 @@ const focusedSceneId = ref(null)
 const dramaMeta = ref({ title: '', genre: '', style: '', description: '' })
 const coverPrompt = ref('')
 const promptTouched = ref(false)
-/** 生成用短剧比例；裁切保存仍为 3:4 / 4:3。竖/横可并行生成 */
+/** 生成用短剧比例；裁切保存为 3:4 / 4:3 / 2:3 / 7:10。竖/横可并行生成 */
 const generateAspectRatio = ref('9:16')
-const ratioOptions = ['3:4', '4:3']
+const ratioOptions = ['3:4', '4:3', '2:3', '7:10']
+const COVER_ASPECT_VALUE = {
+  '3:4': 3 / 4,
+  '4:3': 4 / 3,
+  '2:3': 2 / 3,
+  '7:10': 7 / 10,
+}
 const generatingByRatio = reactive({ '9:16': false, '16:9': false })
 const generatingRatios = computed(() =>
   (['9:16', '16:9']).filter(r => generatingByRatio[r]),
@@ -730,9 +725,21 @@ const assignRatioTarget = ref(null)
 const galleryReturnToCrop = ref(false)
 const cropItems = ref([])
 const cropperRefs = reactive({})
-const savedCovers = ref({ '3:4': null, '4:3': null })
+const savedCovers = ref({ '3:4': null, '4:3': null, '2:3': null, '7:10': null })
 
-const hasSavedCover = computed(() => !!(savedCovers.value['3:4'] || savedCovers.value['4:3']))
+function isLandscapeCover(ratio) {
+  return ratio === '4:3'
+}
+
+function coverAspectValue(ratio) {
+  return COVER_ASPECT_VALUE[ratio] || 3 / 4
+}
+
+function coverOrientationClass(ratio) {
+  return isLandscapeCover(ratio) ? 'is-landscape' : 'is-portrait'
+}
+
+const hasSavedCover = computed(() => ratioOptions.some(r => !!savedCovers.value[r]))
 const galleryLoading = computed(() =>
   gallerySource.value === 'studio' ? studioLoading.value : candidatesLoading.value,
 )
@@ -795,9 +802,9 @@ const dialogSub = computed(() => {
     }
     return gallerySource.value === 'studio'
       ? '从图片生成记录中挑选原图，再裁切为封面'
-      : '3:4 与 4:3 可分别选不同图，再进入裁切'
+      : '3:4 / 4:3 / 2:3 / 7:10 可分别选不同图，再进入裁切'
   }
-  if (step.value === 'crop') return '两个比例可来自不同原图；可分别裁切后保存'
+  if (step.value === 'crop') return '各比例可来自不同原图；可分别裁切后保存'
   return '每次生成 1 张短剧海报；也可从图片生成记录选取裁切'
 })
 
@@ -871,7 +878,7 @@ function assignedLabel(ratio) {
 function isCandidateAssigned(item) {
   const id = item?.id
   if (!id) return false
-  return assignedGenerationId('3:4') === id || assignedGenerationId('4:3') === id
+  return ratioOptions.some(r => assignedGenerationId(r) === id)
 }
 
 function savedCoverSrc(ratio) {
@@ -940,7 +947,7 @@ function goGallery(source) {
 
 function pickCandidateForRatio(ratio, source) {
   if (source === 'studio' || source === 'cover') gallerySource.value = source
-  assignRatioTarget.value = ratio === '4:3' ? '4:3' : '3:4'
+  assignRatioTarget.value = ratioOptions.includes(ratio) ? ratio : '3:4'
   galleryReturnToCrop.value = true
   if (!cropItems.value.length) cropItems.value = seedCropItems(true)
   candidateVisibleCount.value = 24
@@ -1000,7 +1007,7 @@ function onGalleryCardClick(item) {
     assignCandidateToRatio(item, empty)
     return
   }
-  toast.info('两个比例都已有图，请点 →3:4 / →4:3 更换')
+  toast.info('各比例都已有图，请点 →比例 按钮更换')
 }
 
 /** 本地 static 路径（裁切/保存用） */
@@ -1098,7 +1105,7 @@ async function loadStudioImages() {
 }
 
 function assignCandidateToRatio(item, ratio) {
-  const target = ratio === '4:3' ? '4:3' : '3:4'
+  const target = ratioOptions.includes(ratio) ? ratio : '3:4'
   const path = candidatePath(item)
   const displaySrc = candidateDisplaySrc(item)
   if (!path && !displaySrc) {
@@ -1133,10 +1140,9 @@ function assignCandidateToRatio(item, ratio) {
   }
 
   toast.success(`已指定为 ${target} 原图`)
-  // 另一比例还空时，留在列表方便接着选
-  const other = target === '3:4' ? '4:3' : '3:4'
-  const otherItem = cropItems.value.find(i => i.aspect_ratio === other)
-  if (!(otherItem?.status === 'completed' && otherItem.src)) {
+  // 还有空比例时，留在列表方便接着选
+  const hasEmpty = cropItems.value.some(i => !(i?.status === 'completed' && i.src))
+  if (hasEmpty) {
     if (step.value !== 'gallery') step.value = 'gallery'
   }
 }
@@ -1303,6 +1309,8 @@ function normalizeCovers(raw) {
   return {
     '3:4': covers['3:4'] || covers.cover_3_4 || null,
     '4:3': covers['4:3'] || covers.cover_4_3 || null,
+    '2:3': covers['2:3'] || covers.cover_2_3 || null,
+    '7:10': covers['7:10'] || covers.cover_7_10 || null,
   }
 }
 
@@ -1349,10 +1357,14 @@ async function loadData() {
     const fromDrama = normalizeCovers({
       '3:4': drama?.cover_3_4 || drama?.covers?.['3:4'] || drama?.thumbnail,
       '4:3': drama?.cover_4_3 || drama?.covers?.['4:3'],
+      '2:3': drama?.cover_2_3 || drama?.covers?.['2:3'],
+      '7:10': drama?.cover_7_10 || drama?.covers?.['7:10'],
     })
     savedCovers.value = {
       '3:4': fromDrama['3:4'] || savedCovers.value['3:4'],
       '4:3': fromDrama['4:3'] || savedCovers.value['4:3'],
+      '2:3': fromDrama['2:3'] || savedCovers.value['2:3'],
+      '7:10': fromDrama['7:10'] || savedCovers.value['7:10'],
     }
 
     // 有可选图时优先进选图；若仅有图片生成则默认打开该页签
@@ -1374,20 +1386,30 @@ async function loadData() {
   }
 }
 
+function isTransientCoverPollError(err) {
+  const msg = String(err?.message || err || '')
+  return /超时|中断|空响应|502|504|408|Failed to fetch|NetworkError|Load failed/i.test(msg)
+}
+
 async function pollOne(generationId) {
   for (let i = 0; i < 90; i++) {
     await new Promise(r => setTimeout(r, 2000))
-    const row = await imageAPI.get(generationId)
-    const status = row?.status
-    if (status === 'completed') {
-      const path = row.local_path || row.localPath || row.image_url || row.imageUrl
-      return { path, src: mediaDisplayUrl(path) || '' }
-    }
-    if (status === 'failed') {
-      throw new Error(row?.error_message || row?.errorMessage || '封面生成失败')
+    try {
+      const row = await imageAPI.get(generationId)
+      const status = row?.status
+      if (status === 'completed') {
+        const path = row.local_path || row.localPath || row.image_url || row.imageUrl
+        return { path, src: mediaDisplayUrl(path) || '' }
+      }
+      if (status === 'failed') {
+        throw new Error(row?.error_message || row?.errorMessage || '封面生成失败')
+      }
+    } catch (err) {
+      if (isTransientCoverPollError(err) && i < 89) continue
+      throw err
     }
   }
-  throw new Error('封面生成超时')
+  throw new Error('封面生成超时，请刷新后查看是否已生成')
 }
 
 async function startGenerate(ratioInput = '9:16') {
@@ -1454,23 +1476,29 @@ async function applyCovers() {
 
     const applied = await dramaAPI.applyCover(props.dramaId, {
       covers,
-      primary_aspect_ratio: covers['3:4'] ? '3:4' : '4:3',
+      primary_aspect_ratio: covers['3:4']
+        ? '3:4'
+        : (covers['2:3'] ? '2:3' : (covers['7:10'] ? '7:10' : '4:3')),
     })
-    // 服务端会与已有封面合并，两张都会保留
-    const nextCovers = {
-      '3:4': applied?.covers?.['3:4'] || applied?.cover_3_4 || covers['3:4'] || savedCovers.value['3:4'] || null,
-      '4:3': applied?.covers?.['4:3'] || applied?.cover_4_3 || covers['4:3'] || savedCovers.value['4:3'] || null,
-    }
+    // 服务端会与已有封面合并，各比例都会保留
+    const nextCovers = normalizeCovers({
+      ...savedCovers.value,
+      ...covers,
+      ...(applied?.covers || {}),
+      cover_3_4: applied?.cover_3_4,
+      cover_4_3: applied?.cover_4_3,
+      cover_2_3: applied?.cover_2_3,
+      cover_7_10: applied?.cover_7_10,
+    })
     savedCovers.value = nextCovers
-    toast.success(
-      nextCovers['3:4'] && nextCovers['4:3']
-        ? '已保存 3:4 与 4:3 两张封面'
-        : '封面已保存',
-    )
+    const savedCount = ratioOptions.filter(r => nextCovers[r]).length
+    toast.success(savedCount > 1 ? `已保存 ${savedCount} 张封面` : '封面已保存')
     emit('applied', {
-      cover_url: applied?.cover_url || applied?.thumbnail || nextCovers['3:4'] || nextCovers['4:3'],
+      cover_url: applied?.cover_url || applied?.thumbnail || nextCovers['3:4'] || nextCovers['2:3'] || nextCovers['7:10'] || nextCovers['4:3'],
       cover_3_4: nextCovers['3:4'],
       cover_4_3: nextCovers['4:3'],
+      cover_2_3: nextCovers['2:3'],
+      cover_7_10: nextCovers['7:10'],
       covers: nextCovers,
     })
     for (const item of cropItems.value) revokeObjectUrl(item.objectUrl)
@@ -1685,10 +1713,11 @@ watch([selectedCharIds, selectedSceneIds], () => {
 }
 .candidate-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .candidate-actions .btn {
-  flex: 1;
+  flex: 1 1 calc(50% - 6px);
   min-width: 0;
   padding: 4px 6px;
   font-size: 12px;
@@ -1880,7 +1909,7 @@ watch([selectedCharIds, selectedSceneIds], () => {
 .loading-line, .empty-hint { padding: 8px 0; }
 .view-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 16px;
 }
 .view-card {
@@ -1917,7 +1946,7 @@ watch([selectedCharIds, selectedSceneIds], () => {
 }
 .crop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
   align-items: start;
 }

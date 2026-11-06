@@ -1,0 +1,15 @@
+[Unit]
+Description=Alist Baidu WebDAV empty-file compat
+After=network.target alist.service
+Wants=alist.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/alist
+ExecStart=/usr/bin/python3 /opt/alist/alist-baidu-dav-compat.py
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

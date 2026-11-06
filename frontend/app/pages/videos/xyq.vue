@@ -2,10 +2,18 @@
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
-        <h1 class="studio-title">S通道5</h1>
+        <h1 class="studio-title">通道5</h1>
         <StudioGuideButton
-          title="S通道5 使用说明"
-          :text="`S通道5：当前模型参考上限 ${refLimitsHint}。S 2.5 最多 50 图（合计 ≤50）；2.0 档 9图3音3视频。S 2.5 用户自带参考视频时按标价 7 折扣积分。`"
+          title="通道5 使用说明"
+          :text="[
+            `通道5：沉浸式短片 API 直出。参考上限 ${refLimitsHint}。S 2.5 最多 50 图（合计 ≤50）；2.0 档 9图3音3视频。15 秒建议写 6–8 个镜头，每镜含台词与口型；人物优先中近景减少穿帮。S 2.5 用户自带参考视频时按标价 7 折扣积分。`,
+            STUDIO_PROJECT_REF_GUIDE,
+          ]"
+        />
+        <StudioStatusDropdown
+          :status="filterStatus"
+          :count-for="statsForTab"
+          @change="setStatus"
         />
       </div>
       <div class="studio-header-actions">
@@ -48,36 +56,39 @@
           v-if="isAdmin && xyqSessions.length > 1"
           v-model="selectedXyqKeyId"
           class="studio-filter-select"
-          title="管理员可指定 Access Key；选「全部」则自动分配"
+          title="管理员可指定 Access Key；默认使用设置里「当前启用」的账号"
         >
-          <option value="">全部（自动分配）</option>
+          <option value="">当前启用（默认）</option>
+          <option value="__auto__">自动分配（优先消耗赠送积分）</option>
           <option v-for="s in xyqSessions" :key="s.id" :value="s.id">
             {{ xyqKeyOptionLabel(s) }}
           </option>
         </select>
-        <select v-model="filterDramaId" class="studio-filter-select" @focus="ensureDramasLoaded" @change="reload">
+        <select v-model="filterDramaId" class="studio-filter-select" @focus="ensureDramasLoaded" @change="onFilterDramaChange">
           <option value="">全部项目</option>
           <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
         </select>
+        <StudioEpisodePicker
+          v-if="filterDramaId"
+          allow-all
+          :episodes="filterEpisodes"
+          :episode-number="filterEpisodeNumber"
+          placement="bottom"
+          placeholder="选集"
+          @change="onFilterEpisodeChange"
+          @update:episode-number="filterEpisodeNumber = $event"
+          @update:episode-id="filterEpisodeId = $event"
+        />
+        <StudioAllChannelsToggle
+          v-if="filterDramaId"
+          v-model="filterAllChannels"
+          @update:model-value="onFilterAllChannelsChange"
+        />
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reload">
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
       </div>
     </header>
-
-    <div class="studio-tabs">
-      <button
-        v-for="tab in statusTabs"
-        :key="tab.id"
-        type="button"
-        class="studio-tab"
-        :class="{ active: filterStatus === tab.id }"
-        @click="setStatus(tab.id)"
-      >
-        {{ tab.label }}
-        <span class="mono">{{ statsForTab(tab.id) }}</span>
-      </button>
-    </div>
 
     <div ref="feedRef" class="studio-feed">
       <div v-if="loading && !items.length" class="studio-grid studio-grid-skeleton">
@@ -90,7 +101,7 @@
         </article>
       </div>
       <div v-else-if="!items.length" class="studio-empty card">
-        <p>还没有视频，在底部输入描述并点击「S通道5」</p>
+        <p>还没有视频，在底部输入描述并点击「通道5」</p>
       </div>
 
       <div v-else class="studio-grid">
@@ -100,19 +111,36 @@
           class="studio-card"
           @click="openDetail(item)"
         >
-          <StudioVideoCardMedia
-            :poster-src="videoPosterDisplayUrl(item)"
-            :playable="!!playableUrl(item)"
-            :processing="isProcessing(item)"
-            :ratio-class="cardRatioClass(item)"
-            :status-label="statusLabel(item.status)"
-            :status-class="statusTagClass(item.status)"
-            :processing-label="statusLabel(item.status)"
-            :fallback-label="statusLabel(item.status)"
-            :error-msg="item.error_msg"
-            :ref-count="item.reference_images?.length || 0"
-            @download="downloadItem(item)"
-          />
+          <div class="studio-card-media-wrap">
+            <StudioVideoCardMedia
+              :poster-src="videoPosterDisplayUrl(item)"
+              :playable="!!playableUrl(item)"
+              :processing="isProcessing(item)"
+              :ratio-class="cardRatioClass(item)"
+              :status-label="statusLabel(item.status)"
+              :status-class="statusTagClass(item.status)"
+              :processing-label="statusLabel(item.status)"
+              :fallback-label="statusLabel(item.status)"
+              :error-msg="item.error_msg"
+              :ref-count="item.reference_images?.length || 0"
+              @download="downloadItem(item)"
+            />
+            <div
+              v-if="isEraseDone(item) || isUpscaleDone(item)"
+              class="studio-card-ribbons"
+            >
+              <span
+                v-if="isEraseDone(item)"
+                class="studio-card-erase-ribbon"
+                aria-label="已去字幕"
+              >已去字幕</span>
+              <span
+                v-if="isUpscaleDone(item)"
+                class="studio-card-upscale-ribbon"
+                aria-label="已跑高清"
+              >已跑高清</span>
+            </div>
+          </div>
 
           <div class="studio-card-body">
             <p class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
@@ -121,6 +149,13 @@
               <span v-if="item.model" class="tag tag-accent">{{ modelLabel(item.model) }}</span>
               <span v-if="item.is_manual" class="tag">手动</span>
               <span v-if="item.drama_title" class="dim">{{ item.drama_title }}</span>
+              <span v-if="filterAllChannels" class="tag tag-channel">{{ studioChannelLabel(item.provider) }}</span>
+              <span v-if="item.episode_number" class="tag">第{{ item.episode_number }}集</span>
+              <span
+                v-if="upscaleStatusLabel(item)"
+                class="studio-upscale-chip"
+                :class="upscaleStatusClass(item)"
+              >{{ upscaleStatusLabel(item) }}</span>
               <button
                 v-if="playableUrl(item)"
                 type="button"
@@ -138,6 +173,35 @@
                 重新生成
               </button>
             </div>
+            <div
+              v-if="playableUrl(item) && !isProcessing(item)"
+              class="studio-card-erase-row"
+              @click.stop
+            >
+              <StudioRunningHubSubtitleErase
+                :video-id="item.id"
+                engine="ltx"
+                compact
+                :initial-job="eraseJobsLtxByVideoId[item.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'ltx')"
+              />
+              <StudioRunningHubSubtitleErase
+                :video-id="item.id"
+                engine="volc_pro"
+                compact
+                :initial-job="eraseJobsVolcByVideoId[item.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'volc_pro')"
+              />
+            </div>
+            <button
+              v-if="playableUrl(item) && !isProcessing(item)"
+              type="button"
+              class="studio-card-upscale-btn"
+              :class="upscaleStatusClass(item)"
+              @click.stop="openDetail(item)"
+            >
+              {{ upscaleCardButtonLabel(item) }}
+            </button>
           </div>
         </article>
       </div>
@@ -165,6 +229,7 @@
         :credit-cost-per-second="selectedCreditCostPerSecond"
         :reference-video-multiplier="referenceVideoMultiplier"
         drama-preference-scope="video-xyq"
+        require-episode
         @update:fixed-model="selectedModel = $event"
         @generate="onGenerate"
       />
@@ -183,8 +248,8 @@
         <div class="studio-detail-body">
           <div class="studio-detail-media" :class="cardRatioClass(detailItem)">
             <video
-              v-if="playableUrl(detailItem)"
-              :src="displayUrl(playableUrl(detailItem))"
+              v-if="detailProcessedPlayUrl || playableUrl(detailItem)"
+              :src="detailProcessedPlayUrl || displayUrl(playableUrl(detailItem))"
               controls
               playsinline
               autoplay
@@ -193,6 +258,11 @@
             <div v-else class="studio-detail-empty">
               {{ detailItem.error_msg || statusLabel(detailItem.status) }}
             </div>
+            <div
+              v-if="detailProcessedLabel"
+              class="studio-detail-media-label"
+              :class="detailErasePlayUrl ? 'is-erase' : 'is-upscale'"
+            >{{ detailProcessedLabel }}</div>
           </div>
 
           <div class="studio-detail-side">
@@ -200,8 +270,34 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
+              />
+            </div>
+            <StudioChannel2Upscale
+              v-if="playableUrl(detailItem) && !isProcessing(detailItem)"
+              :video-id="detailItem.id"
+              :duration-sec="detailItem.duration"
+              :source-url="playableUrl(detailItem)"
+              :initial-job="upscaleJobsByVideoId[detailItem.id] || null"
+              action-name="跑高清"
+              @updated="onUpscaleUpdated"
+            />
+            <div
+              v-if="playableUrl(detailItem) && !isProcessing(detailItem)"
+              class="studio-detail-erase-pair"
+            >
+              <StudioRunningHubSubtitleErase
+                :video-id="detailItem.id"
+                engine="ltx"
+                :initial-job="eraseJobsLtxByVideoId[detailItem.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'ltx')"
+              />
+              <StudioRunningHubSubtitleErase
+                :video-id="detailItem.id"
+                engine="volc_pro"
+                :initial-job="eraseJobsVolcByVideoId[detailItem.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'volc_pro')"
               />
             </div>
             <pre class="studio-detail-prompt">{{ detailItem.prompt || '—' }}</pre>
@@ -238,32 +334,39 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
-import { videoAPI } from '~/composables/useApi'
+import { videoAPI, videoUpscaleAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
+import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
+import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
-import { formatRefLimitsHint, VIDEO_CHANNEL_REF_LIMITS } from '~/constants/video-channels.js'
+import { formatRefLimitsHint, VIDEO_CHANNEL_REF_LIMITS, STUDIO_PROJECT_REF_GUIDE } from '~/constants/video-channels.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
   persistVideoLedgerCache,
   loadVideoDramasLite,
+  loadDramaEpisodesLite,
   finalizeVideoLedgerItems,
 } from '~/utils/video-studio-page.js'
+import {
+  setLastStudioEpisodeNumber,
+} from '~/utils/studio-episode-preference.js'
+import { studioChannelLabel } from '~/utils/studio-channel-label.js'
+import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
+import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 
 const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-xyq-v1'
 
 const XYQ_MODEL_IDS = [
   'xyq-video-seedance-2.5',
-  'xyq-video-seedance-2.0-mini-trial',
-  'xyq-video-seedance-2.0-mini',
   'xyq-video-seedance-2.0-fast',
   'xyq-video-seedance-2.0',
 ]
 
-const DEFAULT_XYQ_MODEL = 'xyq-video-seedance-2.0-mini-trial'
+const DEFAULT_XYQ_MODEL = 'xyq-video-seedance-2.0-fast'
 
 const XYQ_REF_LIMITS = VIDEO_CHANNEL_REF_LIMITS['/videos/xyq']
 
@@ -291,8 +394,6 @@ const refLimitsHint = computed(() => formatRefLimitsHint(selectedRefLimits.value
 
 const DEFAULT_XYQ_MODELS = [
   { id: 'xyq-video-seedance-2.5', label: 'S 2.5', billing_unit: 'second', credit_cost_per_second: 130, credit_cost_flat: null, duration_min: 5, duration_max: 30, duration_default: 10, ref_limits: { images: 50, audios: 3, videos: 3, max_total: 50 } },
-  { id: 'xyq-video-seedance-2.0-mini-trial', label: 'S2.0A', billing_unit: 'flat', credit_cost_flat: 300, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
-  { id: 'xyq-video-seedance-2.0-mini', label: 'S2.0B', billing_unit: 'flat', credit_cost_flat: 500, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'xyq-video-seedance-2.0-fast', label: 'S 2.0 Fast VIP', billing_unit: 'flat', credit_cost_flat: 750, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'xyq-video-seedance-2.0', label: 'S 2.0 VIP', billing_unit: 'flat', credit_cost_flat: 900, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
 ]
@@ -316,11 +417,18 @@ const dramas = ref([])
 const stats = ref({ total: 0, completed: 0, processing: 0, failed: 0 })
 const pagination = ref({ limit: 30, offset: 0, total: 0, has_more: false })
 const filterDramaId = ref(String(route.query.drama_id || ''))
+const filterEpisodes = ref([])
+const filterEpisodeNumber = ref(null)
+const filterEpisodeId = ref(null)
+const filterAllChannels = ref(false)
 const filterStatus = ref('all')
 const viewScope = ref('mine')
 const filterMemberUserId = ref(null)
 const detailItem = ref(null)
 const detailDownloading = ref(false)
+const upscaleJobsByVideoId = ref({})
+const eraseJobsLtxByVideoId = ref({})
+const eraseJobsVolcByVideoId = ref({})
 const composerRef = ref(null)
 const feedRef = ref(null)
 let pollTimer = null
@@ -330,6 +438,8 @@ function videoLedgerCacheKey() {
     viewScope.value,
     filterMemberUserId.value || 'all',
     filterDramaId.value || 'all',
+    filterEpisodeId.value || 'all',
+    filterAllChannels.value ? 'allch' : 'local',
     filterStatus.value,
   ])
 }
@@ -337,13 +447,6 @@ function videoLedgerCacheKey() {
 function ensureDramasLoaded() {
   if (!dramas.value.length) void loadVideoDramasLite(dramas)
 }
-
-const statusTabs = [
-  { id: 'all', label: '全部' },
-  { id: 'completed', label: '已完成' },
-  { id: 'processing', label: '生成中' },
-  { id: 'failed', label: '失败' },
-]
 
 const hasActiveTasks = computed(() =>
   items.value.some(item => item.status === 'processing' || item.status === 'pending'),
@@ -384,9 +487,9 @@ const selectedCreditCostPerSecond = computed(() => {
 
 function modelLabel(modelId) {
   const label = displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^xyq-video-/, 'S通道5 ').replace(/-/g, ' ')
-  // S2.0A / S2.0B / S 2.5 保持原样；其余走 Seedance→S 展示规则
-  if (/^S2\.0[AB]$/i.test(String(label).trim()) || /^S\s*2\.5$/i.test(String(label).trim())) {
+    || String(modelId || '').replace(/^xyq-video-/, '通道5 ').replace(/-/g, ' ')
+  // S 2.5 保持原样；其余走 Seedance→S 展示规则
+  if (/^S\s*2\.5$/i.test(String(label).trim())) {
     return String(label).trim()
   }
   return toSeedanceDisplayLabel(label)
@@ -418,12 +521,15 @@ function normalizeItem(row) {
     reference_audios: row.reference_audios || [],
     is_manual: !!row.is_manual,
     created_at: row.created_at || row.createdAt || '',
+    completed_at: row.completed_at || row.completedAt || '',
     display_video_url: row.display_video_url || '',
     display_poster_url: row.display_poster_url || '',
     poster_path: row.poster_path || row.posterPath || '',
     video_url: row.video_url || row.videoUrl || '',
     local_path: row.local_path || row.localPath || '',
     drama_title: row.drama_title || '',
+    episode_id: row.episode_id || null,
+    episode_number: row.episode_number || null,
   }
 }
 
@@ -517,6 +623,180 @@ function openDetail(item) {
   detailItem.value = item
 }
 
+function onUpscaleUpdated(job) {
+  const vid = Number(job?.video_generation_id)
+  if (!Number.isFinite(vid) || vid <= 0) return
+  upscaleJobsByVideoId.value = { ...upscaleJobsByVideoId.value, [vid]: job }
+}
+
+function eraseJobUnchanged(prev, next) {
+  if (!prev && !next) return true
+  if (!prev || !next) return false
+  return (
+    prev.id === next.id
+    && prev.status === next.status
+    && Number(prev.progress || 0) === Number(next.progress || 0)
+    && (prev.output_video_url || '') === (next.output_video_url || '')
+    && (prev.output_video_path || '') === (next.output_video_path || '')
+    && (prev.error_msg || '') === (next.error_msg || '')
+  )
+}
+
+function onEraseUpdated(job, engine = 'ltx') {
+  const vid = Number(job?.video_generation_id)
+  if (!Number.isFinite(vid) || vid <= 0) return
+  if (engine === 'volc_pro') {
+    if (eraseJobUnchanged(eraseJobsVolcByVideoId.value[vid], job)) return
+    eraseJobsVolcByVideoId.value = { ...eraseJobsVolcByVideoId.value, [vid]: job }
+  } else {
+    if (eraseJobUnchanged(eraseJobsLtxByVideoId.value[vid], job)) return
+    eraseJobsLtxByVideoId.value = { ...eraseJobsLtxByVideoId.value, [vid]: job }
+  }
+}
+
+function eraseJobFor(item, engine = 'ltx') {
+  const map = engine === 'volc_pro' ? eraseJobsVolcByVideoId.value : eraseJobsLtxByVideoId.value
+  return map[item?.id] || null
+}
+
+function isEraseDone(item) {
+  const ltx = eraseJobFor(item, 'ltx')
+  const volc = eraseJobFor(item, 'volc_pro')
+  return !!(
+    (ltx && ltx.status === 'completed' && (ltx.output_video_url || ltx.output_video_path))
+    || (volc && volc.status === 'completed' && (volc.output_video_url || volc.output_video_path))
+  )
+}
+
+function upscaleJobFor(item) {
+  return upscaleJobsByVideoId.value[item?.id] || null
+}
+
+function isUpscaleDone(item) {
+  const job = upscaleJobFor(item)
+  return !!(job && job.status === 'completed' && job.output_video_url)
+}
+
+function upscaleStatusLabel(item) {
+  const job = upscaleJobFor(item)
+  if (!job) return ''
+  if (job.status === 'completed' && job.output_video_url) return '已跑高清'
+  if (job.status === 'failed') return '跑高清失败'
+  if (job.status === 'queued') {
+    const ahead = Math.max(0, Number(job.queue_ahead) || 0)
+    return ahead > 0 ? `排队中·前${ahead}` : '排队中'
+  }
+  if (job.status === 'uploading' || job.status === 'processing') return '跑高清中'
+  return ''
+}
+
+function upscaleCardButtonLabel(item) {
+  const job = upscaleJobFor(item)
+  const label = upscaleStatusLabel(item)
+  if (label === '已跑高清') return '查看高清'
+  if (job?.status === 'queued') return label || '排队中'
+  if (job?.status === 'uploading' || job?.status === 'processing') return '跑高清中…'
+  if (label === '跑高清失败') return '重新跑高清'
+  return '跑高清'
+}
+
+function upscaleStatusClass(item) {
+  const job = upscaleJobFor(item)
+  if (!job) return ''
+  if (job.status === 'completed') return 'is-done'
+  if (job.status === 'failed') return 'is-failed'
+  if (job.status === 'queued' || job.status === 'uploading' || job.status === 'processing') return 'is-busy'
+  return ''
+}
+
+const detailUpscalePlayUrl = computed(() => {
+  const job = detailItem.value ? upscaleJobFor(detailItem.value) : null
+  if (!job || job.status !== 'completed' || !job.output_video_url) return ''
+  return displayUrl(job.output_video_url) || job.output_video_url
+})
+
+const detailErasePlayUrl = computed(() => {
+  if (!detailItem.value) return ''
+  const volc = eraseJobFor(detailItem.value, 'volc_pro')
+  const ltx = eraseJobFor(detailItem.value, 'ltx')
+  const job = (
+    (volc?.status === 'completed' && (volc.output_video_url || volc.output_video_path) && volc)
+    || (ltx?.status === 'completed' && (ltx.output_video_url || ltx.output_video_path) && ltx)
+    || null
+  )
+  if (!job) return ''
+  const path = job.output_video_url || job.output_video_path
+  return displayUrl(path) || path
+})
+
+const detailProcessedPlayUrl = computed(() => detailErasePlayUrl.value || detailUpscalePlayUrl.value)
+
+const detailProcessedLabel = computed(() => {
+  if (detailErasePlayUrl.value) {
+    const volc = eraseJobFor(detailItem.value, 'volc_pro')
+    if (volc?.status === 'completed' && (volc.output_video_url || volc.output_video_path)) return '去字幕·火山'
+    return '去字幕·LTX'
+  }
+  if (detailUpscalePlayUrl.value) return '高清'
+  return ''
+})
+
+async function hydrateUpscaleJobs(list) {
+  const ids = (list || [])
+    .filter(item => playableUrl(item) && !isProcessing(item))
+    .map(item => item.id)
+    .filter(id => Number.isFinite(id) && id > 0)
+  if (!ids.length) return
+  try {
+    const res = await videoUpscaleAPI.forGenerations(ids)
+    const map = res?.items || {}
+    const next = { ...upscaleJobsByVideoId.value }
+    for (const [key, job] of Object.entries(map)) {
+      const id = Number(key)
+      if (Number.isFinite(id) && job) next[id] = job
+    }
+    upscaleJobsByVideoId.value = next
+  } catch {
+    /* ignore */
+  }
+}
+
+async function hydrateEraseJobs(list) {
+  const ids = (list || [])
+    .filter(item => playableUrl(item) && !isProcessing(item))
+    .map(item => item.id)
+    .filter(id => Number.isFinite(id) && id > 0)
+  if (!ids.length) return
+  try {
+    const [ltxRes, volcRes] = await Promise.all([
+      videoUpscaleAPI.forGenerations(ids, 'subtitle_erase', 'ltx'),
+      videoUpscaleAPI.forGenerations(ids, 'subtitle_erase', 'volc_pro'),
+    ])
+    const nextLtx = { ...eraseJobsLtxByVideoId.value }
+    const nextVolc = { ...eraseJobsVolcByVideoId.value }
+    let ltxChanged = false
+    let volcChanged = false
+    for (const [key, job] of Object.entries(ltxRes?.items || {})) {
+      const id = Number(key)
+      if (!Number.isFinite(id) || !job) continue
+      if (eraseJobUnchanged(nextLtx[id], job)) continue
+      nextLtx[id] = job
+      ltxChanged = true
+    }
+    for (const [key, job] of Object.entries(volcRes?.items || {})) {
+      const id = Number(key)
+      if (!Number.isFinite(id) || !job) continue
+      if (eraseJobUnchanged(nextVolc[id], job)) continue
+      nextVolc[id] = job
+      volcChanged = true
+    }
+    if (ltxChanged) eraseJobsLtxByVideoId.value = nextLtx
+    if (volcChanged) eraseJobsVolcByVideoId.value = nextVolc
+  } catch {
+    /* ignore */
+  }
+}
+
 async function reuseDetail() {
   if (!detailItem.value) return
   if (detailItem.value.model && XYQ_MODEL_IDS.includes(detailItem.value.model)) {
@@ -565,8 +845,9 @@ async function downloadDetail() {
 }
 
 function buildQuery(offset = 0, limit = pagination.value.limit) {
-  return {
+  const q = {
     drama_id: filterDramaId.value ? Number(filterDramaId.value) : undefined,
+    episode_id: filterDramaId.value && filterEpisodeId.value ? Number(filterEpisodeId.value) : undefined,
     status: filterStatus.value === 'all' ? undefined : filterStatus.value,
     limit,
     offset,
@@ -574,9 +855,48 @@ function buildQuery(offset = 0, limit = pagination.value.limit) {
     user_id: viewScope.value === 'member' && filterMemberUserId.value
       ? filterMemberUserId.value
       : undefined,
-    provider: 'xyq_web',
-    models: XYQ_MODEL_IDS.join(','),
   }
+  if (!filterAllChannels.value) {
+    q.provider = 'xyq_web'
+    q.models = XYQ_MODEL_IDS.join(',')
+  }
+  return q
+}
+
+async function syncFilterEpisodesFromDrama() {
+  if (!filterDramaId.value) {
+    filterEpisodes.value = []
+    filterEpisodeId.value = null
+    filterEpisodeNumber.value = null
+    return
+  }
+  filterEpisodes.value = await loadDramaEpisodesLite(filterDramaId.value)
+  filterEpisodeNumber.value = null
+  filterEpisodeId.value = null
+  setLastStudioEpisodeNumber('video-xyq-filter', filterDramaId.value, null)
+}
+
+async function onFilterDramaChange() {
+  if (!filterDramaId.value) filterAllChannels.value = false
+  try {
+    await syncFilterEpisodesFromDrama()
+  } catch {
+    toast.error('加载分集失败')
+  }
+  await reload()
+}
+
+function onFilterEpisodeChange({ episode_number, episode_id }) {
+  filterEpisodeNumber.value = episode_number
+  filterEpisodeId.value = episode_id
+  if (filterDramaId.value) {
+    setLastStudioEpisodeNumber('video-xyq-filter', filterDramaId.value, episode_number)
+  }
+  reload()
+}
+
+function onFilterAllChannelsChange() {
+  reload()
 }
 
 function setViewScope(scope) {
@@ -618,6 +938,8 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
       pagination: pagination.value,
     })
   }
+  void hydrateUpscaleJobs(append ? nextItems : items.value)
+  void hydrateEraseJobs(append ? nextItems : items.value)
 }
 
 async function refreshLedger() {
@@ -663,7 +985,8 @@ async function loadXyqOptions() {
     xyqSessions.value = res?.sessions || []
     keyConfigured.value = !!res?.session_configured || xyqSessions.value.length > 0
     keyValid.value = !!res?.session_valid || xyqSessions.value.some(item => item.valid)
-    if (selectedXyqKeyId.value && !xyqSessions.value.some(item => item.id === selectedXyqKeyId.value)) {
+    if (selectedXyqKeyId.value && selectedXyqKeyId.value !== '__auto__'
+      && !xyqSessions.value.some(item => item.id === selectedXyqKeyId.value)) {
       selectedXyqKeyId.value = ''
     }
     if (!isAdmin.value) selectedXyqKeyId.value = ''
@@ -694,20 +1017,28 @@ async function onGenerate(payload) {
   if (!serviceAvailable.value) await loadXyqOptions()
   if (!serviceAvailable.value) {
     toast.error(keyConfigured.value
-      ? 'S通道5 视频服务暂时不可用，请稍后再试或联系管理员'
-      : 'S通道5 视频服务尚未启用，请联系管理员')
+      ? '通道5 视频服务暂时不可用，请稍后再试或联系管理员'
+      : '通道5 视频服务尚未启用，请联系管理员')
     return
   }
   generating.value = true
   try {
+    const sessionPayload = {}
+    if (isAdmin.value) {
+      if (selectedXyqKeyId.value === '__auto__') {
+        sessionPayload.xyq_auto_session = true
+      } else if (selectedXyqKeyId.value) {
+        sessionPayload.xyq_session_id = selectedXyqKeyId.value
+      }
+    }
     const generation = await videoAPI.generate({
       ...payload,
       xyq: true,
       provider: 'xyq_web',
       model: selectedModel.value,
-      xyq_session_id: isAdmin.value ? (selectedXyqKeyId.value || undefined) : undefined,
+      ...sessionPayload,
     })
-    toast.success('S通道5 任务已提交')
+    toast.success('通道5 任务已提交')
     filterStatus.value = 'all'
     await reload()
     void pollGeneration(generation?.id)
@@ -779,6 +1110,7 @@ onMounted(() => {
     loadXyqOptions(),
     loadActiveTeamMembers(),
     loadVideoDramasLite(dramas),
+    filterDramaId.value ? syncFilterEpisodesFromDrama() : Promise.resolve(),
   ])
   void loadLedger({ offset: 0 }).finally(() => {
     loading.value = false
@@ -817,6 +1149,8 @@ onUnmounted(() => {
   padding: 14px 24px 10px;
   flex-shrink: 0;
   flex-wrap: nowrap;
+  position: relative;
+  z-index: 12;
 }
 
 .studio-header-copy {
@@ -890,32 +1224,6 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 
-.studio-tabs {
-  display: flex;
-  gap: 8px;
-  padding: 0 24px 12px;
-  flex-shrink: 0;
-}
-
-.studio-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-1);
-  color: var(--text-2);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.studio-tab.active {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-  color: var(--accent-text);
-}
-
 .studio-feed {
   flex: 1;
   overflow: auto;
@@ -940,12 +1248,134 @@ onUnmounted(() => {
 }
 
 .studio-card {
+  position: relative;
   border-radius: 16px;
   overflow: hidden;
   background: var(--bg-1);
   border: 1px solid var(--border);
   cursor: pointer;
   transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.studio-card-media-wrap {
+  position: relative;
+}
+
+.studio-card-ribbons {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.studio-card-erase-ribbon,
+.studio-card-upscale-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.studio-card-erase-ribbon {
+  background: linear-gradient(90deg, #0ea5e9 0%, #2563eb 50%, #4f46e5 100%);
+  box-shadow: 0 -6px 18px rgba(37, 99, 235, 0.35);
+}
+
+.studio-card-erase-ribbon::before {
+  content: '✓';
+  font-size: 12px;
+}
+
+.studio-card-upscale-ribbon {
+  background: linear-gradient(90deg, #ff6a00 0%, #ee0935 50%, #c4008c 100%);
+  box-shadow: 0 -6px 18px rgba(238, 9, 53, 0.35);
+}
+
+.studio-card-upscale-ribbon::before {
+  content: '★';
+  font-size: 12px;
+}
+
+.studio-upscale-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+
+.studio-upscale-chip.is-done {
+  color: #ffb070;
+  background: rgba(255, 138, 61, 0.16);
+}
+
+.studio-upscale-chip.is-busy {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.studio-upscale-chip.is-failed {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.studio-card-erase-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.studio-detail-erase-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-card-upscale-btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 138, 61, 0.45);
+  border-radius: 8px;
+  background: rgba(255, 138, 61, 0.12);
+  color: #ff9a4d;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.studio-card-upscale-btn.is-done {
+  border-color: rgba(255, 138, 61, 0.55);
+  background: linear-gradient(135deg, rgba(255, 106, 0, 0.28), rgba(238, 9, 53, 0.18));
+  color: #ffb070;
+}
+
+.studio-card-upscale-btn.is-busy {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+}
+
+.studio-card-upscale-btn.is-failed {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
 }
 
 .studio-card:hover {
@@ -1122,9 +1552,30 @@ onUnmounted(() => {
 }
 
 .studio-detail-media {
+  position: relative;
   border-radius: 14px;
   overflow: hidden;
   background: #000;
+}
+
+.studio-detail-media-label {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 2;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.studio-detail-media-label.is-upscale {
+  background: rgba(238, 9, 53, 0.85);
+}
+
+.studio-detail-media-label.is-erase {
+  background: rgba(59, 130, 246, 0.92);
 }
 
 .studio-detail-player {
@@ -1185,7 +1636,6 @@ onUnmounted(() => {
 
 @media (max-width: 860px) {
   .studio-header,
-  .studio-tabs,
   .studio-feed { padding-left: 16px; padding-right: 16px; }
   .studio-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .studio-detail-body { grid-template-columns: 1fr; }

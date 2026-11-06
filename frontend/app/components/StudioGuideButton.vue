@@ -100,10 +100,15 @@ const lines = computed(() => {
   gap: 10px;
 }
 
-.studio-guide-line {
+.studio-guide-line,
+.studio-guide-body :slotted(.studio-guide-line) {
   margin: 0;
   font-size: 13px;
   line-height: 1.65;
   color: var(--text-1);
+}
+
+.studio-guide-body :slotted(.studio-guide-emphasize) {
+  font-weight: 600;
 }
 </style>

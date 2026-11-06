@@ -5,6 +5,7 @@
  *   DEPLOY_SSH_PASSWORD=*** node deploy/remote.mjs upload backend/.env /opt/hongguoduanju/backend/.env
  *   DEPLOY_SSH_PASSWORD=*** node deploy/remote.mjs publish
  *   DEPLOY_SSH_PASSWORD=*** node deploy/remote.mjs pull
+ *   DEPLOY_SSH_PASSWORD=*** node deploy/remote.mjs pull-env
  *   PULL_STATIC=1 DEPLOY_SSH_PASSWORD=*** node deploy/remote.mjs pull-static
  */
 import fs from 'fs'
@@ -32,7 +33,12 @@ function connect() {
     const conn = new Client()
     conn.on('ready', () => resolve(conn))
     conn.on('error', reject)
-    conn.connect({ ...cfg, readyTimeout: 30000 })
+    conn.connect({
+      ...cfg,
+      readyTimeout: 60000,
+      keepaliveInterval: 10000,
+      keepaliveCountMax: 3,
+    })
   })
 }
 
@@ -101,7 +107,8 @@ function backupLocalIfExists(relPath) {
   console.log(`  本地备份: ${dest}`)
 }
 
-async function syncFrontendDist(conn) {
+/** 先本地构建并打 tar（不占用 SSH），返回临时包路径 */
+async function buildFrontendDistTar() {
   const { spawn } = await import('child_process')
   const os = await import('os')
   console.log('==> 本地构建 frontend/dist')
@@ -118,12 +125,20 @@ async function syncFrontendDist(conn) {
     const tar = spawn('tar', ['-czf', tmpTar, '-C', path.join(root, 'frontend'), 'dist'], { stdio: 'inherit', shell: false })
     tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
   })
-  console.log('==> 上传 frontend/dist')
-  await uploadFile(conn, tmpTar, '/tmp/frontend-dist.tgz')
-  fs.unlinkSync(tmpTar)
-  await exec(conn, `
-    cd ${APP_DIR}/frontend && rm -rf dist && tar -xzf /tmp/frontend-dist.tgz && rm -f /tmp/frontend-dist.tgz
-  `)
+  return tmpTar
+}
+
+async function syncFrontendDist(conn, prebuiltTar = null) {
+  const tmpTar = prebuiltTar || await buildFrontendDistTar()
+  try {
+    console.log('==> 上传 frontend/dist')
+    await uploadFile(conn, tmpTar, '/tmp/frontend-dist.tgz')
+    await exec(conn, `
+      cd ${APP_DIR}/frontend && rm -rf dist && tar -xzf /tmp/frontend-dist.tgz && rm -f /tmp/frontend-dist.tgz
+    `)
+  } finally {
+    try { fs.unlinkSync(tmpTar) } catch { /* ignore */ }
+  }
 }
 
 /** 仅同步 backend/src（跳过 npm ci，适合小改动） */
@@ -185,8 +200,24 @@ async function uploadDatabase(conn) {
     return
   }
 
-  console.log('\n==> 停止服务并上传数据库')
+  if (process.env.ALLOW_UPLOAD_DB !== '1') {
+    console.error('\n!! 拒绝上传本地数据库覆盖线上。')
+    console.error('   publish 默认不再上传 DB。若确需覆盖，请显式设置 ALLOW_UPLOAD_DB=1')
+    console.error('   且会先在服务器备份现有库。')
+    return
+  }
+
+  console.log('\n==> 停止服务并上传数据库（ALLOW_UPLOAD_DB=1）')
   await exec(conn, 'systemctl stop hongguoduanju || true')
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  await exec(conn, `
+    mkdir -p ${APP_DIR}/data/backups &&
+    if [ -f ${APP_DIR}/data/huobao_drama.db ]; then
+      cp -a ${APP_DIR}/data/huobao_drama.db ${APP_DIR}/data/backups/huobao_drama.before-upload-${stamp}.db &&
+      echo "backed up remote db -> data/backups/huobao_drama.before-upload-${stamp}.db"
+    fi
+  `)
 
   try {
     const { spawnSync } = await import('child_process')
@@ -298,10 +329,20 @@ async function pullFromServer(conn, { withStatic = false } = {}) {
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
+
+  // sync-frontend：先本地构建，再开 SSH，避免构建期间连接空闲超时
+  let frontendTar = null
+  if (cmd === 'sync-frontend') {
+    frontendTar = await buildFrontendDistTar()
+  }
+
   const conn = await connect()
   try {
     if (cmd === 'exec') {
       await exec(conn, args.join(' '), { timeout: 900000 })
+    } else if (cmd === 'download') {
+      await downloadFile(conn, args[0], args[1])
+      console.log('downloaded', args[0], '->', args[1])
     } else if (cmd === 'upload') {
       await uploadFile(conn, args[0], args[1])
       console.log('uploaded', args[0], '->', args[1])
@@ -309,6 +350,14 @@ async function main() {
       await uploadDatabase(conn)
     } else if (cmd === 'publish') {
       await publish(conn)
+    } else if (cmd === 'pull-env') {
+      const { spawnSync } = await import('child_process')
+      const child = spawnSync(process.execPath, ['pull-env.mjs'], {
+        cwd: path.join(root, 'deploy'),
+        stdio: 'inherit',
+        env: process.env,
+      })
+      if (child.status !== 0) process.exit(child.status || 1)
     } else if (cmd === 'pull' || cmd === 'pull-static') {
       await pullFromServer(conn, { withStatic: cmd === 'pull-static' || process.env.PULL_STATIC === '1' })
     } else if (cmd === 'install') {
@@ -343,7 +392,8 @@ async function main() {
       `)
       console.log('\n==> bootstrap 完成，请运行 publish 上传 .env 和数据库')
     } else if (cmd === 'sync-frontend') {
-      await syncFrontendDist(conn)
+      await syncFrontendDist(conn, frontendTar)
+      frontendTar = null
       await exec(conn, 'systemctl restart hongguoduanju')
     } else if (cmd === 'sync-backend-src') {
       await syncBackendSrc(conn)
@@ -352,10 +402,13 @@ async function main() {
       await syncCode(conn)
       await exec(conn, `systemctl restart hongguoduanju`)
     } else {
-      console.log('commands: exec | upload | upload-db | publish | pull | pull-static | install | bootstrap | sync-code | sync-frontend | sync-backend-src | sync-video-posters')
+      console.log('commands: exec | download | upload | upload-db | publish | pull | pull-env | pull-static | install | bootstrap | sync-code | sync-frontend | sync-backend-src | sync-video-posters')
       process.exit(1)
     }
   } finally {
+    if (frontendTar) {
+      try { fs.unlinkSync(frontendTar) } catch { /* ignore */ }
+    }
     conn.end()
   }
 }

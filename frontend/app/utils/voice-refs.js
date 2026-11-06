@@ -2,6 +2,23 @@ export const MAX_VOICE_REFS = 3
 export const VOICE_REF_MIN_SECONDS = 3
 export const VOICE_REF_MAX_SECONDS = 10
 
+/** 平台共享/系统内置音色（不绑定剧本，所有人可选） */
+export function isSystemVoiceAsset(row) {
+  const source = String(row?.source_type ?? row?.sourceType ?? '').toLowerCase()
+  if (source !== 'system') return false
+  const rowDramaId = Number(row?.drama_id ?? row?.dramaId)
+  return !Number.isFinite(rowDramaId) || rowDramaId <= 0
+}
+
+/** 项目音色 + 系统共享音色；不含其他项目的音色 */
+export function voiceVisibleForDrama(row, dramaIdNum) {
+  if (isSystemVoiceAsset(row)) return true
+  const parsed = Number(dramaIdNum)
+  if (!Number.isFinite(parsed) || parsed <= 0) return false
+  const rowDramaId = Number(row?.drama_id ?? row?.dramaId)
+  return Number.isFinite(rowDramaId) && rowDramaId === parsed
+}
+
 export function parseVoiceRefs(raw, max = MAX_VOICE_REFS) {
   if (!raw) return []
   if (Array.isArray(raw)) return normalizeVoiceRefs(raw, max)

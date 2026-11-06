@@ -26,7 +26,6 @@
     </aside>
 
     <div class="settings-content">
-
       <!-- ===== AI 服务配置 ===== -->
       <div v-if="tab === 'ai' && isAdmin" class="settings-scroll">
         <div class="settings-head">
@@ -165,413 +164,11 @@
           </div>
           <p v-else-if="chengmengBalanceTasksError" class="aistarslab-remote-error">{{ chengmengBalanceTasksError }}</p>
         </section>
-        <section class="setup-panel card jimeng-session-panel">
-          <div class="setup-panel-head compact">
-            <div>
-              <div class="setup-kicker">通道2</div>
-              <div class="setup-title">火山方舟 API Key</div>
-              <div class="setup-desc">
-                可添加多个方舟 API Key 并一键切换；当前启用于通道2 全部视频生成。
-                现金余额与<strong>虚拟人像认证入库</strong>需同账号
-                <strong>Access Key / Secret Key</strong>（管控面，非 ark- API Key）；
-                仅有 API Key 时可生视频、探测可用性。
-                也可把 <code>huoshankey_备注=ark-...</code> 与
-                <code>huoshanak_备注</code> / <code>huoshansk_备注</code>（账单 AK/SK）写入服务器
-                <code>backend/.env</code> 后点「同步环境变量」；或在下方填写
-                <strong>账单账号标识</strong> 与 Access Key / Secret Key 建立对应关系。
-                费用中心：
-                <a href="https://console.volcengine.com/finance/account-overview/" target="_blank" rel="noopener">火山控制台</a>
-              </div>
-            </div>
-            <div class="jimeng-session-status">
-              <span v-if="officialBalanceAccounts.length" class="mono dim">{{ officialBalanceAccounts.length }} 个 Key</span>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="officialBalanceLoading || officialKeySaving"
-                @click="syncOfficialKeysFromEnv"
-              >
-                同步环境变量
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="officialBalanceLoading"
-                @click="loadOfficialBalance"
-              >
-                {{ officialBalanceLoading ? '刷新中…' : '刷新余额' }}
-              </button>
-            </div>
-          </div>
-          <p v-if="officialBalanceError" class="aistarslab-remote-error">{{ officialBalanceError }}</p>
-          <p v-else-if="officialBalanceLoading" class="dim setup-desc">正在拉取方舟任务列表与余额（轻量模式，约需数秒）…</p>
-          <div v-if="officialBalanceAccounts.length" class="jimeng-session-list">
-            <div
-              v-for="item in officialBalanceAccounts"
-              :key="item.config_id"
-              class="jimeng-session-row"
-              :class="{ active: item.is_active }"
-            >
-              <div class="jimeng-session-row-main">
-                <span class="jimeng-session-row-label">{{ item.name || `配置 #${item.config_id}` }}</span>
-                <span v-if="item.api_key_masked" class="mono dim">{{ item.api_key_masked }}</span>
-                <span v-if="item.billing_label" class="dim mono" title="账单账号标识">bill:{{ item.billing_label }}</span>
-                <span v-if="item.access_key_masked" class="mono dim" title="账单 Access Key">AK {{ item.access_key_masked }}</span>
-                <span v-if="item.env_name" class="dim mono">env:{{ item.env_name }}</span>
-                <span v-if="item.is_active" class="tag">当前启用</span>
-                <span v-if="item.probe_ok" class="tag tag-success">可用</span>
-                <span v-else-if="item.error" class="tag" :title="item.error">异常</span>
-                <span
-                  v-if="item.balance && item.balance.available_balance != null"
-                  class="tag tag-success jimeng-credit-tag"
-                  :title="officialBalanceTitle(item)"
-                >
-                  可用 {{ formatUpstreamMoney(item.balance.available_balance) }} 元
-                </span>
-                <span
-                  v-else-if="item.has_billing_credentials"
-                  class="dim mono jimeng-credit-tag"
-                  :title="item.note || item.error || ''"
-                >余额查询失败</span>
-                <span
-                  v-else
-                  class="dim mono jimeng-credit-tag"
-                  :title="item.note || ''"
-                >余额 —（需 AK/SK）</span>
-                <span
-                  v-if="item.estimated_spend_yuan != null"
-                  class="tag jimeng-credit-tag"
-                  title="本页近期成功任务按官方价估算合计"
-                >
-                  近期估算 {{ formatUpstreamMoney(item.estimated_spend_yuan) }} 元
-                </span>
-              </div>
-              <div class="jimeng-session-row-actions">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="officialKeySaving"
-                  @click="startEditOfficialKey(item)"
-                >
-                  编辑
-                </button>
-                <button
-                  v-if="!item.is_active"
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="officialKeySaving"
-                  @click="activateOfficialKey(item.config_id)"
-                >
-                  设为当前
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="officialKeySaving"
-                  @click="removeOfficialKey(item)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-          </div>
-          <p v-else-if="!officialBalanceLoading" class="dim setup-desc">暂无通道2火山方舟配置</p>
-          <div class="jimeng-session-actions" style="margin-top: 12px; flex-wrap: wrap; gap: 8px;">
-            <div v-if="officialKeyForm.editing_id" class="dim" style="width: 100%; font-size: 12px;">
-              正在编辑 #{{ officialKeyForm.editing_id }}「{{ officialKeyForm.name || '未命名' }}」——
-              API Key / Secret 留空表示不改；可只补填 Access Key / Secret Key。
-              <button type="button" class="btn btn-sm btn-ghost" style="margin-left: 6px;" @click="resetOfficialKeyForm">取消编辑</button>
-            </div>
-            <input
-              v-model="officialKeyForm.name"
-              class="jimeng-session-label"
-              type="text"
-              placeholder="备注（如：韩桥远）"
-            />
-            <input
-              v-model="officialKeyForm.billing_label"
-              class="jimeng-session-label"
-              type="text"
-              placeholder="账单账号标识（如 lingjingkeji，对应 env huoshanak_标识）"
-            />
-            <input
-              v-model="officialKeyForm.api_key"
-              class="jimeng-session-input"
-              style="min-width: 220px; flex: 1;"
-              type="password"
-              :placeholder="officialKeyForm.editing_id ? '方舟 API Key（留空不改）' : '方舟 API Key（ark-...）'"
-              autocomplete="new-password"
-            />
-            <input
-              v-model="officialKeyForm.access_key"
-              class="jimeng-session-label"
-              type="text"
-              :placeholder="officialKeyForm.editing_id && officialKeyForm.has_ak ? 'Access Key（已配置，留空不改）' : 'Access Key（火山账单 / 余额查询）'"
-            />
-            <input
-              v-model="officialKeyForm.secret_key"
-              class="jimeng-session-label"
-              type="password"
-              :placeholder="officialKeyForm.editing_id && officialKeyForm.has_sk ? 'Secret Key（已配置，留空不改）' : 'Secret Key（火山账单 / 余额查询）'"
-              autocomplete="new-password"
-            />
-            <label v-if="!officialKeyForm.editing_id" class="jimeng-access-toggle">
-              <input v-model="officialKeyForm.activate" type="checkbox" />
-              添加后设为当前
-            </label>
-            <button
-              type="button"
-              class="btn btn-sm btn-primary"
-              :disabled="officialKeySaving || (!officialKeyForm.editing_id && !officialKeyForm.api_key.trim())"
-              @click="saveOfficialKey"
-            >
-              {{ officialKeySaving ? '保存中…' : (officialKeyForm.editing_id ? '保存修改' : '添加 API Key') }}
-            </button>
-          </div>
-          <div v-if="officialBalanceTasks.length" class="upstream-task-panel">
-            <div class="upstream-task-head">上游任务扣费明细（当前启用 Key）</div>
-            <p class="dim setup-desc">
-              直接读取方舟任务列表（含探测直连）；估算费用为 tokens × 官方刊例价。实际成本来自费用中心 ListBillDetail 实付并写入本站库；本站扣费来自提交时的积分流水。
-            </p>
-            <table class="user-table upstream-task-table">
-              <thead>
-                <tr>
-                  <th>创建时间</th>
-                  <th>完成时间</th>
-                  <th>任务时长</th>
-                  <th>操作人</th>
-                  <th>任务</th>
-                  <th>模型</th>
-                  <th>状态</th>
-                  <th>Tokens</th>
-                  <th>估算费用</th>
-                  <th>实际成本</th>
-                  <th>本站扣费</th>
-                  <th>视频</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="task in officialBalanceTasks" :key="`${task.local_id || ''}-${task.task_id}`">
-                  <td class="mono dim">{{ formatUpstreamTime(task.created_at) }}</td>
-                  <td class="mono dim">{{ formatUpstreamTime(task.completed_at) }}</td>
-                  <td class="mono dim">{{ formatOfficialTaskDuration(task) }}</td>
-                  <td>{{ task.username || task.operator || '—' }}</td>
-                  <td>
-                    <div class="mono">{{ shortTaskId(task.task_id) }}</div>
-                    <div v-if="task.local_id" class="dim">本站 #{{ task.local_id }}</div>
-                    <div v-if="task.prompt_head" class="dim upstream-task-prompt">{{ task.prompt_head }}</div>
-                    <div v-if="task.error_message" class="aistarslab-remote-error">{{ task.error_message }}</div>
-                  </td>
-                  <td class="mono">
-                    <div>{{ task.model || '—' }}</div>
-                    <div v-if="task.resolution" class="dim">{{ task.resolution }}</div>
-                  </td>
-                  <td>{{ task.status || '—' }}</td>
-                  <td class="mono">{{ formatOfficialTokens(task) }}</td>
-                  <td class="mono" :title="task.cost_note || ''">{{ formatOfficialTaskCost(task) }}</td>
-                  <td class="mono" :title="task.actual_cost_note || ''">{{ formatOfficialActualCost(task) }}</td>
-                  <td class="mono" :title="task.site_credits_note || ''">{{ formatOfficialSiteCredits(task) }}</td>
-                  <td>
-                    <div v-if="officialTaskPlayUrl(task)" class="upstream-task-video">
-                      <video
-                        :src="officialTaskPlayUrl(task)"
-                        controls
-                        playsinline
-                        preload="metadata"
-                        class="upstream-task-video-player"
-                      />
-                      <a
-                        class="dim mono"
-                        :href="officialTaskPlayUrl(task)"
-                        target="_blank"
-                        rel="noopener"
-                      >新窗口打开</a>
-                    </div>
-                    <span v-else class="dim">—</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <div class="upstream-task-pager">
-              <span class="dim mono">
-                第 {{ officialBalancePage }} 页
-                <template v-if="officialBalanceTasksTotal">
-                  · 共 {{ officialBalanceTasksTotal }} 条
-                </template>
-                · 本页 {{ officialBalanceTasks.length }} 条
-              </span>
-              <div class="upstream-task-pager-actions">
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="officialBalanceLoading || officialBalancePage <= 1"
-                  @click="loadOfficialBalancePage(officialBalancePage - 1)"
-                >
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="officialBalanceLoading || !officialBalanceHasMore"
-                  @click="loadOfficialBalancePage(officialBalancePage + 1)"
-                >
-                  下一页
-                </button>
-              </div>
-            </div>
-          </div>
-          <p v-else-if="officialBalanceTasksError" class="aistarslab-remote-error">{{ officialBalanceTasksError }}</p>
-
-          <div class="upstream-task-panel official-pnl-panel">
-            <div class="official-pnl-head-row">
-              <div>
-                <div class="upstream-task-head">通道2 盈亏统计</div>
-                <p class="dim setup-desc">
-                  本站实收（积分÷100）对比控制台实付；仅统计已入库实付的成功任务。后台每 1 分钟自动补拉 5 条实付（从新到旧翻页）。
-                </p>
-              </div>
-              <div class="official-pnl-actions">
-                <select v-model="officialPnlDays" class="input input-sm official-pnl-filter" @change="loadOfficialPnl(false)">
-                  <option :value="0">全部时间</option>
-                  <option :value="7">近 7 天</option>
-                  <option :value="30">近 30 天</option>
-                  <option :value="90">近 90 天</option>
-                </select>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="officialPnlLoading"
-                  @click="loadOfficialPnl(false)"
-                >
-                  {{ officialPnlLoading ? '统计中…' : '刷新统计' }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="officialPnlLoading"
-                  @click="loadOfficialPnl(true)"
-                >
-                  补拉实付并统计
-                </button>
-              </div>
-            </div>
-            <p v-if="officialPnlError" class="aistarslab-remote-error">{{ officialPnlError }}</p>
-            <p v-if="officialBillSync" class="dim setup-desc official-bill-sync-status">
-              自动补拉：
-              <template v-if="officialBillSync.enabled">每 {{ Math.round((officialBillSync.interval_ms || 60000) / 1000) }} 秒 {{ officialBillSync.batch_size || 5 }} 条</template>
-              <template v-else>已禁用</template>
-              · 缺实付 {{ officialBillSync.remaining_missing ?? '—' }}
-              · 游标 #{{ officialBillSync.cursor_before_id || '最新' }}
-              · 累计匹配 {{ officialBillSync.total_matched ?? 0 }}
-              <template v-if="officialBillSync.last_run_at"> · 上次 {{ formatUpstreamTime(officialBillSync.last_run_at) }}</template>
-              <template v-if="officialBillSync.last_matched != null"> · 上次 +{{ officialBillSync.last_matched }}</template>
-              <template v-if="officialBillSync.running"> · 运行中</template>
-            </p>
-            <p v-if="officialBillSync?.last_error" class="aistarslab-remote-error">{{ officialBillSync.last_error }}</p>
-            <template v-else-if="officialPnlSummary">
-              <div class="official-pnl-summary" :class="{ 'is-loss': officialPnlSummary.is_loss, 'is-profit': officialPnlSummary.is_profit }">
-                <div class="official-pnl-stat">
-                  <div class="dim">本站实收</div>
-                  <div class="mono">{{ formatUpstreamMoney(officialPnlSummary.total_revenue_yuan) }} 元</div>
-                </div>
-                <div class="official-pnl-stat">
-                  <div class="dim">上游实付</div>
-                  <div class="mono">{{ formatUpstreamMoney(officialPnlSummary.total_actual_cost_yuan) }} 元</div>
-                </div>
-                <div class="official-pnl-stat">
-                  <div class="dim">净利润</div>
-                  <div class="mono official-pnl-net">{{ formatOfficialPnlSigned(officialPnlSummary.net_profit_yuan) }} 元</div>
-                </div>
-                <div class="official-pnl-stat">
-                  <div class="dim">毛利率</div>
-                  <div class="mono">{{ formatOfficialPnlMargin(officialPnlSummary.margin_pct_vs_cost) }}</div>
-                </div>
-                <div class="official-pnl-stat">
-                  <div class="dim">盈利 / 亏损</div>
-                  <div class="mono">{{ officialPnlSummary.profit_tasks }} / {{ officialPnlSummary.loss_tasks }}</div>
-                </div>
-                <div class="official-pnl-stat">
-                  <div class="dim">缺实付</div>
-                  <div class="mono">{{ officialPnlSummary.missing_actual_cost }}</div>
-                </div>
-              </div>
-              <p v-if="officialPnlSummary.note" class="aistarslab-remote-error">{{ officialPnlSummary.note }}</p>
-              <p v-if="officialPnlBackfill?.matched" class="dim setup-desc">
-                本次补拉账单实付 {{ officialPnlBackfill.matched }} 条
-                <template v-if="officialPnlBackfill.attempted">（尝试 {{ officialPnlBackfill.attempted }} 条）</template>
-                <template v-if="officialPnlBackfill.remaining"> · 仍缺约 {{ officialPnlBackfill.remaining }} 条</template>
-              </p>
-              <p v-if="officialPnlBackfill?.error" class="aistarslab-remote-error">{{ officialPnlBackfill.error }}</p>
-
-              <div v-if="officialPnlByModel.length" class="official-pnl-subtable-wrap">
-                <div class="upstream-task-head">按模型</div>
-                <table class="user-table upstream-task-table">
-                  <thead>
-                    <tr>
-                      <th>模型</th>
-                      <th>任务数</th>
-                      <th>实收</th>
-                      <th>实付</th>
-                      <th>利润</th>
-                      <th>盈/亏</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in officialPnlByModel" :key="row.model">
-                      <td class="mono">{{ row.model }}</td>
-                      <td class="mono">{{ row.count }}</td>
-                      <td class="mono">{{ formatUpstreamMoney(row.revenue_yuan) }}</td>
-                      <td class="mono">{{ formatUpstreamMoney(row.actual_cost_yuan) }}</td>
-                      <td class="mono" :class="officialPnlProfitClass(row.profit_yuan)">{{ formatOfficialPnlSigned(row.profit_yuan) }}</td>
-                      <td class="mono">{{ row.profit_count }} / {{ row.loss_count }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div v-if="officialPnlLines.length" class="official-pnl-subtable-wrap">
-                <div class="upstream-task-head">任务明细（按利润从低到高）</div>
-                <table class="user-table upstream-task-table">
-                  <thead>
-                    <tr>
-                      <th>完成时间</th>
-                      <th>用户</th>
-                      <th>任务</th>
-                      <th>模型</th>
-                      <th>实收</th>
-                      <th>实付</th>
-                      <th>利润</th>
-                      <th>结果</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in officialPnlLines" :key="`${row.video_id}-${row.task_id || ''}`">
-                      <td class="mono dim">{{ formatUpstreamTime(row.completed_at || row.created_at) }}</td>
-                      <td>{{ row.username || '—' }}</td>
-                      <td>
-                        <div v-if="row.video_id" class="dim">#{{ row.video_id }}</div>
-                        <div class="mono">{{ shortTaskId(row.task_id) }}</div>
-                      </td>
-                      <td class="mono">{{ row.model || '—' }}</td>
-                      <td class="mono">{{ formatUpstreamMoney(row.revenue_yuan) }}</td>
-                      <td class="mono">{{ row.actual_cost_yuan != null ? formatUpstreamMoney(row.actual_cost_yuan) : '—' }}</td>
-                      <td class="mono" :class="officialPnlProfitClass(row.profit_yuan)">{{ formatOfficialPnlSigned(row.profit_yuan) }}</td>
-                      <td>{{ formatOfficialPnlOutcome(row.outcome) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <div class="upstream-task-pager">
-                  <span class="dim mono">
-                    共 {{ officialPnlPagination.total || 0 }} 条 · 本页 {{ officialPnlLines.length }} 条
-                  </span>
-                  <div class="upstream-task-pager-actions">
-                    <button type="button" class="btn btn-sm" :disabled="officialPnlLoading || officialPnlPage <= 1" @click="loadOfficialPnlPage(officialPnlPage - 1)">上一页</button>
-                    <button type="button" class="btn btn-sm" :disabled="officialPnlLoading || !officialPnlPagination.has_more" @click="loadOfficialPnlPage(officialPnlPage + 1)">下一页</button>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </div>
+        <section class="setup-panel card">
+          <p class="dim setup-desc" style="margin: 0;">
+            通道2（火山方舟）、通道5（小云雀）、通道8（橙星梦工厂）、通道10（星火社区）与通道11（BlobDraw）的 Key / Session、任务明细已单独放到左侧菜单
+            <strong>通道2</strong>、<strong>通道5</strong>、<strong>通道8</strong>、<strong>通道10</strong>、<strong>通道11</strong>。
+          </p>
         </section>
         <section class="setup-panel card jimeng-session-panel">
           <div class="setup-panel-head compact">
@@ -734,343 +331,15 @@
           </div>
           <p v-else-if="aigcccBalanceTasksError" class="aistarslab-remote-error">{{ aigcccBalanceTasksError }}</p>
         </section>
-        <section class="setup-panel card jimeng-session-panel">
-          <div class="setup-panel-head compact">
-            <div>
-              <div class="setup-kicker">通道4</div>
-              <div class="setup-title">即梦 Session</div>
-              <div class="setup-desc">
-                jimeng.jianying.com Cookie 鉴权，仅管理员在此配置。用户视频页不会展示 Session 内容。
-                默认按「用户 + 项目」分配 Session；可对某个号开启「强制全员」，之后所有用户发布视频都走该号。
-                <a href="https://jimeng.jianying.com" target="_blank" rel="noopener">打开即梦</a>
-              </div>
-              <div class="setup-desc jimeng-cookie-hint">
-                须粘贴<strong>完整 Cookie</strong>（含 sessionid、_tea_web_id、uid_tt 等），只填 sessionid 易触发「疑似异常行为」。
-                服务器需安装 Chromium（<code>cd backend && npx playwright-core install chromium</code>）用于 Seedance 视频签名。
-                复制方法：F12 → <strong>Network（网络）</strong> → 在即梦页随便点一下（如刷新）→ 选中任意 <code>jimeng.jianying.com</code> 请求
-                → Headers → Request Headers → 找到 <code>Cookie:</code> → 右键该行值 → Copy value，粘贴到下方。
-              </div>
-            </div>
-            <div class="jimeng-session-status">
-              <span class="tag" :class="jimengHasValidSession ? 'tag-accent' : ''">{{ jimengSessionStatusLabel }}</span>
-              <span v-if="jimengForceSessionId" class="tag tag-accent">强制全员中</span>
-              <span v-if="jimengSessions.length" class="mono dim">{{ jimengSessions.length }} 个 Session</span>
-              <button
-                v-if="jimengSessions.length"
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="jimengSessionSaving || jimengCreditsLoading"
-                @click="loadJimengSessionStatus"
-              >
-                {{ jimengCreditsLoading ? '刷新中…' : '刷新积分' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="jimengForceSessionLabel" class="setup-desc jimeng-force-banner">
-            当前强制全员使用：<strong>{{ jimengForceSessionLabel }}</strong>。取消后恢复按用户分配。
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="jimengSessionSaving"
-              @click="clearJimengForceSession"
-            >
-              取消强制
-            </button>
-          </div>
-          <div v-if="jimengSessions.length" class="jimeng-session-list">
-            <div
-              v-for="item in jimengSessions"
-              :key="item.id"
-              class="jimeng-session-row"
-              :class="{ active: item.is_active, forced: item.is_force }"
-            >
-              <div class="jimeng-session-row-main">
-                <span class="jimeng-session-row-label">{{ item.label || '未命名' }}</span>
-                <span class="mono dim">{{ item.session_id_masked }}</span>
-                <span class="tag" :class="item.valid ? 'tag-accent' : ''">{{ item.valid ? '有效' : '无效' }}</span>
-                <span
-                  v-if="item.valid && item.total_credit != null"
-                  class="tag tag-success jimeng-credit-tag"
-                  :title="jimengCreditTitle(item)"
-                >
-                  剩余 {{ item.total_credit }} 积分<span v-if="formatJimengCreditExpire(item)"> · 到期 {{ formatJimengCreditExpire(item) }}</span>
-                </span>
-                <span v-else-if="item.valid" class="dim mono jimeng-credit-tag">积分 —</span>
-                <span v-if="item.is_active" class="tag">当前启用</span>
-                <span v-if="item.is_force" class="tag tag-accent">强制全员</span>
-              </div>
-              <div class="jimeng-session-row-actions">
-                <button
-                  v-if="!item.is_force"
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="jimengSessionSaving"
-                  @click="forceJimengSession(item.id)"
-                >
-                  强制全员
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="jimengSessionSaving"
-                  @click="clearJimengForceSession"
-                >
-                  取消强制
-                </button>
-                <button
-                  v-if="!item.is_active"
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="jimengSessionSaving"
-                  @click="activateJimengSession(item.id)"
-                >
-                  设为当前
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="jimengSessionSaving"
-                  @click="validateJimengSessionItem(item.id)"
-                >
-                  验证
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="jimengSessionSaving"
-                  @click="removeJimengSession(item.id)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-          </div>
-          <div v-else class="setup-desc dim" style="margin-top: 12px;">尚未保存任何 Session</div>
-          <textarea
-            v-model="jimengSessionInput"
-            class="jimeng-session-input"
-            rows="3"
-            placeholder="粘贴 Cookie 或 sessionid，保存为新 Session…"
-          />
-          <div class="jimeng-session-actions">
-            <input v-model="jimengSessionLabel" class="jimeng-session-label" type="text" placeholder="备注（可选）" />
-            <button type="button" class="btn btn-sm btn-primary" :disabled="jimengSessionSaving || !jimengSessionInput.trim()" @click="saveJimengSession">
-              {{ jimengSessionSaving ? '保存中…' : '添加 Session' }}
-            </button>
-            <button
-              v-if="jimengSessions.length"
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="jimengSessionSaving"
-              @click="clearJimengSession"
-            >
-              清除全部
-            </button>
-          </div>
+        <section class="setup-panel card">
+          <p class="dim setup-desc" style="margin: 0;">
+            S通道4（即梦）Session、分配与提交控制已移至左侧菜单 <strong>通道4</strong>。
+          </p>
         </section>
-
-        <section class="setup-panel card jimeng-session-panel">
-          <div class="setup-panel-head compact">
-            <div>
-              <div class="setup-kicker">通道4 · 提交控制</div>
-              <div class="setup-title">团队提交成功率</div>
-              <div class="setup-desc">
-                用于限制非指定团队占用即梦通道。未命中下列团队规则的用户按「默认成功率」随机放行；失败时用户仅看到「上游通道繁忙，提交失败」，不会扣积分。
-                管理员账号始终放行。
-              </div>
-            </div>
-            <div class="jimeng-session-status">
-              <label class="jimeng-access-toggle">
-                <input v-model="jimengAccessEnabled" type="checkbox" />
-                启用概率门控
-              </label>
-              <button
-                type="button"
-                class="btn btn-sm btn-primary"
-                :disabled="jimengAccessSaving"
-                @click="saveJimengAccessSettings"
-              >
-                {{ jimengAccessSaving ? '保存中…' : '保存规则' }}
-              </button>
-            </div>
-          </div>
-          <div class="jimeng-access-grid">
-            <label class="field">
-              <span>默认成功率（%）</span>
-              <input
-                v-model.number="jimengAccessDefaultRate"
-                class="input"
-                type="number"
-                min="0"
-                max="100"
-                step="1"
-              />
-              <span class="field-hint">非下列团队成员 / 无团队用户使用此值，建议 20</span>
-            </label>
-          </div>
-          <div class="jimeng-access-teams">
-            <div class="jimeng-access-teams-head">
-              <strong>团队规则</strong>
-              <button type="button" class="btn btn-sm" :disabled="!jimengAccessAddTeamId" @click="addJimengAccessTeamRule">
-                添加团队
-              </button>
-            </div>
-            <div class="jimeng-access-add-row">
-              <select v-model="jimengAccessAddTeamId" class="input">
-                <option value="">选择团队…</option>
-                <option
-                  v-for="t in jimengAccessAvailableTeams"
-                  :key="t.id"
-                  :value="String(t.id)"
-                  :disabled="jimengAccessTeams.some(r => Number(r.team_id) === Number(t.id))"
-                >
-                  {{ t.name }} (#{{ t.id }})
-                </option>
-              </select>
-            </div>
-            <div v-if="!jimengAccessTeams.length" class="setup-desc dim">尚未配置团队规则。可添加 lingjing 等团队并设为 100%。</div>
-            <div v-else class="jimeng-access-team-list">
-              <div v-for="(rule, idx) in jimengAccessTeams" :key="rule.team_id" class="jimeng-session-row">
-                <div class="jimeng-session-row-main">
-                  <span class="jimeng-session-row-label">{{ rule.team_name || `团队 #${rule.team_id}` }}</span>
-                  <span class="mono dim">#{{ rule.team_id }}</span>
-                </div>
-                <div class="jimeng-session-row-actions jimeng-access-rate-actions">
-                  <label class="jimeng-access-rate-field">
-                    成功率
-                    <input
-                      v-model.number="rule.success_rate"
-                      class="input jimeng-access-rate-input"
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                    />
-                    %
-                  </label>
-                  <button type="button" class="btn btn-sm btn-ghost" @click="jimengAccessTeams.splice(idx, 1)">移除</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="setup-panel card jimeng-session-panel">
-          <div class="setup-panel-head compact">
-            <div>
-              <div class="setup-kicker">S通道5</div>
-              <div class="setup-title">小云雀 Access Key</div>
-              <div class="setup-desc">
-                Access Key 用于生成；网页 Cookie 用于查询剩余积分与包月到期（与即梦一致）。仅管理员配置。
-                <a href="https://xyq.jianying.com" target="_blank" rel="noopener">打开官网</a>
-              </div>
-              <div class="setup-desc jimeng-cookie-hint">
-                Key：登录官网 → 顶部 <strong>CLI/API → API</strong> → 新建密钥。<br />
-                Cookie：F12 → Network → 刷新 → 选中 <code>xyq.jianying.com</code> 请求 → Headers → Cookie → 粘贴到下方。
-              </div>
-            </div>
-            <div class="jimeng-session-status">
-              <span class="tag" :class="xyqHasValidKey ? 'tag-accent' : ''">{{ xyqKeyStatusLabel }}</span>
-              <span v-if="xyqSessions.length" class="mono dim">{{ xyqSessions.length }} 个 Key</span>
-              <button
-                v-if="xyqSessions.length"
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="xyqSessionSaving || xyqCreditsLoading"
-                @click="loadXyqSessionStatus"
-              >
-                {{ xyqCreditsLoading ? '刷新中…' : '刷新积分' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="xyqSessions.length" class="jimeng-session-list">
-            <div
-              v-for="item in xyqSessions"
-              :key="item.id"
-              class="jimeng-session-row"
-              :class="{ active: item.is_active }"
-            >
-              <div class="jimeng-session-row-main">
-                <span class="jimeng-session-row-label">{{ item.label || '未命名' }}</span>
-                <span class="mono dim">{{ item.access_key_masked }}</span>
-                <span class="tag" :class="item.valid ? 'tag-accent' : ''">{{ item.valid ? '有效' : '无效' }}</span>
-                <span
-                  v-if="item.valid && item.total_credit != null"
-                  class="tag tag-success jimeng-credit-tag"
-                  :title="xyqCreditTitle(item)"
-                >
-                  剩余 {{ item.total_credit }} 积分<span v-if="formatXyqCreditBreakdown(item)">（{{ formatXyqCreditBreakdown(item) }}）</span><span v-if="formatJimengCreditExpire(item)"> · 到期 {{ formatJimengCreditExpire(item) }}</span>
-                </span>
-                <span v-else-if="item.valid && item.has_cookie" class="dim mono jimeng-credit-tag">积分 —</span>
-                <span v-else-if="item.valid" class="dim mono jimeng-credit-tag">未绑 Cookie</span>
-                <span v-if="item.is_active" class="tag">当前启用</span>
-              </div>
-              <div class="jimeng-session-row-actions">
-                <button
-                  v-if="!item.is_active"
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="xyqSessionSaving"
-                  @click="activateXyqSession(item.id)"
-                >
-                  设为当前
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="xyqSessionSaving"
-                  @click="openXyqEditDialog(item)"
-                >
-                  编辑
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="xyqSessionSaving"
-                  @click="validateXyqSessionItem(item.id)"
-                >
-                  验证
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="xyqSessionSaving"
-                  @click="removeXyqSession(item.id)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-          </div>
-          <div v-else class="setup-desc dim" style="margin-top: 12px;">尚未保存任何 Access Key</div>
-          <textarea
-            v-model="xyqSessionInput"
-            class="jimeng-session-input"
-            rows="2"
-            placeholder="粘贴 Access Key（必填）…"
-          />
-          <textarea
-            v-model="xyqSessionCookieInput"
-            class="jimeng-session-input"
-            rows="2"
-            placeholder="粘贴网页 Cookie（可选，绑定后可显示剩余积分 / 到期）…"
-          />
-          <div class="jimeng-session-actions">
-            <input v-model="xyqSessionLabel" class="jimeng-session-label" type="text" placeholder="备注（可选，如：账号A）" />
-            <button type="button" class="btn btn-sm btn-primary" :disabled="xyqSessionSaving || !xyqSessionInput.trim()" @click="saveXyqSession">
-              {{ xyqSessionSaving ? '保存中…' : '添加 Key' }}
-            </button>
-            <button
-              v-if="xyqSessions.length"
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="xyqSessionSaving"
-              @click="clearXyqSession"
-            >
-              清除全部
-            </button>
-          </div>
+        <section class="setup-panel card">
+          <p class="dim setup-desc" style="margin: 0;">
+            S通道5（小云雀）Access Key、积分与任务明细已移至左侧菜单 <strong>通道5</strong>。
+          </p>
         </section>
         <section class="setup-panel card jimeng-session-panel">
           <div class="setup-panel-head compact">
@@ -1179,134 +448,6 @@
               class="btn btn-sm btn-ghost"
               :disabled="cozeSessionSaving"
               @click="clearCozeSession"
-            >
-              清除全部
-            </button>
-          </div>
-        </section>
-        <section class="setup-panel card jimeng-session-panel">
-          <div class="setup-panel-head compact">
-            <div>
-              <div class="setup-kicker">通道8(梦工厂专用)</div>
-              <div class="setup-title">橙星梦工厂 Token</div>
-              <div class="setup-desc">
-                打开
-                <a href="https://mgc.funshion.com" target="_blank" rel="noopener">橙星梦工厂</a>
-                视频页 → F12 → Network → 任选接口 → Headers → Authorization（或 Application → Local Storage → token）粘贴到下方。
-                同时填写地址栏 <code>/ai-app/video/</code> 后面的项目 ID。仅管理员配置。
-              </div>
-            </div>
-            <div class="jimeng-session-status">
-              <span class="tag" :class="funshionHasValidSession ? 'tag-accent' : ''">{{ funshionSessionStatusLabel }}</span>
-              <span v-if="funshionActiveCoinLabel" class="tag tag-success jimeng-credit-tag">{{ funshionActiveCoinLabel }}</span>
-              <span v-if="funshionSessions.length" class="mono dim">{{ funshionSessions.length }} 个 Session</span>
-              <button
-                v-if="funshionSessions.length"
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="funshionSessionSaving || funshionCreditsLoading"
-                @click="loadFunshionSessionStatus"
-              >
-                {{ funshionCreditsLoading ? '刷新中…' : '刷新积分' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="funshionSessions.length" class="jimeng-session-list">
-            <div
-              v-for="item in funshionSessions"
-              :key="item.id"
-              class="jimeng-session-row"
-              :class="{ active: item.is_active }"
-            >
-              <div class="jimeng-session-row-main">
-                <span class="jimeng-session-row-label">{{ item.label || '未命名' }}</span>
-                <span v-if="item.token_masked" class="mono dim">Token {{ item.token_masked }}</span>
-                <span v-if="item.project_id" class="mono dim">项目 {{ item.project_id }}</span>
-                <span class="tag" :class="item.valid ? 'tag-accent' : ''">{{ item.valid ? '有效' : '无效' }}</span>
-                <span
-                  v-if="item.valid && item.coin_amount != null"
-                  class="tag tag-success jimeng-credit-tag"
-                  :title="funshionCoinTitle(item)"
-                >
-                  剩余 {{ item.coin_amount }} 星币
-                </span>
-                <span v-else-if="item.valid" class="dim mono jimeng-credit-tag">星币 —</span>
-                <span v-else-if="item.coin_error" class="dim mono jimeng-credit-tag" :title="item.coin_error">余额查询失败</span>
-                <span v-if="item.is_active" class="tag">当前启用</span>
-              </div>
-              <div class="jimeng-session-row-actions">
-                <button
-                  v-if="!item.is_active"
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="funshionSessionSaving"
-                  @click="activateFunshionSession(item.id)"
-                >
-                  设为当前
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  :disabled="funshionSessionSaving"
-                  @click="validateFunshionSessionItem(item.id)"
-                >
-                  验证
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-ghost"
-                  :disabled="funshionSessionSaving"
-                  @click="removeFunshionSession(item.id)"
-                >
-                  删除
-                </button>
-              </div>
-            </div>
-          </div>
-          <div v-else class="setup-desc dim" style="margin-top: 12px;">尚未保存任何橙星 Session</div>
-          <textarea
-            v-model="funshionSessionTokenInput"
-            class="jimeng-session-input"
-            rows="2"
-            placeholder="粘贴 Authorization / localStorage.token…"
-          />
-          <input
-            v-model="funshionSessionProjectIdInput"
-            class="jimeng-session-label"
-            type="text"
-            placeholder="项目 ID（URL /ai-app/video/ 后面那段，必填）"
-            style="width: 100%; margin-top: 8px;"
-          />
-          <input
-            v-model="funshionSessionAppIdInput"
-            class="jimeng-session-label"
-            type="text"
-            placeholder="appId（可选，无项目 ID 时用于自动创建）"
-            style="width: 100%; margin-top: 8px;"
-          />
-          <input
-            v-model="funshionSessionBaseUrlInput"
-            class="jimeng-session-label"
-            type="text"
-            placeholder="站点 Base（可选，默认 https://mgc.funshion.com）"
-            style="width: 100%; margin-top: 8px;"
-          />
-          <div class="jimeng-session-actions">
-            <input v-model="funshionSessionLabel" class="jimeng-session-label" type="text" placeholder="备注（可选）" />
-            <button
-              type="button"
-              class="btn btn-sm btn-primary"
-              :disabled="funshionSessionSaving || !funshionSessionTokenInput.trim() || (!funshionSessionProjectIdInput.trim() && !funshionSessionAppIdInput.trim())"
-              @click="saveFunshionSession"
-            >
-              {{ funshionSessionSaving ? '保存中…' : '添加 Session' }}
-            </button>
-            <button
-              v-if="funshionSessions.length"
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="funshionSessionSaving"
-              @click="clearFunshionSession"
             >
               清除全部
             </button>
@@ -1574,7 +715,7 @@
               <div class="setup-kicker">AI 配音 · 云端</div>
               <div class="setup-title">RunningHub IndexTTS2</div>
               <div class="setup-desc">
-                用于「工具箱 → AI 配音」页面。对接
+                用于「全部工具 → AI 配音」页面。对接
                 <a
                   href="https://www.runninghub.cn/call-api/api-detail/2012710824451772417?apiType=5"
                   target="_blank"
@@ -1660,7 +801,7 @@
         <section class="setup-panel card jimeng-session-panel">
           <div class="setup-panel-head compact">
             <div>
-              <div class="setup-kicker">工具箱</div>
+              <div class="setup-kicker">全部工具</div>
               <div class="setup-title">去字幕 API（本机 VSR）</div>
               <div class="setup-desc">
                 本机 GPU 运行
@@ -1894,24 +1035,91 @@
       <div v-else-if="tab === 'credits' && isAdmin" class="settings-scroll">
         <div class="settings-head">
           <h2 class="settings-title">积分管理</h2>
-          <p class="settings-desc">配置各操作的积分单价，并为团队成员充值。后续可按 1 元 = 100 积分 对接充值。</p>
+          <p class="settings-desc">配置各操作的积分单价，并为团队成员充值。充值比例为 1 元 = 10 积分。</p>
         </div>
         <section class="setup-panel card grant-credits-panel">
-          <div class="setup-title">为用户充值</div>
-          <p class="dim setup-pricing-hint">选择用户并填写积分数量。充值后立即生效，可在用户下拉中看到最新余额。</p>
-          <form class="user-create-form grant-credits-form" @submit.prevent="grantCredits">
+          <div class="setup-title">用户积分调整</div>
+          <p class="dim setup-pricing-hint">选择用户并填写积分数量，可充值、扣减或清零。操作后立即生效，可在用户下拉中看到最新余额。</p>
+          <form class="user-create-form grant-credits-form" @submit.prevent>
             <select v-model.number="grantForm.user_id" class="input" required>
               <option :value="0" disabled hidden>选择用户</option>
-              <option v-for="u in grantableTeamUsers" :key="u.id" :value="u.id">{{ u.display_name || u.username }}（{{ u.credits_balance ?? 0 }} 积分）</option>
+              <option v-for="u in grantCreditUsers" :key="u.id" :value="u.id">{{ u.display_name || u.username }}（{{ u.credits_balance ?? 0 }} 积分）</option>
             </select>
-            <input v-model.number="grantForm.amount" class="input" type="number" min="1" step="1" placeholder="充值积分" required />
+            <input v-model.number="grantForm.amount" class="input" type="number" min="1" step="1" placeholder="积分数量" required />
             <input v-model="grantForm.summary" class="input" placeholder="备注（可选）" />
-            <button type="submit" class="btn btn-primary" :disabled="grantSaving">
-              {{ grantSaving ? '充值中…' : '充值' }}
-            </button>
+            <div class="grant-credits-actions">
+              <button type="button" class="btn btn-primary" :disabled="!!creditAdjustSaving" @click="grantCredits">
+                {{ creditAdjustSaving === 'grant' ? '充值中…' : '充值' }}
+              </button>
+              <button type="button" class="btn btn-danger-outline" :disabled="!!creditAdjustSaving" @click="deductCredits">
+                {{ creditAdjustSaving === 'deduct' ? '扣减中…' : '扣减' }}
+              </button>
+              <button type="button" class="btn btn-danger-outline" :disabled="!!creditAdjustSaving" @click="clearCredits">
+                {{ creditAdjustSaving === 'clear' ? '清零中…' : '清零' }}
+              </button>
+            </div>
           </form>
-          <p v-if="!grantableTeamUsers.length" class="dim grant-credits-empty">暂无可充值用户（可能全部被冻结）。</p>
+          <p v-if="!grantCreditUsers.length" class="dim grant-credits-empty">暂无可操作用户（可能全部被冻结）。</p>
         </section>
+
+        <section class="setup-panel card admin-credit-ledger-panel">
+          <div class="setup-title">管理员加减积分明细</div>
+          <p class="dim setup-pricing-hint">仅展示管理员充值 / 扣减 / 清零记录，可按团队与人员筛选。</p>
+          <div class="admin-credit-ledger-filters">
+            <select v-model.number="adminCreditFilter.team_id" class="input" @change="onAdminCreditTeamChange">
+              <option :value="0">全部团队</option>
+              <option v-for="t in adminCreditTeams" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+            <select v-model.number="adminCreditFilter.user_id" class="input" @change="loadAdminCreditLedger()">
+              <option :value="0">全部人员</option>
+              <option v-for="u in adminCreditFilterUsers" :key="u.id" :value="u.id">
+                {{ u.display_name || u.username }}
+              </option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="adminCreditLoading" @click="loadAdminCreditLedger()">
+              {{ adminCreditLoading ? '加载中…' : '刷新' }}
+            </button>
+          </div>
+          <div v-if="adminCreditLoading && !adminCreditItems.length" class="dim">加载中…</div>
+          <div v-else-if="!adminCreditItems.length" class="dim grant-credits-empty">暂无管理员加减积分记录</div>
+          <table v-else class="user-table admin-credit-ledger-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>操作人</th>
+                <th>被调整用户</th>
+                <th>类型</th>
+                <th>变动</th>
+                <th>余额</th>
+                <th>备注</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in adminCreditItems" :key="row.id">
+                <td class="mono dim">{{ fmtUserTime(row.created_at) }}</td>
+                <td>{{ row.operator_name || '—' }}</td>
+                <td>{{ row.display_name || row.username || `用户#${row.user_id}` }}</td>
+                <td><span class="tag">{{ row.action_label || row.action }}</span></td>
+                <td class="mono" :class="Number(row.amount) >= 0 ? 'credit-plus' : 'credit-minus'">
+                  {{ formatAdminCreditAmount(row.amount) }}
+                </td>
+                <td class="mono">{{ row.balance_after ?? '—' }}</td>
+                <td class="dim">{{ row.summary || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="adminCreditTotal > adminCreditItems.length" class="admin-credit-ledger-more">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="adminCreditLoading"
+              @click="loadAdminCreditLedger({ append: true })"
+            >
+              加载更多（已显示 {{ adminCreditItems.length }} / {{ adminCreditTotal }}）
+            </button>
+          </div>
+        </section>
+
         <section class="setup-panel card">
           <div class="setup-title">视频通道对照</div>
           <p class="dim setup-pricing-hint">以下对照表仅管理员可见，说明顶部导航通道名与实际服务商、积分定价项的对应关系。</p>
@@ -2042,7 +1250,7 @@
         </section>
         <section v-if="jimengPricingItems.length" class="setup-panel card">
           <div class="setup-title">Seedance 通道4（即梦）</div>
-          <p class="dim setup-pricing-hint">按秒计费（默认 S 2.5 130 / Fast VIP 标价 60·实收 48（8折）/ VIP 80 积分/秒；VIP 有用户参考视频时 130）。S 2.5 自带参考视频 7 折。前台展示 S 2.5 / Fast VIP / VIP；Session 在「AI 服务」中配置。</p>
+          <p class="dim setup-pricing-hint">按秒计费，对齐即梦官网实付（S 2.5：480p 12 / 720p 20 / 1080p 64；Fast VIP 标价 11·实收 6（5.5折）；VIP 14，有用户参考视频时 23）。S 2.5 自带参考视频 7 折。前台展示 S 2.5 / Fast VIP / VIP；Session 在「AI 服务」中配置。</p>
           <table class="user-table">
             <thead>
               <tr><th>模型</th><th>单价</th><th></th></tr>
@@ -2068,7 +1276,7 @@
         </section>
         <section class="setup-panel card">
           <div class="setup-title">操作定价</div>
-          <p class="dim setup-pricing-hint">通道2 / S通道9 为<strong>时长×分辨率一口价</strong>（管理端参考值为 5s·480p）；通道4 / S通道5·S 2.5 / S通道7 / 通道8(梦工厂专用) 填<strong>每秒</strong>积分；通道1/3、S通道5·2.0 与 grok视频 填<strong>每条</strong>积分。通道1 各模型见上方「橙盟模型（通道1）」；通道3 见上方表格；通道4 见上方「Seedance 通道4」。</p>
+          <p class="dim setup-pricing-hint">通道2 / S通道9 为<strong>时长×分辨率一口价</strong>（管理端参考值为 5s·480p）；通道8 请到左侧<strong>通道8</strong>按模型×分辨率改<strong>积分/秒</strong>；通道4 / S通道5·S 2.5 / S通道7 填<strong>每秒</strong>积分；通道1/3、S通道5·2.0 与 grok视频 填<strong>每条</strong>积分。通道1 各模型见上方「橙盟模型（通道1）」；通道3 见上方表格；通道4 见上方「Seedance 通道4」。</p>
           <table class="user-table">
             <thead>
               <tr><th>操作</th><th>说明</th><th>单价</th><th></th></tr>
@@ -2095,7 +1303,7 @@
         <div class="settings-head">
           <h2 class="settings-title">团队管理</h2>
           <p class="settings-desc">
-            创建或切换团队后，新建项目与新建用户会归属当前团队。
+            新建项目归属当前选中团队。新建用户只会进入其个人空间，如需加入共享团队请在下方「添加成员」显式加入。
             <span v-if="activeTeam">当前：{{ activeTeam.name }}（{{ teamRoleLabel(activeTeam.role) }}）</span>
           </p>
         </div>
@@ -2181,19 +1389,47 @@
       <div v-else-if="tab === 'users' && isAdmin" class="settings-scroll">
         <div class="settings-head">
           <h2 class="settings-title">用户管理</h2>
-          <p class="settings-desc">创建团队成员账号，可为已有用户重置密码、限制登录 IP，或冻结/解冻账号。冻结后用户无法登录且现有会话立即失效。普通用户可制作项目；管理员可修改全局设置。</p>
+          <p class="settings-desc">创建团队成员账号，可为已有用户重置密码、设置各视频通道折扣（通道1–12，如 0.8=八折）、限制登录 IP，或冻结/解冻账号。冻结后用户无法登录且现有会话立即失效。普通用户可制作项目；管理员可修改全局设置。</p>
         </div>
         <section class="setup-panel card">
           <div class="setup-title">新建用户</div>
           <form class="user-create-form" @submit.prevent="createTeamUser">
             <input v-model="userForm.username" class="input" placeholder="用户名" required />
-            <input v-model="userForm.display_name" class="input" placeholder="显示名称" />
+            <input v-model="userForm.display_name" class="input" placeholder="姓名" required />
+            <input
+              v-model="userForm.id_card_number"
+              class="input"
+              placeholder="身份证号"
+              maxlength="18"
+              autocomplete="off"
+            />
             <input v-model="userForm.password" class="input" type="password" placeholder="密码（至少 6 位）" required />
             <select v-model="userForm.role" class="input">
               <option value="user">普通用户</option>
               <option value="admin">管理员</option>
             </select>
-            <button type="submit" class="btn btn-primary">创建</button>
+            <button type="submit" class="btn btn-primary" :disabled="userCreating">
+              {{ userCreating ? '创建中…' : '创建' }}
+            </button>
+            <div class="user-create-extra">
+              <label class="user-expiry-check">
+                <input v-model="userForm.limit_expiry" type="checkbox" @change="onCreateExpiryToggle" />
+                到期时间
+              </label>
+              <input
+                v-model="userForm.expires_at"
+                class="input"
+                type="datetime-local"
+                :disabled="!userForm.limit_expiry"
+                title="可点击修改，默认三天后"
+              />
+              <label class="user-idcard-upload">
+                <span>身份证照片</span>
+                <input type="file" accept="image/*" @change="onCreateIdCardPick" />
+                <em v-if="userForm.id_card_file">{{ userForm.id_card_file.name }}</em>
+                <em v-else class="dim">未选择</em>
+              </label>
+            </div>
           </form>
         </section>
 
@@ -2252,10 +1488,16 @@
             <thead>
               <tr>
                 <th>用户名</th>
-                <th>显示名</th>
+                <th>姓名</th>
+                <th>身份证号</th>
+                <th>身份证照片</th>
+                <th>有效期</th>
                 <th>角色</th>
+                <th>通道</th>
                 <th>状态</th>
                 <th>积分</th>
+                <th>通道折扣</th>
+                <th>通道10会员</th>
                 <th>登录 IP</th>
                 <th>最近登录</th>
                 <th></th>
@@ -2264,13 +1506,60 @@
             <tbody>
               <tr v-for="u in teamUsers" :key="u.id">
                 <td>{{ u.username }}</td>
-                <td>{{ u.display_name }}</td>
+                <td>{{ u.display_name || '—' }}</td>
+                <td class="mono">{{ u.id_card_number || '—' }}</td>
+                <td>
+                  <a
+                    v-if="u.id_card_image_path"
+                    class="idcard-thumb-link"
+                    :href="idCardImageHref(u.id_card_image_path)"
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    <img :src="idCardImageHref(u.id_card_image_path)" alt="身份证" class="idcard-thumb" />
+                  </a>
+                  <span v-else class="dim">—</span>
+                </td>
+                <td>
+                  <div class="user-expiry-cell">
+                    <span
+                      class="tag"
+                      :class="{
+                        'tag-success': u.membership_status === 'active',
+                        'tag-danger': u.membership_status === 'expired',
+                      }"
+                    >
+                      {{ membershipStatusLabel(u) }}
+                    </span>
+                    <span v-if="u.membership_expires_at" class="dim mono">{{ fmtExpiryTime(u.membership_expires_at) }}</span>
+                  </div>
+                </td>
                 <td><span class="tag">{{ u.role === 'admin' ? '管理员' : '用户' }}</span></td>
+                <td>
+                  <span v-if="u.role === 'admin'" class="tag tag-success">完整</span>
+                  <span v-else-if="Array.isArray(u.enabled_video_channels)" class="tag tag-accent" :title="formatUserEnabledChannels(u)">
+                    自定义 {{ u.enabled_video_channels.length }} 项
+                  </span>
+                  <span v-else-if="u.access_tier !== 'public'" class="tag tag-success">完整</span>
+                  <span v-else class="tag">仅生成视频(新)</span>
+                </td>
                 <td>
                   <span v-if="u.is_active" class="tag tag-success">正常</span>
                   <span v-else class="tag tag-danger">已冻结</span>
                 </td>
                 <td class="mono">{{ u.credits_balance ?? 0 }}</td>
+                <td>
+                  <span v-if="formatUserChannelDiscount(u)" class="tag tag-success" :title="formatUserChannelDiscount(u)">
+                    {{ formatUserChannelDiscount(u) }}
+                  </span>
+                  <span v-else class="dim">无</span>
+                </td>
+                <td>
+                  <span v-if="u.channel10_membership?.is_member" class="tag tag-success" :title="formatChannel10Membership(u)">
+                    {{ u.channel10_membership.tier_label || '会员' }}
+                  </span>
+                  <span v-else class="dim">无</span>
+                </td>
                 <td>
                   <span v-if="u.role === 'admin'" class="dim">不受限</span>
                   <span v-else-if="(u.allowed_ips || []).length" class="tag" :title="(u.allowed_ips || []).join(', ')">
@@ -2283,7 +1572,16 @@
                   <div v-if="u.last_login_ip" class="login-ip-last">{{ u.last_login_ip }}</div>
                 </td>
                 <td class="user-table-actions">
+                  <button type="button" class="btn btn-sm" @click="openProfileDialog(u)">编辑</button>
+                  <button type="button" class="btn btn-sm" @click="openExpiryDialog(u)">有效期</button>
+                  <button type="button" class="btn btn-sm" @click="openDiscountDialog(u)">折扣</button>
                   <button type="button" class="btn btn-sm" @click="openPasswordDialog(u)">改密码</button>
+                  <button
+                    v-if="u.role !== 'admin'"
+                    type="button"
+                    class="btn btn-sm"
+                    @click="openChannelAccessDialog(u)"
+                  >通道权限</button>
                   <button
                     v-if="u.role !== 'admin'"
                     type="button"
@@ -2315,10 +1613,26 @@
         </section>
       </div>
 
+      <!-- ===== 通道2 / 通道4 / 通道5 / 通道8 / 通道10 / 通道11 明细 ===== -->
+      <AdminChannel2Panel v-else-if="tab === 'channel2' && isAdmin" />
+      <AdminChannel4Panel v-else-if="tab === 'channel4' && isAdmin" />
+      <AdminChannel5Panel v-else-if="tab === 'channel5' && isAdmin" />
+      <AdminChannel8Panel v-else-if="tab === 'channel8' && isAdmin" />
+      <AdminChannel10Panel v-else-if="tab === 'channel10' && isAdmin" />
+      <AdminChannel11Panel v-else-if="tab === 'channel11' && isAdmin" />
+      <AdminChannel12Panel v-else-if="tab === 'channel12' && isAdmin" />
+      <AdminSpecialOfferPanel v-else-if="tab === 'special-offer' && isAdmin" />
+      <AdminUpstreamErrorMapPanel v-else-if="tab === 'error-maps' && isAdmin" />
+      <AdminStudioUnifiedPanel v-else-if="tab === 'studio-unified' && isAdmin" />
+      <AdminScriptMasterPanel v-else-if="tab === 'script-master' && isAdmin" />
+      <AdminVersionPanel v-else-if="tab === 'version'" />
+
       <!-- ===== 生图记录（含即梦账号，仅后台） ===== -->
       <AdminImageRecordsPanel v-else-if="tab === 'image-records' && isAdmin" />
       <AdminPortraitCertsPanel v-else-if="tab === 'portrait-certs' && isAdmin" />
       <AdminMusicRecordsPanel v-else-if="tab === 'music-records' && isAdmin" />
+      <AdminRechargeRecordsPanel v-else-if="tab === 'recharge-records' && isAdmin" />
+      <AdminCampStatsPanel v-else-if="tab === 'camp-stats' && isAdmin" />
     </div>
 
     <!-- AI Config Dialog -->
@@ -2523,6 +1837,189 @@
       </form>
     </div>
 
+    <!-- User Video Channel Access Dialog -->
+    <div v-if="channelAccessDialogUser" class="overlay" @click.self="closeChannelAccessDialog">
+      <form class="modal card discount-modal" @submit.prevent="saveUserChannelAccess">
+        <h2 class="modal-title">通道权限</h2>
+        <p class="dim modal-note">
+          用户：{{ channelAccessDialogUser.username }}
+          <span v-if="channelAccessDialogUser.display_name">（{{ channelAccessDialogUser.display_name }}）</span>
+        </p>
+        <p class="setup-desc">
+          「按档位」保持原有公开/完整逻辑；「自定义勾选」可任意开启一个或多个通道。未点保存前不影响线上用户。
+        </p>
+        <div class="channel-access-mode">
+          <label class="channel-access-radio">
+            <input v-model="channelAccessMode" type="radio" value="tier" />
+            按档位
+          </label>
+          <label class="channel-access-radio">
+            <input v-model="channelAccessMode" type="radio" value="custom" />
+            自定义勾选
+          </label>
+        </div>
+        <div v-if="channelAccessMode === 'tier'" class="channel-access-tier">
+          <label class="channel-access-radio">
+            <input v-model="channelAccessTier" type="radio" value="public" />
+            仅生成视频(新)
+          </label>
+          <label class="channel-access-radio">
+            <input v-model="channelAccessTier" type="radio" value="full" />
+            完整通道（当前导航收口列表）
+          </label>
+        </div>
+        <div v-else class="discount-channel-grid channel-access-grid">
+          <label v-for="opt in VIDEO_CHANNEL_ACCESS_OPTIONS" :key="opt.id" class="channel-access-check">
+            <input v-model="channelAccessChecked" type="checkbox" :value="opt.id" />
+            <span>{{ opt.label }}</span>
+          </label>
+          <div class="discount-bulk-row" style="grid-column: 1 / -1">
+            <button type="button" class="btn btn-sm" @click="selectPublicChannels">仅生成视频(新)</button>
+            <button type="button" class="btn btn-sm" @click="selectFullChannels">勾选完整列表</button>
+            <button type="button" class="btn btn-sm" @click="channelAccessChecked = []">清空</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeChannelAccessDialog">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="channelAccessSaving">
+            {{ channelAccessSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- User Channel Discount Dialog -->
+    <div v-if="discountDialogUser" class="overlay" @click.self="closeDiscountDialog">
+      <form class="modal card discount-modal" @submit.prevent="saveUserChannelDiscounts">
+        <h2 class="modal-title">通道折扣</h2>
+        <p class="dim modal-note">
+          用户：{{ discountDialogUser.username }}
+          <span v-if="discountDialogUser.display_name">（{{ discountDialogUser.display_name }}）</span>
+        </p>
+        <p class="setup-desc">
+          填写实付比例：<code>0.8</code> = 八折，<code>1</code> 或留空 = 无折扣。前台将显示划线价与折后价。
+        </p>
+        <div class="discount-bulk-row" style="flex-wrap: wrap">
+          <span class="dim" style="margin-right: 8px">
+            通道10会员：
+            <template v-if="discountDialogUser.channel10_membership?.is_member">
+              {{ discountDialogUser.channel10_membership.tier_label }}
+              · 至 {{ formatChannel10MembershipExpiry(discountDialogUser.channel10_membership.expires_at) }}
+            </template>
+            <template v-else>未开通</template>
+          </span>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('super')">开通超级</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('advanced')">开通高级</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('standard')">开通标准</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="clearChannel10Membership">清除会员</button>
+        </div>
+        <div class="discount-bulk-row">
+          <input
+            v-model="discountBulkValue"
+            class="input"
+            type="number"
+            min="0.01"
+            max="1"
+            step="0.01"
+            placeholder="一键填入全部通道，如 0.8"
+          />
+          <button type="button" class="btn btn-sm" @click="applyDiscountBulk">填入全部</button>
+          <button type="button" class="btn btn-sm" @click="clearAllDiscountInputs">全部清空</button>
+        </div>
+        <div class="discount-channel-grid">
+          <label v-for="ch in DISCOUNT_CHANNEL_IDS" :key="ch" class="field">
+            <span class="field-label">{{ DISCOUNT_CHANNEL_LABELS[ch] || `通道${ch}` }}</span>
+            <input
+              v-model="discountForm[ch]"
+              class="input"
+              type="number"
+              min="0.01"
+              max="1"
+              step="0.01"
+              placeholder="留空=无折扣"
+            />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeDiscountDialog">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="discountSaving">
+            {{ discountSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- User Profile Dialog（姓名 / 身份证号） -->
+    <div v-if="profileDialogUser" class="overlay" @click.self="closeProfileDialog">
+      <form class="modal card" @submit.prevent="saveUserProfile">
+        <h2 class="modal-title">编辑用户资料</h2>
+        <p class="dim modal-note">用户：{{ profileDialogUser.username }}</p>
+        <label class="field">
+          <span class="field-label">姓名</span>
+          <input
+            v-model="profileEditName"
+            class="input"
+            type="text"
+            maxlength="32"
+            placeholder="真实姓名"
+            required
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">身份证号</span>
+          <input
+            v-model="profileEditIdCard"
+            class="input"
+            type="text"
+            maxlength="18"
+            placeholder="15 或 18 位身份证号"
+            autocomplete="off"
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">身份证照片</span>
+          <input type="file" accept="image/*" @change="onProfileIdCardPick" />
+          <p v-if="profileDialogUser?.id_card_image_path" class="dim modal-note">已有照片，重新选择文件将覆盖。</p>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeProfileDialog">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="profileSaving">
+            {{ profileSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 学员有效期 -->
+    <div v-if="expiryDialogUser" class="overlay" @click.self="closeExpiryDialog">
+      <form class="modal card" @submit.prevent="saveUserExpiry">
+        <h2 class="modal-title">设置有效期</h2>
+        <p class="dim modal-note">
+          用户：{{ expiryDialogUser.username }}
+          <span v-if="expiryDialogUser.display_name">（{{ expiryDialogUser.display_name }}）</span>
+        </p>
+        <label class="field field-inline">
+          <input v-model="expiryLimit" type="checkbox" />
+          <span>限制有效期（到期后无法登录，提示「已到有效期」）</span>
+        </label>
+        <label class="field">
+          <span class="field-label">到期时间</span>
+          <input
+            v-model="expiryLocal"
+            class="input"
+            type="datetime-local"
+            :disabled="!expiryLimit"
+          />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeExpiryDialog">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="expirySaving">
+            {{ expirySaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <!-- User Password Dialog -->
     <div v-if="passwordDialogUser" class="overlay" @click.self="closePasswordDialog">
       <form class="modal card" @submit.prevent="saveUserPassword">
@@ -2581,90 +2078,101 @@
       </form>
     </div>
 
-    <!-- S通道5 / 小云雀 Key 编辑 -->
-    <div v-if="xyqEditDialog" class="overlay" @click.self="closeXyqEditDialog">
-      <form class="modal card config-modal" @submit.prevent="saveXyqEditDialog">
-        <div class="config-modal-head">
-          <div>
-            <h2 class="modal-title">编辑 Access Key</h2>
-            <div class="modal-note">
-              当前 Key：{{ xyqEditForm.access_key_masked || '—' }}
-              <span v-if="xyqEditForm.has_cookie"> · 已绑 Cookie</span>
-              <span v-else> · 未绑 Cookie</span>
-            </div>
-          </div>
-        </div>
-        <label class="field">
-          <span class="field-label">备注</span>
-          <input v-model="xyqEditForm.label" class="input" type="text" placeholder="如：账号A" />
-        </label>
-        <label class="field">
-          <span class="field-label">Access Key <span class="dim">（留空则不改）</span></span>
-          <textarea
-            v-model="xyqEditForm.access_key"
-            class="input jimeng-session-input"
-            rows="2"
-            placeholder="粘贴新的 Access Key；留空保持原 Key"
-          />
-        </label>
-        <label class="field">
-          <span class="field-label">网页 Cookie <span class="dim">（用于查询剩余积分 / 到期）</span></span>
-          <textarea
-            v-model="xyqEditForm.cookie"
-            class="input jimeng-session-input"
-            rows="4"
-            placeholder="粘贴 Cookie；留空则不改已有 Cookie"
-            :disabled="xyqEditForm.clear_cookie"
-          />
-        </label>
-        <label class="field field-inline">
-          <input v-model="xyqEditForm.clear_cookie" type="checkbox" />
-          <span class="field-label">清除已绑定的 Cookie</span>
-        </label>
-        <div class="modal-actions">
-          <button type="button" class="btn" @click="closeXyqEditDialog">取消</button>
-          <button type="submit" class="btn btn-primary" :disabled="xyqSessionSaving">
-            {{ xyqSessionSaving ? '保存中…' : '保存' }}
-          </button>
-        </div>
-      </form>
-    </div>
+    <!-- S通道7 / 扣子 Key 编辑 -->
   </div>
 </template>
 
 <script setup>
-import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Users, Coins, Building2, ImageIcon, BadgeCheck, Music2 } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Users, Coins, Building2, ImageIcon, BadgeCheck, Music2, Tv, PenLine, MessageSquareWarning, Receipt, Info, BarChart3 } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
 import AdminImageRecordsPanel from '~/components/AdminImageRecordsPanel.vue'
 import AdminPortraitCertsPanel from '~/components/AdminPortraitCertsPanel.vue'
 import AdminMusicRecordsPanel from '~/components/AdminMusicRecordsPanel.vue'
+import AdminRechargeRecordsPanel from '~/components/AdminRechargeRecordsPanel.vue'
+import AdminCampStatsPanel from '~/components/AdminCampStatsPanel.vue'
+import AdminChannel2Panel from '~/components/AdminChannel2Panel.vue'
+import AdminChannel4Panel from '~/components/AdminChannel4Panel.vue'
+import AdminChannel5Panel from '~/components/AdminChannel5Panel.vue'
+import AdminChannel8Panel from '~/components/AdminChannel8Panel.vue'
+import AdminScriptMasterPanel from '~/components/AdminScriptMasterPanel.vue'
+import AdminChannel10Panel from '~/components/AdminChannel10Panel.vue'
+import AdminChannel11Panel from '~/components/AdminChannel11Panel.vue'
+import AdminChannel12Panel from '~/components/AdminChannel12Panel.vue'
+import AdminSpecialOfferPanel from '~/components/AdminSpecialOfferPanel.vue'
+import AdminUpstreamErrorMapPanel from '~/components/AdminUpstreamErrorMapPanel.vue'
+import AdminStudioUnifiedPanel from '~/components/AdminStudioUnifiedPanel.vue'
+import AdminVersionPanel from '~/components/AdminVersionPanel.vue'
 import { toast } from 'vue-sonner'
-import { aiConfigAPI, agentConfigAPI, skillsAPI, usersAPI, creditsAPI, teamsAPI, jimengSessionAPI, xyqSessionAPI, cozeSessionAPI, funshionSessionAPI, xingyuemengSessionAPI, doubaoTrainingSessionAPI, ttsAPI, ttsRunninghubAPI, subtitleRemoverAPI } from '~/composables/useApi'
+import { aiConfigAPI, agentConfigAPI, skillsAPI, usersAPI, creditsAPI, teamsAPI, cozeSessionAPI, xingyuemengSessionAPI, doubaoTrainingSessionAPI, ttsAPI, ttsRunninghubAPI, subtitleRemoverAPI } from '~/composables/useApi'
 import brandLogo from '~/assets/huobao-logo.png'
-import { VIDEO_CHANNEL_ADMIN_GUIDE } from '~/constants/video-channels.js'
+import {
+  VIDEO_CHANNEL_ADMIN_GUIDE,
+  VIDEO_CHANNEL_ACCESS_OPTIONS,
+  VIDEO_CHANNEL_ACCESS_FULL_IDS,
+  VIDEO_CHANNEL_ACCESS_PUBLIC_IDS,
+} from '~/constants/video-channels.js'
 
 const { isAdmin, user } = useAuth()
 const { activeTeam, activeTeamId, canManageTeam, refreshTeams, selectTeam } = useTeam()
 const showBrandImage = ref(true)
-const tab = ref('ai')
+const route = useRoute()
+const tab = ref('studio-unified')
+
 const showAdvanced = ref(false)
 watch([isAdmin, canManageTeam], () => {
   if (!isAdmin.value && canManageTeam.value) tab.value = 'team'
 }, { immediate: true })
+watch(
+  () => route.query.tab,
+  (q) => {
+    const id = String(q || '').trim()
+    if (!id) return
+    if (!isAdmin.value && id !== 'team' && id !== 'version') return
+    // AI 服务配置已对后台隐藏，不再接受 ?tab=ai
+    const allowed = new Set([
+      'channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12',
+      'special-offer',
+      'studio-unified', 'script-master', 'team', 'credits', 'error-maps', 'users',
+      'image-records', 'portrait-certs', 'music-records', 'agents', 'skills', 'version',
+      'recharge-records',
+    ])
+    if (allowed.has(id)) {
+      tab.value = id
+      if (id === 'agents' || id === 'skills') showAdvanced.value = true
+    }
+  },
+  { immediate: true },
+)
 const baseTabs = computed(() => {
   if (isAdmin.value) {
     return [
-      { id: 'ai', label: 'AI 服务', icon: Cpu },
+      { id: 'channel2', label: '通道2', icon: Tv },
+      { id: 'channel4', label: '通道4', icon: Tv },
+      { id: 'channel5', label: '通道5', icon: Tv },
+      { id: 'channel8', label: '通道8', icon: Tv },
+      { id: 'channel10', label: '通道10', icon: Tv },
+      { id: 'channel11', label: '通道11', icon: Tv },
+      { id: 'channel12', label: '通道12', icon: Tv },
+      { id: 'special-offer', label: '特价限量', icon: Tv },
+      { id: 'studio-unified', label: '生成视频(新)', icon: Tv },
+      { id: 'script-master', label: '编剧大师', icon: PenLine },
       { id: 'team', label: '团队', icon: Building2 },
       { id: 'credits', label: '积分', icon: Coins },
+      { id: 'error-maps', label: '失败提示', icon: MessageSquareWarning },
       { id: 'users', label: '用户', icon: Users },
+      { id: 'camp-stats', label: '训练营用量', icon: BarChart3 },
+      { id: 'recharge-records', label: '充值记录', icon: Receipt },
       { id: 'image-records', label: '生图记录', icon: ImageIcon },
       { id: 'portrait-certs', label: '人像认证', icon: BadgeCheck },
       { id: 'music-records', label: '音乐记录', icon: Music2 },
+      { id: 'version', label: '版本', icon: Info },
     ]
   }
   if (canManageTeam.value) {
-    return [{ id: 'team', label: '团队', icon: Building2 }]
+    return [
+      { id: 'team', label: '团队', icon: Building2 },
+      { id: 'version', label: '版本', icon: Info },
+    ]
   }
   return []
 })
@@ -2675,8 +2183,9 @@ const advancedTabs = [
   { id: 'skills', label: 'Skills', icon: FileText },
 ]
 watch(showAdvanced, (v) => {
-  if (!v && tab.value !== 'ai' && tab.value !== 'team') {
-    tab.value = isAdmin.value ? 'ai' : 'team'
+  const baseAdminTabs = ['channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12', 'special-offer', 'studio-unified', 'script-master', 'team', 'credits', 'error-maps', 'users', 'camp-stats', 'recharge-records', 'image-records', 'portrait-certs', 'music-records', 'version']
+  if (!v && !baseAdminTabs.includes(tab.value) && tab.value !== 'team') {
+    tab.value = isAdmin.value ? 'studio-unified' : 'team'
   }
 })
 
@@ -2690,47 +2199,12 @@ const cfgTestResult = ref(null)
 const cfgForm = reactive({ name: '', provider: '', api_key: '', base_url: '', modelStr: '', service_type: 'text', priority: 0 })
 const huobaoForm = reactive({ apiKey: '' })
 
-const jimengSessions = ref([])
-const jimengForceSessionId = ref('')
-const jimengSessionInput = ref('')
-const jimengSessionLabel = ref('')
-const jimengSessionSaving = ref(false)
-const jimengAccessEnabled = ref(true)
-const jimengAccessDefaultRate = ref(20)
-const jimengAccessTeams = ref([])
-const jimengAccessAvailableTeams = ref([])
-const jimengAccessAddTeamId = ref('')
-const jimengAccessSaving = ref(false)
-const xyqSessions = ref([])
-const xyqSessionInput = ref('')
-const xyqSessionCookieInput = ref('')
-const xyqSessionLabel = ref('')
-const xyqSessionSaving = ref(false)
-const xyqCreditsLoading = ref(false)
-const xyqEditDialog = ref(false)
-const xyqEditForm = ref({
-  id: '',
-  label: '',
-  access_key: '',
-  access_key_masked: '',
-  cookie: '',
-  has_cookie: false,
-  clear_cookie: false,
-})
 const cozeSessions = ref([])
 const cozeSessionCookieInput = ref('')
 const cozeSessionApiKeyInput = ref('')
 const cozeSessionBaseUrlInput = ref('')
 const cozeSessionLabel = ref('')
 const cozeSessionSaving = ref(false)
-const funshionSessions = ref([])
-const funshionSessionTokenInput = ref('')
-const funshionSessionProjectIdInput = ref('')
-const funshionSessionAppIdInput = ref('')
-const funshionSessionBaseUrlInput = ref('')
-const funshionSessionLabel = ref('')
-const funshionSessionSaving = ref(false)
-const funshionCreditsLoading = ref(false)
 const xingyuemengSessions = ref([])
 const xingyuemengSessionTokenInput = ref('')
 const xingyuemengSessionTeamIdInput = ref('')
@@ -2738,7 +2212,6 @@ const xingyuemengSessionProjectIdInput = ref('')
 const xingyuemengSessionEpisodeIdInput = ref('')
 const xingyuemengSessionLabel = ref('')
 const xingyuemengSessionSaving = ref(false)
-const jimengCreditsLoading = ref(false)
 const chengmengBalanceLoading = ref(false)
 const chengmengBalanceError = ref('')
 const chengmengBalanceAccounts = ref([])
@@ -2755,103 +2228,6 @@ const aigcccBalanceError = ref('')
 const aigcccBalanceAccounts = ref([])
 const aigcccBalanceTasks = ref([])
 const aigcccBalanceTasksError = ref('')
-const officialBalanceLoading = ref(false)
-const officialBalanceError = ref('')
-const officialBalanceAccounts = ref([])
-const officialBalanceTasks = ref([])
-const officialBalanceTasksError = ref('')
-const officialBalancePage = ref(1)
-const officialBalancePageSize = 20
-const officialBalanceTasksTotal = ref(0)
-const officialBalanceHasMore = ref(false)
-const officialPnlLoading = ref(false)
-const officialPnlError = ref('')
-const officialPnlSummary = ref(null)
-const officialPnlBackfill = ref(null)
-const officialPnlByModel = ref([])
-const officialPnlLines = ref([])
-const officialPnlPagination = ref({ total: 0, has_more: false })
-const officialPnlPage = ref(1)
-const officialPnlPageSize = 50
-const officialPnlDays = ref(0)
-const officialBillSync = ref(null)
-const officialKeySaving = ref(false)
-const officialKeyForm = reactive({
-  editing_id: null,
-  name: '',
-  billing_label: '',
-  api_key: '',
-  access_key: '',
-  secret_key: '',
-  activate: false,
-  has_ak: false,
-  has_sk: false,
-})
-
-function resetOfficialKeyForm() {
-  officialKeyForm.editing_id = null
-  officialKeyForm.name = ''
-  officialKeyForm.billing_label = ''
-  officialKeyForm.api_key = ''
-  officialKeyForm.access_key = ''
-  officialKeyForm.secret_key = ''
-  officialKeyForm.activate = false
-  officialKeyForm.has_ak = false
-  officialKeyForm.has_sk = false
-}
-
-function startEditOfficialKey(item) {
-  if (!item?.config_id) return
-  officialKeyForm.editing_id = item.config_id
-  officialKeyForm.name = String(item.name || '').replace(/^火山方舟[·\-\s]*/u, '') || String(item.name || '')
-  officialKeyForm.billing_label = String(item.billing_label || '')
-  officialKeyForm.api_key = ''
-  officialKeyForm.access_key = ''
-  officialKeyForm.secret_key = ''
-  officialKeyForm.activate = false
-  officialKeyForm.has_ak = Boolean(item.has_billing_credentials || item.access_key_masked)
-  officialKeyForm.has_sk = Boolean(item.has_billing_credentials)
-  // 滚到表单区域更易操作
-  try {
-    document.querySelector('.jimeng-session-actions')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  } catch {}
-}
-
-async function saveOfficialKey() {
-  if (officialKeySaving.value) return
-  const editingId = officialKeyForm.editing_id
-  if (!editingId && !officialKeyForm.api_key.trim()) return
-  officialKeySaving.value = true
-  try {
-    if (editingId) {
-      const payload = {
-        name: officialKeyForm.name.trim() || undefined,
-        billing_label: officialKeyForm.billing_label.trim() || null,
-      }
-      if (officialKeyForm.api_key.trim()) payload.api_key = officialKeyForm.api_key.trim()
-      if (officialKeyForm.access_key.trim()) payload.access_key = officialKeyForm.access_key.trim()
-      if (officialKeyForm.secret_key.trim()) payload.secret_key = officialKeyForm.secret_key.trim()
-      await aiConfigAPI.officialKeyUpdate(editingId, payload)
-      toast.success('通道2 API Key 已更新')
-    } else {
-      await aiConfigAPI.officialKeyCreate({
-        name: officialKeyForm.name.trim() || undefined,
-        billing_label: officialKeyForm.billing_label.trim() || undefined,
-        api_key: officialKeyForm.api_key.trim(),
-        access_key: officialKeyForm.access_key.trim() || undefined,
-        secret_key: officialKeyForm.secret_key.trim() || undefined,
-        activate: !!officialKeyForm.activate,
-      })
-      toast.success('通道2 API Key 已添加')
-    }
-    resetOfficialKeyForm()
-    await loadOfficialBalance()
-  } catch (err) {
-    toast.error(err?.message || (editingId ? '更新失败' : '添加失败'))
-  } finally {
-    officialKeySaving.value = false
-  }
-}
 const doubaoTrainingSessions = ref([])
 const doubaoTrainingSessionInput = ref('')
 const doubaoTrainingSessionLabel = ref('')
@@ -2920,15 +2296,6 @@ const vsrConfigStatusLabel = computed(() => {
   return '未配置'
 })
 
-const jimengHasValidSession = computed(() => jimengSessions.value.some(item => item.valid))
-const jimengSessionConfigured = computed(() => jimengSessions.value.length > 0)
-const xyqHasValidKey = computed(() => xyqSessions.value.some(item => item.valid))
-const xyqKeyConfigured = computed(() => xyqSessions.value.length > 0)
-const xyqKeyStatusLabel = computed(() => {
-  if (xyqHasValidKey.value) return 'Key 可用'
-  if (xyqKeyConfigured.value) return 'Key 均无效'
-  return '未配置 Access Key'
-})
 const cozeHasValidSession = computed(() => cozeSessions.value.some(item => item.valid))
 const cozeSessionConfigured = computed(() => cozeSessions.value.length > 0)
 const cozeSessionStatusLabel = computed(() => {
@@ -2936,49 +2303,12 @@ const cozeSessionStatusLabel = computed(() => {
   if (cozeSessionConfigured.value) return 'Session 均无效'
   return '未配置'
 })
-const funshionHasValidSession = computed(() => funshionSessions.value.some(item => item.valid))
-const funshionSessionConfigured = computed(() => funshionSessions.value.length > 0)
-const funshionSessionStatusLabel = computed(() => {
-  if (funshionHasValidSession.value) return 'Session 可用'
-  if (funshionSessionConfigured.value) return 'Session 均无效'
-  return '未配置'
-})
-const funshionActiveCoinLabel = computed(() => {
-  const active = funshionSessions.value.find(item => item.is_active && item.valid && item.coin_amount != null)
-    || funshionSessions.value.find(item => item.valid && item.coin_amount != null)
-  if (!active || active.coin_amount == null) return ''
-  return `上游 ${active.coin_amount} 星币`
-})
-
-function funshionCoinTitle(item) {
-  if (!item) return ''
-  const parts = []
-  if (item.coin_vip != null) parts.push(`VIP ${item.coin_vip}`)
-  if (item.coin_package != null) parts.push(`套餐 ${item.coin_package}`)
-  if (item.coin_give != null) parts.push(`赠送 ${item.coin_give}`)
-  if (item.coin_error) parts.push(item.coin_error)
-  return parts.length ? parts.join(' · ') : '橙星上游星币余额'
-}
 const xingyuemengHasValidSession = computed(() => xingyuemengSessions.value.some(item => item.valid))
 const xingyuemengSessionConfigured = computed(() => xingyuemengSessions.value.length > 0)
 const xingyuemengSessionStatusLabel = computed(() => {
   if (xingyuemengHasValidSession.value) return 'Session 可用'
   if (xingyuemengSessionConfigured.value) return 'Session 均无效'
   return '未配置'
-})
-
-const jimengSessionStatusLabel = computed(() => {
-  if (jimengForceSessionId.value) return '强制全员使用中'
-  if (jimengHasValidSession.value) return '有可用 Session'
-  if (jimengSessionConfigured.value) return 'Session 均无效或已过期'
-  return '未配置'
-})
-
-const jimengForceSessionLabel = computed(() => {
-  if (!jimengForceSessionId.value) return ''
-  const item = jimengSessions.value.find(s => s.id === jimengForceSessionId.value)
-  if (!item) return jimengForceSessionId.value
-  return item.label || item.session_id_masked || item.id
 })
 
 const doubaoTrainingHasValidSession = computed(() => doubaoTrainingSessions.value.some(item => item.valid))
@@ -3285,83 +2615,6 @@ async function clearDoubaoTrainingSession() {
   }
 }
 
-async function loadJimengSessionStatus() {
-  if (!isAdmin.value) return
-  jimengCreditsLoading.value = true
-  try {
-    const res = await jimengSessionAPI.list()
-    jimengSessions.value = res?.items || res?.sessions || []
-    jimengForceSessionId.value = res?.force_session_id || ''
-  } catch {
-    jimengSessions.value = []
-    jimengForceSessionId.value = ''
-  } finally {
-    jimengCreditsLoading.value = false
-  }
-}
-
-async function loadJimengAccessSettings() {
-  if (!isAdmin.value) return
-  try {
-    const res = await jimengSessionAPI.accessSettings()
-    jimengAccessEnabled.value = res?.enabled !== false
-    jimengAccessDefaultRate.value = Number(res?.default_success_rate ?? 20)
-    jimengAccessTeams.value = (res?.teams || []).map(item => ({
-      team_id: Number(item.team_id),
-      team_name: item.team_name || `团队 #${item.team_id}`,
-      success_rate: Number(item.success_rate ?? 100),
-    }))
-    jimengAccessAvailableTeams.value = res?.available_teams || []
-  } catch {
-    jimengAccessTeams.value = []
-    jimengAccessAvailableTeams.value = []
-  }
-}
-
-function addJimengAccessTeamRule() {
-  const id = Number(jimengAccessAddTeamId.value)
-  if (!id) return
-  if (jimengAccessTeams.value.some(item => Number(item.team_id) === id)) {
-    toast.warning('该团队已在列表中')
-    return
-  }
-  const team = jimengAccessAvailableTeams.value.find(item => Number(item.id) === id)
-  jimengAccessTeams.value.push({
-    team_id: id,
-    team_name: team?.name || `团队 #${id}`,
-    success_rate: 100,
-  })
-  jimengAccessAddTeamId.value = ''
-}
-
-async function saveJimengAccessSettings() {
-  if (!isAdmin.value) return
-  jimengAccessSaving.value = true
-  try {
-    const res = await jimengSessionAPI.saveAccessSettings({
-      enabled: jimengAccessEnabled.value,
-      default_success_rate: Number(jimengAccessDefaultRate.value),
-      teams: jimengAccessTeams.value.map(item => ({
-        team_id: Number(item.team_id),
-        success_rate: Number(item.success_rate),
-      })),
-    })
-    jimengAccessEnabled.value = res?.enabled !== false
-    jimengAccessDefaultRate.value = Number(res?.default_success_rate ?? 20)
-    jimengAccessTeams.value = (res?.teams || []).map(item => ({
-      team_id: Number(item.team_id),
-      team_name: item.team_name || `团队 #${item.team_id}`,
-      success_rate: Number(item.success_rate ?? 100),
-    }))
-    jimengAccessAvailableTeams.value = res?.available_teams || jimengAccessAvailableTeams.value
-    toast.success('通道4提交规则已保存')
-  } catch (err) {
-    toast.error(err?.message || '保存失败')
-  } finally {
-    jimengAccessSaving.value = false
-  }
-}
-
 async function loadChengmengBalance() {
   if (!isAdmin.value) return
   chengmengBalanceLoading.value = true
@@ -3421,95 +2674,6 @@ async function loadAigcccBalance() {
   }
 }
 
-async function loadOfficialBalance() {
-  return loadOfficialBalancePage(1)
-}
-
-async function loadOfficialBalancePage(page) {
-  if (!isAdmin.value) return
-  const nextPage = Math.max(1, Number(page) || 1)
-  officialBalanceLoading.value = true
-  officialBalanceError.value = ''
-  officialBalanceTasksError.value = ''
-  try {
-    const res = await aiConfigAPI.officialBalance({
-      limit: officialBalancePageSize,
-      page: nextPage,
-      light: true,
-    })
-    officialBalanceAccounts.value = res?.accounts || []
-    officialBalanceTasks.value = res?.tasks || []
-    officialBalancePage.value = Number(res?.page || res?.page_num || nextPage) || nextPage
-    officialBalanceTasksTotal.value = Number(res?.total || 0)
-    officialBalanceHasMore.value = !!res?.has_more
-      || (
-        officialBalanceTasksTotal.value > 0
-        && officialBalancePage.value * officialBalancePageSize < officialBalanceTasksTotal.value
-      )
-    if (res?.tasks_error) officialBalanceTasksError.value = res.tasks_error
-  } catch (err) {
-    officialBalanceAccounts.value = []
-    officialBalanceTasks.value = []
-    officialBalanceTasksTotal.value = 0
-    officialBalanceHasMore.value = false
-    officialBalanceError.value = err?.message || '查询通道2用量失败'
-  } finally {
-    officialBalanceLoading.value = false
-  }
-}
-
-function officialBalanceTitle(item) {
-  if (!item?.balance) return ''
-  const parts = []
-  if (item.balance.cash_balance != null) parts.push(`现金 ${formatUpstreamMoney(item.balance.cash_balance)}`)
-  if (item.balance.freeze_amount != null) parts.push(`冻结 ${formatUpstreamMoney(item.balance.freeze_amount)}`)
-  if (item.balance.arrears_balance != null) parts.push(`欠费 ${formatUpstreamMoney(item.balance.arrears_balance)}`)
-  return parts.join(' · ')
-}
-
-async function activateOfficialKey(id) {
-  if (!id || officialKeySaving.value) return
-  officialKeySaving.value = true
-  try {
-    await aiConfigAPI.officialKeyActivate(id)
-    toast.success('已切换当前通道2 API Key')
-    await loadOfficialBalance()
-  } catch (err) {
-    toast.error(err?.message || '切换失败')
-  } finally {
-    officialKeySaving.value = false
-  }
-}
-
-async function removeOfficialKey(item) {
-  if (!item?.config_id || officialKeySaving.value) return
-  if (!confirm(`确定删除「${item.name || item.config_id}」？`)) return
-  officialKeySaving.value = true
-  try {
-    await aiConfigAPI.officialKeyDelete(item.config_id)
-    toast.success('已删除')
-    await loadOfficialBalance()
-  } catch (err) {
-    toast.error(err?.message || '删除失败')
-  } finally {
-    officialKeySaving.value = false
-  }
-}
-
-async function syncOfficialKeysFromEnv() {
-  if (officialKeySaving.value) return
-  officialKeySaving.value = true
-  try {
-    const res = await aiConfigAPI.officialKeySyncEnv()
-    toast.success(`已同步环境变量：新建 ${res?.created || 0}，更新 ${res?.updated || 0}`)
-    await loadOfficialBalance()
-  } catch (err) {
-    toast.error(err?.message || '同步失败')
-  } finally {
-    officialKeySaving.value = false
-  }
-}
-
 function formatUpstreamMoney(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return '—'
@@ -3539,127 +2703,6 @@ function formatAistarslabTaskCost(task) {
 
 function formatAigcccTaskCost(task) {
   return formatAistarslabTaskCost(task)
-}
-
-function formatOfficialTokens(task) {
-  const n = Number(task?.tokens ?? task?.completion_tokens ?? task?.total_tokens)
-  if (!Number.isFinite(n) || n <= 0) return '—'
-  return n.toLocaleString('zh-CN')
-}
-
-/** 视频生成时长（秒）；有排队耗时时附注 */
-function formatOfficialTaskDuration(task) {
-  const videoSec = Number(task?.duration_seconds ?? task?.seconds)
-  const elapsed = Number(task?.elapsed_seconds)
-  const parts = []
-  if (Number.isFinite(videoSec) && videoSec > 0) parts.push(`${Math.round(videoSec)} 秒`)
-  if (Number.isFinite(elapsed) && elapsed > 0) {
-    const waitLabel = elapsed >= 60
-      ? `${Math.floor(elapsed / 60)}分${elapsed % 60}秒`
-      : `${elapsed}秒`
-    parts.push(parts.length ? `耗时 ${waitLabel}` : waitLabel)
-  }
-  return parts.length ? parts.join(' · ') : '—'
-}
-
-function formatOfficialTaskCost(task) {
-  const value = task?.estimated_cost ?? task?.cost
-  if (value == null || value === '') return '—'
-  return formatUpstreamCost(value, task.cost_unit || '元')
-}
-
-function formatOfficialActualCost(task) {
-  if (task?.actual_cost == null || task?.actual_cost === '') return '—'
-  return formatUpstreamCost(task.actual_cost, task.actual_cost_unit || '元')
-}
-
-function formatOfficialSiteCredits(task) {
-  const net = task?.site_credits
-  if (net == null || net === '') return '—'
-  const n = Number(net)
-  if (!Number.isFinite(n)) return '—'
-  if (task?.site_credits_refunded && task?.site_credits_gross != null) {
-    return `${n} 积分（原 ${task.site_credits_gross}）`
-  }
-  return `${n} 积分`
-}
-
-function formatOfficialPnlSigned(value) {
-  if (value == null || value === '') return '—'
-  const n = Number(value)
-  if (!Number.isFinite(n)) return '—'
-  const sign = n > 0 ? '+' : ''
-  return `${sign}${formatUpstreamMoney(n)}`
-}
-
-function formatOfficialPnlMargin(value) {
-  if (value == null || value === '') return '—'
-  const n = Number(value)
-  if (!Number.isFinite(n)) return '—'
-  return `${n.toFixed(2)}%`
-}
-
-function formatOfficialPnlOutcome(outcome) {
-  const map = {
-    profit: '盈利',
-    loss: '亏损',
-    breakeven: '持平',
-    missing_actual_cost: '缺实付',
-    missing_revenue: '缺实收',
-    not_billable: '未计费',
-    unknown: '—',
-  }
-  return map[String(outcome || '')] || outcome || '—'
-}
-
-function officialPnlProfitClass(value) {
-  const n = Number(value)
-  if (!Number.isFinite(n) || n === 0) return ''
-  return n > 0 ? 'official-pnl-positive' : 'official-pnl-negative'
-}
-
-async function loadOfficialPnl(backfill = false) {
-  return loadOfficialPnlPage(1, backfill)
-}
-
-async function loadOfficialPnlPage(page, backfill = false) {
-  if (!isAdmin.value) return
-  const nextPage = Math.max(1, Number(page) || 1)
-  officialPnlLoading.value = true
-  officialPnlError.value = ''
-  try {
-    const res = await aiConfigAPI.officialPnl({
-      days: officialPnlDays.value > 0 ? officialPnlDays.value : undefined,
-      limit: officialPnlPageSize,
-      offset: (nextPage - 1) * officialPnlPageSize,
-      sort: 'profit_asc',
-      backfill: backfill ? 1 : undefined,
-    })
-    officialPnlSummary.value = res?.summary || null
-    officialPnlBackfill.value = res?.backfill || null
-    officialBillSync.value = res?.bill_sync || null
-    officialPnlByModel.value = res?.by_model || []
-    officialPnlLines.value = res?.lines || []
-    officialPnlPagination.value = res?.pagination || { total: 0, has_more: false }
-    officialPnlPage.value = nextPage
-  } catch (err) {
-    officialPnlSummary.value = null
-    officialPnlBackfill.value = null
-    officialPnlByModel.value = []
-    officialPnlLines.value = []
-    officialPnlPagination.value = { total: 0, has_more: false }
-    officialPnlError.value = err?.message || '通道2盈亏统计失败'
-  } finally {
-    officialPnlLoading.value = false
-  }
-}
-
-function officialTaskPlayUrl(task) {
-  const raw = String(task?.play_url || task?.local_path || task?.video_url || '').trim()
-  if (!raw) return ''
-  if (/^https?:\/\//i.test(raw)) return raw
-  if (raw.startsWith('/')) return raw
-  return `/${raw}`
 }
 
 function formatUpstreamDelta(delta, unit) {
@@ -3693,138 +2736,6 @@ function shortTaskId(value) {
   if (!id) return '—'
   if (id.length <= 18) return id
   return `${id.slice(0, 8)}…${id.slice(-6)}`
-}
-
-async function loadXyqSessionStatus() {
-  if (!isAdmin.value) return
-  xyqCreditsLoading.value = true
-  try {
-    const res = await xyqSessionAPI.list()
-    xyqSessions.value = res?.items || res?.sessions || []
-  } catch {
-    xyqSessions.value = []
-  } finally {
-    xyqCreditsLoading.value = false
-  }
-}
-
-async function saveXyqSession() {
-  if (!xyqSessionInput.value.trim()) return
-  xyqSessionSaving.value = true
-  try {
-    const cookie = xyqSessionCookieInput.value.trim()
-    const res = await xyqSessionAPI.save({
-      access_key: xyqSessionInput.value.trim(),
-      cookie: cookie || undefined,
-      label: xyqSessionLabel.value || undefined,
-      set_active: true,
-    })
-    xyqSessionInput.value = ''
-    xyqSessionCookieInput.value = ''
-    xyqSessionLabel.value = ''
-    await loadXyqSessionStatus()
-    toast.success(res?.valid ? 'Access Key 已添加且有效' : 'Access Key 已添加，但验证未通过')
-  } catch (err) {
-    toast.error(err?.message || '保存失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
-}
-
-function openXyqEditDialog(item) {
-  xyqEditForm.value = {
-    id: item.id,
-    label: item.label || '',
-    access_key: '',
-    access_key_masked: item.access_key_masked || '',
-    cookie: '',
-    has_cookie: !!item.has_cookie,
-    clear_cookie: false,
-  }
-  xyqEditDialog.value = true
-}
-
-function closeXyqEditDialog() {
-  xyqEditDialog.value = false
-}
-
-async function saveXyqEditDialog() {
-  const form = xyqEditForm.value
-  if (!form.id) return
-  const accessKey = String(form.access_key || '').trim()
-  const cookie = String(form.cookie || '').trim()
-  xyqSessionSaving.value = true
-  try {
-    const payload = {
-      id: form.id,
-      label: form.label ?? '',
-      set_active: false,
-    }
-    if (accessKey) payload.access_key = accessKey
-    if (form.clear_cookie) payload.cookie = null
-    else if (cookie) payload.cookie = cookie
-    await xyqSessionAPI.save(payload)
-    closeXyqEditDialog()
-    await loadXyqSessionStatus()
-    toast.success('已保存')
-  } catch (err) {
-    toast.error(err?.message || '保存失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
-}
-
-async function validateXyqSessionItem(id) {
-  xyqSessionSaving.value = true
-  try {
-    const res = await xyqSessionAPI.validate(id)
-    await loadXyqSessionStatus()
-    toast.success(res?.valid ? 'Access Key 有效' : 'Access Key 无效，请到小云雀重新创建密钥')
-  } catch (err) {
-    toast.error(err?.message || '验证失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
-}
-
-async function activateXyqSession(id) {
-  xyqSessionSaving.value = true
-  try {
-    await xyqSessionAPI.setActive(id)
-    await loadXyqSessionStatus()
-    toast.success('已设为当前启用 Access Key')
-  } catch (err) {
-    toast.error(err?.message || '操作失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
-}
-
-async function removeXyqSession(id) {
-  xyqSessionSaving.value = true
-  try {
-    await xyqSessionAPI.remove(id)
-    await loadXyqSessionStatus()
-    toast.success('Access Key 已删除')
-  } catch (err) {
-    toast.error(err?.message || '删除失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
-}
-
-async function clearXyqSession() {
-  if (!confirm('确定清除全部小云雀 Access Key？')) return
-  xyqSessionSaving.value = true
-  try {
-    await xyqSessionAPI.clear()
-    await loadXyqSessionStatus()
-    toast.success('已清除全部 Access Key')
-  } catch (err) {
-    toast.error(err?.message || '清除失败')
-  } finally {
-    xyqSessionSaving.value = false
-  }
 }
 
 async function loadCozeSessionStatus() {
@@ -3914,102 +2825,6 @@ async function clearCozeSession() {
   }
 }
 
-async function loadFunshionSessionStatus() {
-  if (!isAdmin.value) return
-  funshionCreditsLoading.value = true
-  try {
-    const res = await funshionSessionAPI.list()
-    funshionSessions.value = res?.items || res?.sessions || []
-  } catch {
-    funshionSessions.value = []
-  } finally {
-    funshionCreditsLoading.value = false
-  }
-}
-
-async function saveFunshionSession() {
-  if (!funshionSessionTokenInput.value.trim()) return
-  if (!funshionSessionProjectIdInput.value.trim() && !funshionSessionAppIdInput.value.trim()) {
-    toast.error('请填写项目 ID 或 appId')
-    return
-  }
-  funshionSessionSaving.value = true
-  try {
-    const res = await funshionSessionAPI.save({
-      token: funshionSessionTokenInput.value.trim(),
-      project_id: funshionSessionProjectIdInput.value.trim() || undefined,
-      app_id: funshionSessionAppIdInput.value.trim() || undefined,
-      base_url: funshionSessionBaseUrlInput.value.trim() || undefined,
-      label: funshionSessionLabel.value || undefined,
-      set_active: true,
-    })
-    funshionSessionTokenInput.value = ''
-    funshionSessionProjectIdInput.value = ''
-    funshionSessionAppIdInput.value = ''
-    funshionSessionBaseUrlInput.value = ''
-    funshionSessionLabel.value = ''
-    await loadFunshionSessionStatus()
-    toast.success(res?.valid ? '橙星 Session 已添加且有效' : 'Session 已添加，但验证未通过')
-  } catch (err) {
-    toast.error(err?.message || '保存失败')
-  } finally {
-    funshionSessionSaving.value = false
-  }
-}
-
-async function validateFunshionSessionItem(id) {
-  funshionSessionSaving.value = true
-  try {
-    const res = await funshionSessionAPI.validate(id)
-    await loadFunshionSessionStatus()
-    toast.success(res?.valid ? 'Token 有效' : 'Token 无效，请重新从视频页复制')
-  } catch (err) {
-    toast.error(err?.message || '验证失败')
-  } finally {
-    funshionSessionSaving.value = false
-  }
-}
-
-async function activateFunshionSession(id) {
-  funshionSessionSaving.value = true
-  try {
-    await funshionSessionAPI.setActive(id)
-    await loadFunshionSessionStatus()
-    toast.success('已设为当前启用 Session')
-  } catch (err) {
-    toast.error(err?.message || '操作失败')
-  } finally {
-    funshionSessionSaving.value = false
-  }
-}
-
-async function removeFunshionSession(id) {
-  funshionSessionSaving.value = true
-  try {
-    await funshionSessionAPI.remove(id)
-    await loadFunshionSessionStatus()
-    toast.success('Session 已删除')
-  } catch (err) {
-    toast.error(err?.message || '删除失败')
-  } finally {
-    funshionSessionSaving.value = false
-  }
-}
-
-async function clearFunshionSession() {
-  if (!confirm('确定清除全部橙星 Session？')) return
-  funshionSessionSaving.value = true
-  try {
-    await funshionSessionAPI.clear()
-    await loadFunshionSessionStatus()
-    toast.success('已清除全部 Session')
-  } catch (err) {
-    toast.error(err?.message || '清除失败')
-  } finally {
-    funshionSessionSaving.value = false
-  }
-}
-
 async function loadXingyuemengSessionStatus() {
   if (!isAdmin.value) return
   try {
@@ -4096,161 +2911,6 @@ async function clearXingyuemengSession() {
     toast.error(err?.message || '清除失败')
   } finally {
     xingyuemengSessionSaving.value = false
-  }
-}
-
-function formatJimengCreditExpire(item) {
-  const unix = Number(item?.credit_expire_at)
-  const iso = item?.credit_expire_at_iso
-  const date = Number.isFinite(unix) && unix > 0
-    ? new Date(unix * 1000)
-    : (iso ? new Date(iso) : null)
-  if (!date || Number.isNaN(date.getTime())) return ''
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, '0')
-  const d = String(date.getDate()).padStart(2, '0')
-  const hh = String(date.getHours()).padStart(2, '0')
-  const mm = String(date.getMinutes()).padStart(2, '0')
-  return `${y}-${m}-${d} ${hh}:${mm}`
-}
-
-function jimengCreditTitle(item) {
-  if (item?.total_credit == null) return ''
-  const parts = []
-  if (item.gift_credit != null) parts.push(`赠送 ${item.gift_credit}`)
-  if (item.purchase_credit != null) parts.push(`购买 ${item.purchase_credit}`)
-  if (item.vip_credit != null) parts.push(`VIP ${item.vip_credit}`)
-  const expire = formatJimengCreditExpire(item)
-  if (expire) parts.push(`到期 ${expire}`)
-  return parts.length ? `${parts.join(' · ')}（合计 ${item.total_credit}）` : `合计 ${item.total_credit} 积分`
-}
-
-/** 小云雀含「每日免费」分项；漏显会导致合计看起来对不上官网 */
-function formatXyqCreditBreakdown(item) {
-  if (!item || item.total_credit == null) return ''
-  const parts = []
-  if (item.free_credit != null && Number(item.free_credit) !== 0) parts.push(`免费${item.free_credit}`)
-  if (item.gift_credit != null && Number(item.gift_credit) !== 0) parts.push(`赠送${item.gift_credit}`)
-  if (item.vip_credit != null && Number(item.vip_credit) !== 0) parts.push(`VIP${item.vip_credit}`)
-  if (item.purchase_credit != null && Number(item.purchase_credit) !== 0) parts.push(`购买${item.purchase_credit}`)
-  return parts.join('+')
-}
-
-function xyqCreditTitle(item) {
-  if (item?.total_credit == null) return ''
-  const parts = []
-  if (item.free_credit != null) parts.push(`免费 ${item.free_credit}`)
-  if (item.gift_credit != null) parts.push(`赠送 ${item.gift_credit}`)
-  if (item.purchase_credit != null) parts.push(`购买 ${item.purchase_credit}`)
-  if (item.vip_credit != null) parts.push(`VIP ${item.vip_credit}`)
-  const expire = formatJimengCreditExpire(item)
-  if (expire) parts.push(`到期 ${expire}`)
-  return parts.length
-    ? `${parts.join(' · ')}（合计 ${item.total_credit}）`
-    : `合计 ${item.total_credit} 积分`
-}
-
-async function saveJimengSession() {
-  if (!jimengSessionInput.value.trim()) return
-  jimengSessionSaving.value = true
-  try {
-    const raw = jimengSessionInput.value.trim()
-    const payload = raw.includes('=')
-      ? { cookie: raw, label: jimengSessionLabel.value || undefined, set_active: true }
-      : { session_id: raw, label: jimengSessionLabel.value || undefined, set_active: true }
-    const res = await jimengSessionAPI.save(payload)
-    jimengSessionInput.value = ''
-    jimengSessionLabel.value = ''
-    await loadJimengSessionStatus()
-    toast.success(res?.valid ? 'Session 已添加且有效' : 'Session 已添加，但验证未通过')
-  } catch (err) {
-    toast.error(err?.message || '保存失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function validateJimengSessionItem(id) {
-  jimengSessionSaving.value = true
-  try {
-    const res = await jimengSessionAPI.validate(id)
-    await loadJimengSessionStatus()
-    toast.success(res?.valid ? 'Session 有效' : 'Session 无效，请重新登录即梦并复制 Cookie')
-  } catch (err) {
-    toast.error(err?.message || '验证失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function activateJimengSession(id) {
-  jimengSessionSaving.value = true
-  try {
-    await jimengSessionAPI.setActive(id)
-    await loadJimengSessionStatus()
-    toast.success('已设为当前启用 Session')
-  } catch (err) {
-    toast.error(err?.message || '操作失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function forceJimengSession(id) {
-  const item = jimengSessions.value.find(s => s.id === id)
-  const name = item?.label || item?.session_id_masked || id
-  if (!confirm(`确定强制全员使用「${name}」？之后所有用户发布通道4视频都将使用此账号。`)) return
-  jimengSessionSaving.value = true
-  try {
-    await jimengSessionAPI.setForce(id)
-    await loadJimengSessionStatus()
-    toast.success('已强制全员使用该 Session')
-  } catch (err) {
-    toast.error(err?.message || '操作失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function clearJimengForceSession() {
-  jimengSessionSaving.value = true
-  try {
-    await jimengSessionAPI.clearForce()
-    await loadJimengSessionStatus()
-    toast.success('已取消强制，恢复按用户分配')
-  } catch (err) {
-    toast.error(err?.message || '操作失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function removeJimengSession(id) {
-  jimengSessionSaving.value = true
-  try {
-    await jimengSessionAPI.remove(id)
-    await loadJimengSessionStatus()
-    toast.success('Session 已删除')
-  } catch (err) {
-    toast.error(err?.message || '删除失败')
-  } finally {
-    jimengSessionSaving.value = false
-  }
-}
-
-async function clearJimengSession() {
-  jimengSessionSaving.value = true
-  try {
-    await jimengSessionAPI.clear()
-    jimengSessionInput.value = ''
-    jimengSessionLabel.value = ''
-    jimengSessions.value = []
-    jimengForceSessionId.value = ''
-    toast.success('已清除全部 Session')
-  } catch (err) {
-    toast.error(err?.message || '清除失败')
-  } finally {
-    jimengSessionSaving.value = false
   }
 }
 
@@ -5124,8 +3784,36 @@ const chengmengModelEnabled = ref({})
 const aistarslabChannelSaving = ref('')
 const chengmengModelSaving = ref('')
 const videoChannelGuide = VIDEO_CHANNEL_ADMIN_GUIDE
-const grantForm = reactive({ user_id: 0, amount: 1000, summary: '' })
-const grantSaving = ref(false)
+const DEFAULT_GRANT_AMOUNT = 10000
+const grantForm = reactive({ user_id: 0, amount: DEFAULT_GRANT_AMOUNT, summary: '' })
+const creditAdjustSaving = ref('')
+
+const adminCreditTeams = ref([])
+const adminCreditTeamMembers = ref([])
+const adminCreditFilter = reactive({ team_id: 0, user_id: 0 })
+const adminCreditItems = ref([])
+const adminCreditTotal = ref(0)
+const adminCreditOffset = ref(0)
+const adminCreditLoading = ref(false)
+const ADMIN_CREDIT_PAGE_SIZE = 50
+
+const adminCreditFilterUsers = computed(() => {
+  if (adminCreditFilter.team_id > 0) {
+    return (adminCreditTeamMembers.value || []).map((m) => ({
+      id: Number(m.user_id || m.id),
+      username: m.username,
+      display_name: m.display_name || m.username,
+    })).filter((u) => Number.isFinite(u.id) && u.id > 0)
+  }
+  return grantCreditUsers.value || []
+})
+
+function formatAdminCreditAmount(amount) {
+  const n = Number(amount)
+  if (!Number.isFinite(n)) return '—'
+  if (n > 0) return `+${n}`
+  return String(n)
+}
 
 const AISTARSLAB_CHANNEL_ACTION_RE = /^video\.generate\.aistarslab\.(\d+)\./i
 
@@ -5195,7 +3883,9 @@ const generalCreditPricing = computed(() =>
     !parseAistarslabChannelFromAction(item.action)
     && !isChengmengPricingAction(item.action)
     && !isJimengPricingAction(item.action)
-    && item.action !== 'video.generate.doubao_training',
+    && !String(item.action || '').startsWith('video.generate.funshion.')
+    && item.action !== 'video.generate.doubao_training'
+    && item.action !== 'tts.generate',
   ),
 )
 
@@ -5267,8 +3957,6 @@ const FLAT_VIDEO_PRICING_ACTIONS = new Set([
   'video.generate.grok.3_max',
   'video.generate.doubao_training',
   'video.generate.aistarslab',
-  'video.generate.xyq.mini_trial',
-  'video.generate.xyq.mini',
   'video.generate.xyq.seedance2_fast',
   'video.generate.xyq.seedance2',
 ])
@@ -5299,6 +3987,9 @@ function pricingUnit(action, item) {
   if (OFFICIAL_CHANNEL2_PRICING_ACTIONS.has(action) || String(action || '').startsWith('video.generate.xingyuemeng.')) {
     return '参考(5s·480p)'
   }
+  if (String(action || '').startsWith('video.generate.funshion.')) {
+    return '480p积分/秒'
+  }
   if (/^video\.generate\.chengmeng\.\d+$/.test(String(action || ''))) {
     return /按秒|积分\/秒/.test(desc) ? '积分/秒' : '积分/条'
   }
@@ -5322,19 +4013,30 @@ async function savePricing(item) {
   }
 }
 
-async function grantCredits() {
+function selectedGrantUser() {
   const userId = Number(grantForm.user_id)
-  const amount = Math.floor(Number(grantForm.amount))
   if (!Number.isFinite(userId) || userId <= 0) {
-    toast.error('请选择要充值的用户')
-    return
+    toast.error('请选择用户')
+    return null
   }
+  return userId
+}
+
+function selectedGrantAmount() {
+  const amount = Math.floor(Number(grantForm.amount))
   if (!Number.isFinite(amount) || amount <= 0) {
-    toast.error('充值积分必须大于 0')
-    return
+    toast.error('积分数量必须大于 0')
+    return null
   }
-  if (grantSaving.value) return
-  grantSaving.value = true
+  return amount
+}
+
+async function grantCredits() {
+  const userId = selectedGrantUser()
+  const amount = selectedGrantAmount()
+  if (!userId || amount == null) return
+  if (creditAdjustSaving.value) return
+  creditAdjustSaving.value = 'grant'
   try {
     await creditsAPI.grant({
       user_id: userId,
@@ -5342,13 +4044,137 @@ async function grantCredits() {
       summary: grantForm.summary.trim() || undefined,
     })
     toast.success('充值成功')
-    grantForm.amount = 1000
+    grantForm.amount = DEFAULT_GRANT_AMOUNT
     grantForm.summary = ''
-    await loadTeamUsers()
+    await loadGrantCreditUsers()
+    await loadAdminCreditLedger()
   } catch (e) {
     toast.error(e.message || '充值失败')
   } finally {
-    grantSaving.value = false
+    creditAdjustSaving.value = ''
+  }
+}
+
+async function deductCredits() {
+  const userId = selectedGrantUser()
+  const amount = selectedGrantAmount()
+  if (!userId || amount == null) return
+  const user = grantCreditUsers.value.find(u => u.id === userId)
+  const userLabel = user?.display_name || user?.username || `#${userId}`
+  const balance = user?.credits_balance ?? 0
+  if (!window.confirm(`确定为用户「${userLabel}」扣减 ${amount} 积分？\n当前余额 ${balance} 积分`)) return
+  if (creditAdjustSaving.value) return
+  creditAdjustSaving.value = 'deduct'
+  try {
+    await creditsAPI.deduct({
+      user_id: userId,
+      amount,
+      summary: grantForm.summary.trim() || undefined,
+    })
+    toast.success('扣减成功')
+    grantForm.summary = ''
+    await loadGrantCreditUsers()
+    await loadAdminCreditLedger()
+  } catch (e) {
+    toast.error(e.message || '扣减失败')
+  } finally {
+    creditAdjustSaving.value = ''
+  }
+}
+
+async function clearCredits() {
+  const userId = selectedGrantUser()
+  if (!userId) return
+  const user = grantCreditUsers.value.find(u => u.id === userId)
+  const userLabel = user?.display_name || user?.username || `#${userId}`
+  const balance = user?.credits_balance ?? 0
+  if (balance <= 0) {
+    toast.error('该用户积分余额已为 0')
+    return
+  }
+  if (!window.confirm(`确定将用户「${userLabel}」的积分清零？\n当前余额 ${balance} 积分，清零后不可恢复。`)) return
+  if (creditAdjustSaving.value) return
+  creditAdjustSaving.value = 'clear'
+  try {
+    await creditsAPI.clear({
+      user_id: userId,
+      summary: grantForm.summary.trim() || undefined,
+    })
+    toast.success('清零成功')
+    grantForm.summary = ''
+    await loadGrantCreditUsers()
+    await loadAdminCreditLedger()
+  } catch (e) {
+    toast.error(e.message || '清零失败')
+  } finally {
+    creditAdjustSaving.value = ''
+  }
+}
+
+async function loadAdminCreditTeams() {
+  try {
+    const res = await teamsAPI.directory()
+    adminCreditTeams.value = res.items || []
+  } catch {
+    adminCreditTeams.value = []
+  }
+}
+
+async function loadAdminCreditTeamMembers(teamId) {
+  const id = Number(teamId)
+  if (!Number.isFinite(id) || id <= 0) {
+    adminCreditTeamMembers.value = []
+    return
+  }
+  try {
+    const res = await teamsAPI.members(id)
+    adminCreditTeamMembers.value = res.items || []
+  } catch {
+    adminCreditTeamMembers.value = []
+  }
+}
+
+async function onAdminCreditTeamChange() {
+  adminCreditFilter.user_id = 0
+  await loadAdminCreditTeamMembers(adminCreditFilter.team_id)
+  await loadAdminCreditLedger()
+}
+
+async function loadAdminCreditLedger({ append = false } = {}) {
+  if (adminCreditLoading.value) return
+  adminCreditLoading.value = true
+  try {
+    if (!append) {
+      adminCreditOffset.value = 0
+      adminCreditItems.value = []
+    }
+    const params = {
+      admin_only: true,
+      limit: ADMIN_CREDIT_PAGE_SIZE,
+      offset: append ? adminCreditOffset.value : 0,
+    }
+    if (adminCreditFilter.team_id > 0) {
+      params.team = true
+      params.team_id = adminCreditFilter.team_id
+    } else {
+      params.all = true
+    }
+    if (adminCreditFilter.user_id > 0) {
+      params.user_id = adminCreditFilter.user_id
+    }
+    const res = await creditsAPI.transactions(params)
+    const items = res.items || []
+    adminCreditTotal.value = Number(res.total) || items.length
+    if (append) {
+      adminCreditItems.value = [...adminCreditItems.value, ...items]
+    } else {
+      adminCreditItems.value = items
+    }
+    adminCreditOffset.value = adminCreditItems.value.length
+  } catch (e) {
+    toast.error(e.message || '加载加减积分明细失败')
+  } finally {
+    adminCreditLoading.value = false
   }
 }
 
@@ -5359,7 +4185,9 @@ watch(tab, (value) => {
   }
   if (value === 'credits' && isAdmin.value) {
     loadCreditPricing()
-    loadTeamUsers()
+    loadGrantCreditUsers()
+    loadAdminCreditTeams()
+    loadAdminCreditLedger()
   }
   if (value === 'users' && isAdmin.value) {
     loadTeamUsers()
@@ -5490,14 +4318,105 @@ async function removeMember(m) {
   }
 }
 
+function padTimePart(n) {
+  return String(n).padStart(2, '0')
+}
+
+function defaultExpiryLocal() {
+  const d = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+  return `${d.getFullYear()}-${padTimePart(d.getMonth() + 1)}-${padTimePart(d.getDate())}T${padTimePart(d.getHours())}:${padTimePart(d.getMinutes())}`
+}
+
+function toDatetimeLocalValue(raw) {
+  if (!raw) return defaultExpiryLocal()
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return defaultExpiryLocal()
+  return `${d.getFullYear()}-${padTimePart(d.getMonth() + 1)}-${padTimePart(d.getDate())}T${padTimePart(d.getHours())}:${padTimePart(d.getMinutes())}`
+}
+
+function datetimeLocalToIso(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return null
+  const t = new Date(s)
+  if (Number.isNaN(t.getTime())) return null
+  return t.toISOString()
+}
+
+function idCardImageHref(path) {
+  const p = String(path || '').replace(/^\/+/, '')
+  return p ? `/${p}` : ''
+}
+
+function membershipStatusLabel(u) {
+  if (!u?.membership_expires_at) return '不限期'
+  if (u.membership_status === 'expired' || u.membership_expired) return '已到期'
+  return '有效'
+}
+
+function fmtExpiryTime(s) {
+  return new Date(s).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 // ===== Users =====
 const teamUsers = ref([])
-const grantableTeamUsers = computed(() => teamUsers.value.filter(u => u.is_active !== false))
-const userForm = reactive({ username: '', password: '', display_name: '', role: 'user' })
+const grantCreditUsers = ref([])
+const userForm = reactive({
+  username: '',
+  password: '',
+  display_name: '',
+  id_card_number: '',
+  role: 'user',
+  limit_expiry: true,
+  expires_at: defaultExpiryLocal(),
+  id_card_file: null,
+})
+const userCreating = ref(false)
+const profileDialogUser = ref(null)
+const profileIdCardFile = ref(null)
+const expiryDialogUser = ref(null)
+const expiryLimit = ref(true)
+const expiryLocal = ref('')
+const expirySaving = ref(false)
+const profileEditName = ref('')
+const profileEditIdCard = ref('')
+const profileSaving = ref(false)
 const passwordDialogUser = ref(null)
 const passwordEditValue = ref('')
 const passwordSaving = ref(false)
 const userFreezeLoadingId = ref(null)
+const channelAccessDialogUser = ref(null)
+const channelAccessMode = ref('tier') // tier | custom
+const channelAccessTier = ref('public') // public | full
+const channelAccessChecked = ref([])
+const channelAccessSaving = ref(false)
+
+const DISCOUNT_CHANNEL_IDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13']
+const DISCOUNT_CHANNEL_LABELS = {
+  '1': '通道1（橙盟）',
+  '2': '通道2（官方）',
+  '3': '通道3（AIStartLab）',
+  '4': '通道4（即梦）',
+  '5': '通道5（小云雀）',
+  '6': '通道6（AIGCCC）',
+  '7': '通道7（扣子）',
+  '8': '通道8（橙星梦）',
+  '9': '通道9（星月梦）',
+  '10': '通道10（星火）',
+  '11': '通道11（BlobDraw）',
+  '12': '通道12（Comfy）',
+  '13': '通道13（特价）',
+}
+const discountDialogUser = ref(null)
+const discountForm = reactive(Object.fromEntries(DISCOUNT_CHANNEL_IDS.map(ch => [ch, ''])))
+const discountBulkValue = ref('')
+const discountSaving = ref(false)
+const membershipGrantSaving = ref(false)
 
 const loginIpDialogUser = ref(null)
 const loginIpEditText = ref('')
@@ -5520,8 +4439,17 @@ async function loadTeamUsers() {
   try {
     const res = await usersAPI.list()
     teamUsers.value = res.items || []
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+async function loadGrantCreditUsers() {
+  try {
+    const res = await usersAPI.list({ active_only: true })
+    grantCreditUsers.value = (res.items || []).filter(u => u.is_active !== false)
     const selectedId = Number(grantForm.user_id)
-    if (selectedId > 0 && !grantableTeamUsers.value.some(u => Number(u.id) === selectedId)) {
+    if (selectedId > 0 && !grantCreditUsers.value.some(u => Number(u.id) === selectedId)) {
       grantForm.user_id = 0
     }
   } catch (e) {
@@ -5538,22 +4466,368 @@ async function loadLoginIpTeams() {
   }
 }
 
+function onCreateExpiryToggle() {
+  if (userForm.limit_expiry && !userForm.expires_at) userForm.expires_at = defaultExpiryLocal()
+}
+
+function onCreateIdCardPick(ev) {
+  const file = ev.target?.files?.[0] || null
+  userForm.id_card_file = file
+}
+
+function onProfileIdCardPick(ev) {
+  profileIdCardFile.value = ev.target?.files?.[0] || null
+}
+
+function resetUserForm() {
+  userForm.username = ''
+  userForm.password = ''
+  userForm.display_name = ''
+  userForm.id_card_number = ''
+  userForm.role = 'user'
+  userForm.limit_expiry = true
+  userForm.expires_at = defaultExpiryLocal()
+  userForm.id_card_file = null
+}
+
 async function createTeamUser() {
+  const name = userForm.display_name.trim()
+  if (!name) {
+    toast.error('请填写姓名')
+    return
+  }
+  if (userForm.limit_expiry && !userForm.expires_at) {
+    toast.error('请选择到期时间')
+    return
+  }
+  userCreating.value = true
   try {
-    await usersAPI.create({
+    const created = await usersAPI.create({
       username: userForm.username.trim(),
       password: userForm.password,
-      display_name: userForm.display_name.trim() || userForm.username.trim(),
+      display_name: name,
+      id_card_number: userForm.id_card_number.trim() || undefined,
       role: userForm.role,
+      limit_expiry: userForm.limit_expiry,
+      membership_expires_at: userForm.limit_expiry ? datetimeLocalToIso(userForm.expires_at) : null,
     })
+    if (userForm.id_card_file && created?.id) {
+      await usersAPI.uploadIdCardImage(created.id, userForm.id_card_file)
+    }
     toast.success('用户已创建')
-    userForm.username = ''
-    userForm.password = ''
-    userForm.display_name = ''
-    userForm.role = 'user'
+    resetUserForm()
     loadTeamUsers()
+    loadGrantCreditUsers()
   } catch (e) {
     toast.error(e.message)
+  } finally {
+    userCreating.value = false
+  }
+}
+
+function openProfileDialog(target) {
+  profileDialogUser.value = target
+  profileEditName.value = String(target?.display_name || '')
+  profileEditIdCard.value = String(target?.id_card_number || '')
+  profileIdCardFile.value = null
+}
+
+function closeProfileDialog() {
+  profileDialogUser.value = null
+  profileEditName.value = ''
+  profileEditIdCard.value = ''
+  profileIdCardFile.value = null
+}
+
+async function saveUserProfile() {
+  if (!profileDialogUser.value || profileSaving.value) return
+  const name = String(profileEditName.value || '').trim()
+  if (!name) {
+    toast.error('姓名不能为空')
+    return
+  }
+  profileSaving.value = true
+  try {
+    await usersAPI.update(profileDialogUser.value.id, {
+      display_name: name,
+      id_card_number: String(profileEditIdCard.value || '').trim(),
+    })
+    if (profileIdCardFile.value) {
+      await usersAPI.uploadIdCardImage(profileDialogUser.value.id, profileIdCardFile.value)
+    }
+    toast.success(`已更新 ${profileDialogUser.value.username} 的资料`)
+    closeProfileDialog()
+    await loadTeamUsers()
+    await loadGrantCreditUsers()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    profileSaving.value = false
+  }
+}
+
+function openExpiryDialog(target) {
+  expiryDialogUser.value = target
+  const hasExpiry = Boolean(target?.membership_expires_at)
+  expiryLimit.value = hasExpiry
+  expiryLocal.value = hasExpiry ? toDatetimeLocalValue(target.membership_expires_at) : defaultExpiryLocal()
+}
+
+function closeExpiryDialog() {
+  expiryDialogUser.value = null
+  expiryLimit.value = true
+  expiryLocal.value = ''
+}
+
+async function saveUserExpiry() {
+  if (!expiryDialogUser.value || expirySaving.value) return
+  if (expiryLimit.value && !expiryLocal.value) {
+    toast.error('请选择到期时间')
+    return
+  }
+  expirySaving.value = true
+  try {
+    await usersAPI.update(expiryDialogUser.value.id, {
+      limit_expiry: expiryLimit.value,
+      membership_expires_at: expiryLimit.value ? datetimeLocalToIso(expiryLocal.value) : null,
+    })
+    toast.success(`已更新 ${expiryDialogUser.value.username} 的有效期`)
+    closeExpiryDialog()
+    await loadTeamUsers()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    expirySaving.value = false
+  }
+}
+
+function formatZheLabel(m) {
+  return (Math.round(m * 100) % 10 === 0)
+    ? `${Math.round(m * 10)}折`
+    : `${Math.round(m * 100) / 10}折`
+}
+
+function formatChannel10Membership(user) {
+  const m = user?.channel10_membership
+  if (!m?.is_member) return ''
+  const parts = [m.tier_label || '会员']
+  if (m.expires_at) parts.push(`至 ${formatChannel10MembershipExpiry(m.expires_at)}`)
+  if (m.effective_multiplier != null && m.effective_multiplier < 1) {
+    parts.push(`实付 ${Math.round(m.effective_multiplier * 100)}%`)
+  }
+  return parts.join(' · ')
+}
+
+function formatChannel10MembershipExpiry(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso)
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+async function grantChannel10Membership(tier) {
+  if (!discountDialogUser.value || membershipGrantSaving.value) return
+  membershipGrantSaving.value = true
+  try {
+    const res = await usersAPI.setChannel10Membership(discountDialogUser.value.id, { tier })
+    toast.success(`已开通 ${discountDialogUser.value.username} 通道10会员`)
+    discountDialogUser.value = {
+      ...discountDialogUser.value,
+      channel10_membership: res?.membership || null,
+    }
+    const idx = teamUsers.value.findIndex(u => u.id === discountDialogUser.value.id)
+    if (idx >= 0) {
+      teamUsers.value[idx] = {
+        ...teamUsers.value[idx],
+        channel10_membership: res?.membership || null,
+      }
+    }
+  } catch (e) {
+    toast.error(e.message || '开通失败')
+  } finally {
+    membershipGrantSaving.value = false
+  }
+}
+
+async function clearChannel10Membership() {
+  if (!discountDialogUser.value || membershipGrantSaving.value) return
+  if (!confirm(`确定清除 ${discountDialogUser.value.username} 的通道10会员？`)) return
+  membershipGrantSaving.value = true
+  try {
+    const res = await usersAPI.setChannel10Membership(discountDialogUser.value.id, { clear: true })
+    toast.success('已清除通道10会员')
+    discountDialogUser.value = {
+      ...discountDialogUser.value,
+      channel10_membership: res?.membership || null,
+    }
+    const idx = teamUsers.value.findIndex(u => u.id === discountDialogUser.value.id)
+    if (idx >= 0) {
+      teamUsers.value[idx] = {
+        ...teamUsers.value[idx],
+        channel10_membership: res?.membership || null,
+      }
+    }
+  } catch (e) {
+    toast.error(e.message || '清除失败')
+  } finally {
+    membershipGrantSaving.value = false
+  }
+}
+
+function formatUserChannelDiscount(user) {
+  const d = user?.channel_discounts || {}
+  const parts = []
+  for (const ch of DISCOUNT_CHANNEL_IDS) {
+    const m = Number(d[ch])
+    if (Number.isFinite(m) && m > 0 && m < 1) {
+      parts.push(`通道${ch} ${formatZheLabel(m)}`)
+    }
+  }
+  if (!parts.length) return ''
+  if (parts.length <= 3) return parts.join(' · ')
+  return `${parts.slice(0, 2).join(' · ')} 等${parts.length}项`
+}
+
+function formatUserEnabledChannels(user) {
+  const ids = Array.isArray(user?.enabled_video_channels) ? user.enabled_video_channels : []
+  const labels = VIDEO_CHANNEL_ACCESS_OPTIONS
+    .filter((o) => ids.includes(o.id))
+    .map((o) => o.label)
+  if (!labels.length) return '自定义（空）'
+  if (labels.length <= 3) return labels.join(' · ')
+  return `${labels.slice(0, 2).join(' · ')} 等${labels.length}项`
+}
+
+function openChannelAccessDialog(user) {
+  channelAccessDialogUser.value = user
+  const custom = Array.isArray(user?.enabled_video_channels) ? user.enabled_video_channels : null
+  if (custom != null) {
+    channelAccessMode.value = 'custom'
+    channelAccessChecked.value = [...custom]
+    channelAccessTier.value = custom.length === 1 && custom[0] === 'studio' ? 'public' : 'full'
+  } else {
+    channelAccessMode.value = 'tier'
+    channelAccessTier.value = user?.access_tier === 'public' ? 'public' : 'full'
+    channelAccessChecked.value = user?.access_tier === 'public'
+      ? [...VIDEO_CHANNEL_ACCESS_PUBLIC_IDS]
+      : [...VIDEO_CHANNEL_ACCESS_FULL_IDS]
+  }
+}
+
+function closeChannelAccessDialog() {
+  channelAccessDialogUser.value = null
+  channelAccessSaving.value = false
+}
+
+function selectPublicChannels() {
+  channelAccessChecked.value = [...VIDEO_CHANNEL_ACCESS_PUBLIC_IDS]
+}
+
+function selectFullChannels() {
+  channelAccessChecked.value = [...VIDEO_CHANNEL_ACCESS_FULL_IDS]
+}
+
+async function saveUserChannelAccess() {
+  if (!channelAccessDialogUser.value || channelAccessSaving.value) return
+  let payload
+  if (channelAccessMode.value === 'tier') {
+    payload = {
+      access_tier: channelAccessTier.value === 'public' ? 'public' : 'full',
+      enabled_video_channels: null,
+    }
+  } else {
+    const channels = [...channelAccessChecked.value]
+    if (!channels.length) {
+      toast.error('请至少勾选一个通道')
+      return
+    }
+    payload = { enabled_video_channels: channels }
+  }
+  channelAccessSaving.value = true
+  try {
+    await usersAPI.update(channelAccessDialogUser.value.id, payload)
+    toast.success(`已更新 ${channelAccessDialogUser.value.username} 的通道权限`)
+    closeChannelAccessDialog()
+    await loadTeamUsers()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    channelAccessSaving.value = false
+  }
+}
+
+function openDiscountDialog(user) {
+  discountDialogUser.value = user
+  const d = user?.channel_discounts || {}
+  discountBulkValue.value = ''
+  for (const ch of DISCOUNT_CHANNEL_IDS) {
+    discountForm[ch] = d[ch] != null && Number(d[ch]) < 1 ? String(d[ch]) : ''
+  }
+}
+
+function closeDiscountDialog() {
+  discountDialogUser.value = null
+  discountBulkValue.value = ''
+  for (const ch of DISCOUNT_CHANNEL_IDS) discountForm[ch] = ''
+}
+
+function applyDiscountBulk() {
+  const raw = String(discountBulkValue.value || '').trim()
+  if (!raw) {
+    toast.error('请先填写统一折扣，如 0.8')
+    return
+  }
+  try {
+    const n = parseDiscountInput(raw)
+    const text = n == null ? '' : String(n)
+    for (const ch of DISCOUNT_CHANNEL_IDS) discountForm[ch] = text
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+function clearAllDiscountInputs() {
+  discountBulkValue.value = ''
+  for (const ch of DISCOUNT_CHANNEL_IDS) discountForm[ch] = ''
+}
+
+function parseDiscountInput(raw) {
+  const s = String(raw ?? '').trim()
+  if (!s) return null
+  const n = Number(s)
+  if (!Number.isFinite(n) || n <= 0 || n > 1) {
+    throw new Error('折扣须为 0–1 之间的数字（如 0.8 表示 8 折）')
+  }
+  return n >= 1 ? null : n
+}
+
+async function saveUserChannelDiscounts() {
+  if (!discountDialogUser.value || discountSaving.value) return
+  let channels
+  try {
+    channels = Object.fromEntries(
+      DISCOUNT_CHANNEL_IDS.map(ch => [ch, parseDiscountInput(discountForm[ch])]),
+    )
+  } catch (e) {
+    toast.error(e.message)
+    return
+  }
+  discountSaving.value = true
+  try {
+    const res = await usersAPI.setChannelDiscounts(discountDialogUser.value.id, channels)
+    toast.success(`已更新 ${discountDialogUser.value.username} 的通道折扣`)
+    const idx = teamUsers.value.findIndex(u => u.id === discountDialogUser.value.id)
+    if (idx >= 0) {
+      teamUsers.value[idx] = {
+        ...teamUsers.value[idx],
+        channel_discounts: res?.channel_discounts || {},
+      }
+    }
+    closeDiscountDialog()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    discountSaving.value = false
   }
 }
 
@@ -5672,6 +4946,7 @@ async function toggleUserFreeze(targetUser, nextActive) {
     await usersAPI.update(targetUser.id, { is_active: nextActive })
     toast.success(`已${actionLabel} ${targetUser.username}`)
     await loadTeamUsers()
+    await loadGrantCreditUsers()
   } catch (e) {
     toast.error(e.message)
   } finally {
@@ -5679,17 +4954,14 @@ async function toggleUserFreeze(targetUser, nextActive) {
   }
 }
 
+
 async function loadAdminUpstreamPanels() {
   if (!isAdmin.value) return
   await loadChengmengBalance()
   await new Promise(r => setTimeout(r, 400))
-  await loadOfficialBalance()
-  await new Promise(r => setTimeout(r, 400))
   await loadAistarslabBalance()
   await new Promise(r => setTimeout(r, 400))
   await loadAigcccBalance()
-  await new Promise(r => setTimeout(r, 400))
-  await loadJimengSessionStatus()
 }
 
 onMounted(() => {
@@ -5699,11 +4971,8 @@ onMounted(() => {
     loadAllSkills()
     loadTeamUsers()
     loadLoginIpTeams()
-    loadJimengAccessSettings()
     void loadAdminUpstreamPanels()
-    loadXyqSessionStatus()
     loadCozeSessionStatus()
-    loadFunshionSessionStatus()
     loadXingyuemengSessionStatus()
     loadDoubaoTrainingSessionStatus()
     loadTtsConfig()
@@ -5724,6 +4993,43 @@ onMounted(() => {
   gap: 10px;
   margin-top: 12px;
 }
+.user-create-extra {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.user-expiry-check,
+.user-idcard-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.user-idcard-upload em {
+  font-style: normal;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user-expiry-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.idcard-thumb-link {
+  display: inline-flex;
+}
+.idcard-thumb {
+  width: 44px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
 .team-member-form {
   grid-template-columns: 1fr 160px auto;
 }
@@ -5732,11 +5038,45 @@ onMounted(() => {
   max-width: 480px;
 }
 .grant-credits-form {
-  grid-template-columns: minmax(220px, 1.4fr) 140px minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(220px, 1.4fr) 140px minmax(180px, 1fr);
   max-width: 920px;
+}
+.grant-credits-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .grant-credits-panel {
   margin-bottom: 20px;
+}
+.admin-credit-ledger-panel {
+  margin-bottom: 20px;
+}
+.admin-credit-ledger-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0 14px;
+}
+.admin-credit-ledger-filters .input {
+  min-width: 160px;
+  max-width: 220px;
+}
+.admin-credit-ledger-table {
+  margin-top: 4px;
+}
+.admin-credit-ledger-more {
+  margin-top: 12px;
+}
+.credit-plus {
+  color: var(--ok, #3d9a6a);
+  font-weight: 600;
+}
+.credit-minus {
+  color: var(--danger, #c45c5c);
+  font-weight: 600;
 }
 .grant-credits-empty {
   margin-top: 10px;
@@ -5770,6 +5110,51 @@ onMounted(() => {
   flex-direction: column;
   gap: 12px;
   max-width: 560px;
+}
+.discount-modal {
+  max-width: 640px;
+  max-height: min(90vh, 720px);
+  overflow: auto;
+}
+.discount-bulk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.discount-bulk-row .input {
+  flex: 1;
+  min-width: 160px;
+}
+.discount-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  margin-bottom: 8px;
+}
+@media (max-width: 640px) {
+  .discount-channel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.channel-access-mode,
+.channel-access-tier {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-bottom: 14px;
+}
+.channel-access-radio,
+.channel-access-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.channel-access-grid {
+  margin-top: 4px;
 }
 .login-ip-textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -5971,6 +5356,39 @@ onMounted(() => {
 
 .jimeng-access-rate-input {
   width: 72px;
+}
+
+.jimeng-user-assign-table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+
+.jimeng-user-assign-table {
+  width: 100%;
+  min-width: 520px;
+}
+
+.jimeng-user-assign-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.jimeng-user-assign-select {
+  min-width: 220px;
+  max-width: 100%;
+}
+
+.jimeng-drama-assign-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  margin: 12px 0;
+}
+
+.jimeng-drama-assign-search {
+  min-width: 220px;
+  max-width: 320px;
 }
 
 .jimeng-session-row-main {
@@ -6208,6 +5626,7 @@ onMounted(() => {
 .settings-nav {
   width: 240px; flex-shrink: 0; padding: 16px 10px; border-right: 1px solid var(--border);
   display: flex; flex-direction: column; gap: 14px; background: var(--bg-0);
+  overflow-y: auto; min-height: 0;
 }
 .nav-group { display: flex; flex-direction: column; gap: 4px; }
 .nav-group-label {
@@ -6663,6 +6082,104 @@ onMounted(() => {
   .preset-grid,
   .preset-grid.compact {
     grid-template-columns: 1fr;
+  }
+
+  .settings-layout {
+    flex-direction: column;
+  }
+
+  .settings-nav {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .nav-group {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .nav-group-label {
+    display: none;
+  }
+
+  .nav-item {
+    width: auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .nav-advanced {
+    flex-shrink: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-2);
+    max-width: 220px;
+  }
+
+  .advanced-note {
+    display: none;
+  }
+
+  .advanced-toggle {
+    grid-template-columns: auto auto;
+    gap: 8px;
+  }
+
+  .advanced-toggle span:first-child {
+    white-space: nowrap;
+    font-size: 11px;
+  }
+
+  .settings-scroll {
+    padding: 20px 16px 32px;
+    overflow-x: auto;
+  }
+
+  .settings-title {
+    font-size: 18px;
+  }
+
+  .setup-panel-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .user-table {
+    min-width: 640px;
+  }
+
+  .user-create-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .settings-nav {
+    padding: 8px 10px;
+  }
+
+  .settings-scroll {
+    padding: 16px 12px 28px;
+  }
+
+  .settings-brand {
+    display: none;
   }
 }
 </style>

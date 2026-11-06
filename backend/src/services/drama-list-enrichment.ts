@@ -214,7 +214,9 @@ export async function enrichDramaListItems(
     const rawCovers = meta.covers && typeof meta.covers === 'object' ? meta.covers : {}
     const cover34 = String(rawCovers['3:4'] || drama.thumbnail || '').trim() || null
     const cover43 = String(rawCovers['4:3'] || '').trim() || null
-    const covers = { '3:4': cover34, '4:3': cover43 }
+    const cover23 = String(rawCovers['2:3'] || '').trim() || null
+    const cover710 = String(rawCovers['7:10'] || '').trim() || null
+    const covers = { '3:4': cover34, '4:3': cover43, '2:3': cover23, '7:10': cover710 }
     const { project_kind, narration_job_id } = parseDramaProjectMeta(drama)
     const isNarration = project_kind === 'narration'
 
@@ -228,7 +230,9 @@ export async function enrichDramaListItems(
       covers,
       cover_3_4: cover34,
       cover_4_3: cover43,
-      cover_url: cover34 || cover43 || null,
+      cover_2_3: cover23,
+      cover_7_10: cover710,
+      cover_url: cover34 || cover23 || cover710 || cover43 || null,
       project_kind: project_kind || null,
       narration_job_id,
       is_narration: isNarration,

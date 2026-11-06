@@ -1,0 +1,126 @@
+=== SPEAKERS ===
+1182  [HAVE] 祝小萤
+ 572  [HAVE] 徐风清
+ 505  [HAVE] 许非墨
+ 276  [HAVE] 红雪
+ 211  [HAVE] 洒墨
+ 113  [HAVE] 绿梅
+  91  [HAVE] 白眉大夫
+  76  [HAVE] 随从
+  70  [HAVE] 徐老夫人
+  62  [HAVE] 管家
+  37  [HAVE] 绿烟
+  26  [HAVE] 厨娘
+  22  [HAVE] 崔姑娘
+  20  [HAVE] 力夫甲
+  18  [HAVE] 许家族叔
+  16  [HAVE] 船夫
+  14  [HAVE] 书吏
+  13  [HAVE] 小萤
+  11  [HAVE] 门房
+  11  [HAVE] 力夫乙
+  10  [HAVE] 门吏
+   9  [HAVE] 摊主
+   8  [HAVE] 衙役
+   8  [HAVE] 喜娘
+   8  [HAVE] 少年许非墨
+   8  [HAVE] 仆妇
+   5  [HAVE] 绣娘
+   4  [HAVE] 族老
+   3  [HAVE] 媒婆
+   3  [HAVE] 仆妇甲
+   3  [HAVE] 船夫甲
+   3  [HAVE] 船夫乙
+   3  [HAVE] 妇人甲
+   3  [MISS] 孩童甲
+   2  [HAVE] 宾客甲
+   2  [HAVE] 宾客乙
+   2  [HAVE] 围观妇人
+   2  [HAVE] 衙役甲
+   2  [MISS] 孩童乙
+   1  [HAVE] 礼官
+   1  [HAVE] 下人甲
+   1  [HAVE] 下人乙
+   1  [HAVE] 仆妇乙
+   1  [MISS] 那女娘
+   1  [HAVE] 妇人乙
+   1  [HAVE] 衙役乙
+   1  [HAVE] 家丁甲
+   1  [HAVE] 围观众甲
+   1  [MISS] 四级递进，不许跳级
+
+=== APPEAR ===
+ 170  [HAVE] 祝小萤  ep 1,2,3,4,5,6,7,8,12,13
+ 114  [HAVE] 徐风清  ep 6,8,12,15,16,19,20,23,24,25
+  80  [HAVE] 许非墨  ep 1,9,10,11,13,16,19,21,22,23
+  64  [HAVE] 红雪  ep 7,8,12,13,14,15,16,17,23,25
+  38  [HAVE] 洒墨  ep 7,15,19,23,24,25,26,27,28,29
+  18  [HAVE] 绿梅  ep 9,10,11,22,38,54,67,73,75
+  15  [HAVE] 白眉大夫  ep 58,59,60,61,73,77
+  14  [HAVE] 随从  ep 1,9,16,19,21,23,30,32,38,53
+  14  [HAVE] 管家  ep 6,12,16,20,23,25,31,33,74
+  11  [HAVE] 徐老夫人  ep 13,14,16,54,55,77,78
+   8  [HAVE] 绿烟  ep 17,18,19,20
+   6  [HAVE] 厨娘  ep 11,15,17,37,39
+   5  [HAVE] 书吏  ep 12,34,40
+   5  [HAVE] 仆妇甲  ep 17,18,19,37
+   4  [HAVE] 力夫甲  ep 2,3,4
+   4  [HAVE] 崔姑娘  ep 4,5
+   3  [HAVE] 门房  ep 1,29,65
+   3  [HAVE] 力夫乙  ep 2,3
+   3  [HAVE] 喜娘  ep 4,5,7
+   3  [HAVE] 仆妇  ep 13,17,55
+   3  [HAVE] 仆妇乙  ep 17,18,19
+   3  [HAVE] 摊主  ep 21,57,73
+   3  [HAVE] 门吏  ep 39,40
+   3  [HAVE] 许家族叔  ep 74
+   2  [HAVE] 船夫  ep 2,13
+   2  [HAVE] 少年许非墨  ep 11,22
+   2  [HAVE] 衙役甲  ep 39,40
+   2  [HAVE] 衙役乙  ep 39,40
+   1  [HAVE] 宾客甲  ep 1
+   1  [HAVE] 宾客乙  ep 1
+   1  [MISS] 满院宾客  ep 1
+   1  [HAVE] 衙役  ep 4
+   1  [HAVE] 媒婆  ep 6
+   1  [HAVE] 围观妇人  ep 6
+   1  [HAVE] 礼官  ep 6
+   1  [HAVE] 族老  ep 6
+   1  [MISS] 满堂宾客  ep 6
+   1  [HAVE] 九岁的祝小萤  ep 11
+   1  [HAVE] 满院下人  ep 15
+   1  [HAVE] 匠人  ep 16
+   1  [HAVE] 船夫甲  ep 21
+   1  [HAVE] 船夫乙  ep 21
+   1  [HAVE] 十一岁的祝小萤  ep 22
+   1  [HAVE] 许家长辈  ep 22
+   1  [HAVE] 妇人甲  ep 39
+   1  [HAVE] 妇人乙  ep 39
+   1  [HAVE] 家丁甲  ep 74
+   1  [HAVE] 围观众甲  ep 74
+   1  [MISS] 孩童甲  ep 77
+   1  [MISS] 孩童乙  ep 77
+   1  [HAVE] 绣娘  ep 78
+
+=== CROWD ===
+  31  [HAVE] 仆妇
+   9  [MISS] 宾客
+   8  [MISS] 下人
+   2  [MISS] 满院宾客
+   2  [MISS] 满堂宾客
+   2  [MISS] 仆妇们
+   1  [HAVE] 满院下人
+   1  [MISS] 车夫
+   1  [MISS] 围观的人
+
+=== MISS SPEAKERS ===
+   3  孩童甲
+   2  孩童乙
+   1  那女娘
+   1  四级递进，不许跳级
+
+=== MISS APPEAR ===
+   1  满院宾客  ep 1
+   1  满堂宾客  ep 6
+   1  孩童甲  ep 77
+   1  孩童乙  ep 77

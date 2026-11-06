@@ -21,6 +21,8 @@ const props = defineProps({
   alt: { type: String, default: '' },
   fit: { type: String, default: 'cover' },
   placeholder: { type: String, default: '' },
+  /** 列表/弹窗仅展示缩略图，失败时不回落原图 */
+  thumbOnly: { type: Boolean, default: false },
 })
 
 const failed = ref(false)
@@ -47,6 +49,10 @@ watch(() => cacheVersion.value, () => {
 })
 
 function onError() {
+  if (props.thumbOnly) {
+    failed.value = true
+    return
+  }
   const hasThumb = !!(normalizeMediaPath(props.thumb) || thumbPathFromSource(props.src))
   if (hasThumb && !useFullFallback.value) {
     useFullFallback.value = true

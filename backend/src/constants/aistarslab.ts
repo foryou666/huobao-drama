@@ -52,7 +52,7 @@ export const AISTARSLAB_USER_PRICE_MULTIPLIER = 1.5
  * 通道3 同步/展示规则：线路最长时长下上游参考价超过此值的不同步、不展示（积分）
  * 见 filterAistarslabConfigForSync、syncAistarslabChannelsFromProvider
  */
-export const AISTARSLAB_SYNC_MAX_UPSTREAM_CREDITS = 2000
+export const AISTARSLAB_SYNC_MAX_UPSTREAM_CREDITS = 200
 /** @deprecated 与 AISTARSLAB_SYNC_MAX_UPSTREAM_CREDITS 相同 */
 export const AISTARSLAB_MAX_UPSTREAM_DISPLAY_CREDITS = AISTARSLAB_SYNC_MAX_UPSTREAM_CREDITS
 

@@ -4,11 +4,11 @@ import { readLocalImageDimensions } from './storage.js'
 
 export type ImageAspectRatio = '9:16' | '16:9'
 /** 项目/画布封面可用比例 */
-export type CoverAspectRatio = '3:4' | '4:3'
+export type CoverAspectRatio = '3:4' | '4:3' | '2:3' | '7:10'
 
 export const DEFAULT_IMAGE_ASPECT_RATIO: ImageAspectRatio = '9:16'
 export const DEFAULT_IMAGE_SIZE = '1080x1920'
-export const COVER_ASPECT_RATIOS: CoverAspectRatio[] = ['3:4', '4:3']
+export const COVER_ASPECT_RATIOS: CoverAspectRatio[] = ['3:4', '4:3', '2:3', '7:10']
 
 const ASPECT_TO_PIXELS: Record<ImageAspectRatio, string> = {
   '9:16': '1080x1920',
@@ -18,6 +18,8 @@ const ASPECT_TO_PIXELS: Record<ImageAspectRatio, string> = {
 const COVER_ASPECT_TO_PIXELS: Record<CoverAspectRatio, string> = {
   '3:4': '1080x1440',
   '4:3': '1440x1080',
+  '2:3': '1080x1620',
+  '7:10': '1050x1500',
 }
 
 /** 剧集标准比例尺寸：按设计分辨率原样发送，不做 16 对齐取整 */
@@ -37,7 +39,7 @@ export function resolveImageAspectRatio(raw?: string | null): ImageAspectRatio {
 }
 
 export function resolveCoverAspectRatio(raw?: string | null): CoverAspectRatio | null {
-  if (raw === '3:4' || raw === '4:3') return raw
+  if (raw === '3:4' || raw === '4:3' || raw === '2:3' || raw === '7:10') return raw
   return null
 }
 

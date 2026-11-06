@@ -2,7 +2,7 @@
   <div
     ref="composerRootEl"
     class="studio-composer"
-    :class="{ 'is-scroll-compact': scrollCompactActive }"
+    :class="{ 'is-scroll-compact': scrollCompactActive, 'is-sidebar-layout': sidebarLayout }"
   >
     <div class="composer-shell card">
       <div v-if="dramaLinked" class="composer-top-bar">
@@ -24,9 +24,6 @@
             <button v-if="voicePickerEnabled" type="button" class="btn btn-sm composer-pick-btn" @click="openVoicePicker">
               选择音色
               <span v-if="boundVoiceCount" class="composer-pick-count">{{ boundVoiceCount }}</span>
-            </button>
-            <button v-if="voicePickerEnabled" type="button" class="btn btn-sm composer-pick-btn" @click="voiceLibraryOpen = true">
-              音色库
             </button>
           </div>
           <div v-if="boundCharacterCount || boundSceneCount || boundPropCount || boundVoiceCount" class="composer-bound-summary">
@@ -68,22 +65,28 @@
             </button>
           </div>
         </div>
-        <span v-show="!scrollCompactActive" class="dim composer-project-hint">在弹窗中按分组选择参考图；上方可拖动调整顺序；在提示词里用 <kbd>@</kbd> 插入 <code>@图片N</code> / <code>@视频N</code> / <code>@音频N</code>，会原样带给上游；上传素材不会再自动改写文案</span>
       </div>
 
       <div class="composer-main">
         <div
+          ref="promptWrapEl"
           class="composer-input-wrap"
           :class="{ 'is-prompt-expanded': isPromptComposerExpanded }"
+          @mouseenter="onPromptWrapMouseEnter"
+          @mouseleave="onPromptWrapMouseLeave"
           @paste="onPaste"
         >
           <div
             v-if="showRefStrip"
             class="composer-ref-stack"
-            :class="{ 'is-expanded': refStackExpanded }"
-            @mouseenter="refStackExpanded = true"
-            @mouseleave="refStackExpanded = false"
-            @click.self="refStackExpanded = !refStackExpanded"
+            :class="{
+              'is-expanded': refStackExpanded && !refStripUseGrid,
+              'is-ref-grid': refStripUseGrid,
+            }"
+            :style="refStripStackStyle"
+            @mouseenter="onRefStackMouseEnter"
+            @mouseleave="onRefStackMouseLeave"
+            @click.self="refStackExpanded = !refStackExpanded && !refStripUseGrid"
           >
             <div
               v-for="(item, index) in visualRefItems"
@@ -105,18 +108,19 @@
               @dragleave="onRefDragLeave(index)"
               @drop="onRefDrop(index, $event)"
             >
-              <button
-                type="button"
+              <div
                 class="composer-ref-card-thumb"
-                :disabled="!item.preview && item.missing"
+                role="button"
+                tabindex="0"
+                :class="{ 'is-disabled': !item.preview && item.missing }"
                 :title="item.tagLabel"
                 @click.stop="openVisualRefPreview(item)"
-                @mousedown.stop
-                @dragstart.stop
+                @keydown.enter.prevent="openVisualRefPreview(item)"
+                @keydown.space.prevent="openVisualRefPreview(item)"
               >
-                <img v-if="item.preview" :src="item.preview" alt="" />
+                <img v-if="item.preview" :src="item.preview" alt="" draggable="false" />
                 <div v-else class="composer-ref-card-empty">缺图</div>
-              </button>
+              </div>
               <button
                 type="button"
                 class="composer-ref-card-remove"
@@ -128,6 +132,7 @@
                 ×
               </button>
               <span v-if="item.certified" class="composer-ref-card-cert" title="方舟虚拟人像已认证，通道2提交时使用认证资产">已认证</span>
+              <span v-if="item.path && !item.missing" class="composer-ref-card-index">{{ index + 1 }}</span>
               <span class="composer-ref-card-tag">{{ item.tagLabel }}</span>
             </div>
             <div
@@ -142,8 +147,83 @@
               </div>
               <span class="composer-ref-card-tag">上传中</span>
             </div>
+            <div
+              v-for="item in refStripVideoItems"
+              :key="item.key"
+              class="composer-ref-card is-video-ref"
+            >
+              <div
+                class="composer-ref-card-thumb"
+                role="button"
+                tabindex="0"
+                title="点击播放"
+                @click.stop="openVideoPreview(item.videoRef || item)"
+                @keydown.enter.prevent="openVideoPreview(item.videoRef || item)"
+                @keydown.space.prevent="openVideoPreview(item.videoRef || item)"
+              >
+                <div class="composer-ref-card-media-placeholder is-video">
+                  <span class="composer-ref-card-media-icon" aria-hidden="true">▶</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="composer-ref-card-remove"
+                title="移除"
+                @click.stop="removeVideoRef(item.videoIndex - 1)"
+                @mousedown.stop
+              >
+                ×
+              </button>
+              <span class="composer-ref-card-type-badge is-video" aria-hidden="true">视频</span>
+              <span class="composer-ref-card-index is-video" :title="`@视频${item.videoIndex}`">{{ item.videoIndex }}</span>
+              <span class="composer-ref-card-tag">{{ item.tagLabel }}</span>
+            </div>
+            <div
+              v-for="n in pendingVideoUploads"
+              :key="`pending-video-${n}`"
+              class="composer-ref-card composer-ref-card-pending is-video-ref"
+              aria-busy="true"
+            >
+              <div class="composer-ref-card-thumb composer-ref-card-thumb-pending">
+                <div class="composer-ref-card-media-placeholder is-video">
+                  <span class="composer-ref-upload-spinner" aria-hidden="true" />
+                </div>
+              </div>
+              <span class="composer-ref-card-tag">视频上传中</span>
+            </div>
+            <div
+              v-for="item in refStripAudioItems"
+              :key="item.key"
+              class="composer-ref-card is-audio-ref"
+            >
+              <div
+                class="composer-ref-card-thumb"
+                role="button"
+                tabindex="0"
+                title="点击播放"
+                @click.stop="openAudioPreview(item.audioRef || item)"
+                @keydown.enter.prevent="openAudioPreview(item.audioRef || item)"
+                @keydown.space.prevent="openAudioPreview(item.audioRef || item)"
+              >
+                <div class="composer-ref-card-media-placeholder is-audio">
+                  <span class="composer-ref-card-media-icon" aria-hidden="true">♪</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="composer-ref-card-remove"
+                title="移除"
+                @click.stop="unbindVoiceByIndex(item.audioIndex - 1)"
+                @mousedown.stop
+              >
+                ×
+              </button>
+              <span class="composer-ref-card-type-badge is-audio" aria-hidden="true">音频</span>
+              <span class="composer-ref-card-index is-audio" :title="`@音频${item.audioIndex}`">{{ item.audioIndex }}</span>
+              <span class="composer-ref-card-tag">{{ item.tagLabel }}</span>
+            </div>
             <label
-              v-if="stripImageCount + pendingUploads.length < maxImages"
+              v-if="canAddRefContent"
               class="composer-ref-add-card"
               :title="videoRefUploadEnabled ? '上传参考图或视频' : '上传参考图'"
               @click.stop
@@ -158,65 +238,38 @@
               <span class="composer-ref-add-icon">+</span>
               <span class="composer-ref-add-label">参考内容</span>
             </label>
-            <span v-if="jimengLikeMode" class="composer-ref-hint dim">{{ jimengRefHint }}</span>
-            <span v-if="officialMode && officialRefHint" class="composer-ref-hint dim">{{ officialRefHint }}</span>
-            <span v-if="trainingMode" class="composer-ref-hint dim">{{ trainingRefHint }}</span>
           </div>
+          <p v-if="refHintText" class="composer-ref-hint">{{ refHintText }}</p>
 
           <div
-            v-if="videoRefUploadEnabled && (uploadedVideoRefs.length || pendingVideoUploads > 0)"
-            class="composer-video-ref-row"
+            class="composer-prompt-editor"
+            :class="{ 'is-with-refs': showRefStrip }"
           >
             <div
-              v-for="(video, vIndex) in uploadedVideoRefs"
-              :key="video.path"
-              class="composer-video-ref-chip"
-              role="button"
-              tabindex="0"
-              title="点击预览"
-              @click="openVideoPreview(video)"
-              @keydown.enter.prevent="openVideoPreview(video)"
-            >
-              <span class="composer-video-ref-icon" aria-hidden="true">▶</span>
-              <span class="composer-video-ref-label">{{ video.label || (videoRefLabelKind === 'material' ? `参考素材${vIndex + 1}` : `参考视频${vIndex + 1}`) }}</span>
-              <button
-                type="button"
-                class="composer-video-ref-remove"
-                title="移除"
-                @click.stop="removeVideoRef(vIndex)"
-              >
-                ×
-              </button>
-            </div>
-            <div
-              v-for="n in pendingVideoUploads"
-              :key="`pending-video-${n}`"
-              class="composer-video-ref-chip composer-video-ref-chip-pending"
-              aria-busy="true"
-            >
-              <span class="composer-ref-upload-spinner composer-video-ref-spinner" aria-hidden="true" />
-              <span class="composer-video-ref-label">上传中…</span>
-            </div>
+              ref="promptEl"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              spellcheck="true"
+              class="composer-input composer-prompt-editable"
+              :class="{ 'is-empty': !prompt.trim() }"
+              :data-placeholder="mentionableRefItems.length ? '描述视频内容；输入 @ 可关联参考图/视频/音频…' : (dramaLinked ? '描述视频内容…' : '描述你想生成的视频画面、动作与镜头…')"
+              @focus="onPromptFocus"
+              @blur="onPromptBlur"
+              @input="onPromptInput"
+              @keydown="onPromptKeydown"
+              @click="onPromptInput"
+              @keyup="onPromptInput"
+              @paste="onPromptPaste"
+            />
           </div>
+        </div>
 
-          <textarea
-            ref="promptEl"
-            v-model="prompt"
-            class="composer-input"
-            :class="{ 'composer-input--with-refs': showRefStrip }"
-            :rows="promptInputRows"
-            :placeholder="mentionableRefItems.length ? '描述视频内容；输入 @ 可关联参考图/视频/音频…' : (dramaLinked ? '描述视频内容…' : '描述你想生成的视频画面、动作与镜头…')"
-            @focus="onPromptFocus"
-            @blur="onPromptBlur"
-            @input="onPromptInput"
-            @keydown="onPromptKeydown"
-            @click="onPromptInput"
-            @keyup="onPromptInput"
-          />
-
+        <Teleport to="body">
           <div
             v-if="mentionOpen && mentionOptions.length"
-            class="composer-mention-menu"
+            class="composer-mention-menu composer-mention-menu-portal"
+            :style="mentionMenuStyle"
           >
             <button
               v-for="option in mentionOptions"
@@ -233,7 +286,7 @@
               </div>
             </button>
           </div>
-        </div>
+        </Teleport>
 
         <div class="composer-toolbar">
           <div class="composer-options">
@@ -252,7 +305,7 @@
             </div>
 
             <div v-if="jimengLikeMode && jimengLikeModels.length" class="composer-pills composer-pills-official">
-              <span v-if="jimengMode && !xyqMode && !cozeMode && !funshionMode && !xingyuemengMode" class="composer-option-label">即梦模型</span>
+              <span v-if="jimengMode && !xyqMode && !cozeMode && !funshionMode && !xingyuemengMode" class="composer-option-label">模型</span>
               <button
                 v-for="model in jimengLikeModels"
                 :key="model.id"
@@ -308,7 +361,21 @@
               </button>
             </div>
 
-            <div v-if="funshionMode || xingyuemengMode" class="composer-pills composer-pills-official">
+            <div v-if="sparkHubLikeMode && sparkHubModels.length" class="composer-pills composer-pills-official">
+              <span class="composer-option-label">模型</span>
+              <button
+                v-for="model in sparkHubModels"
+                :key="model.id"
+                type="button"
+                class="composer-pill composer-pill-model"
+                :class="{ active: fixedModel === model.id }"
+                @click="selectOfficialModel(model.id)"
+              >
+                {{ toSeedanceDisplayLabel(model.label || model.id) }}
+              </button>
+            </div>
+
+            <div v-if="(funshionMode || xingyuemengMode || sparkHubLikeMode) && !hideResolution" class="composer-pills composer-pills-official">
               <span class="composer-option-label">清晰度</span>
               <button
                 v-for="item in webChannelResolutionChoices"
@@ -317,6 +384,20 @@
                 class="composer-pill"
                 :class="{ active: resolution === item.id }"
                 @click="setWebChannelResolution(item.id)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+
+            <div v-if="isJimengSeedance25" class="composer-pills composer-pills-official">
+              <span class="composer-option-label">分辨率</span>
+              <button
+                v-for="item in jimengResolutionChoices"
+                :key="item.id"
+                type="button"
+                class="composer-pill"
+                :class="{ active: resolution === item.id }"
+                @click="resolution = item.id"
               >
                 {{ item.label }}
               </button>
@@ -338,10 +419,34 @@
 
             <label class="composer-option">
               <span class="composer-option-label">项目</span>
-              <select v-model="dramaId" class="composer-select" @change="onDramaChange">
-                <option value="">不关联项目</option>
-                <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+              <select
+                v-if="dramas.length"
+                v-model="dramaId"
+                class="composer-select"
+                @change="onDramaChange"
+              >
+                <option v-if="!requireEpisode" value="">不关联项目</option>
+                <option v-for="d in dramas" :key="d.id" :value="String(d.id)">
+                  {{ d.title }}{{ d.is_shared_project ? '（共享）' : '' }}
+                </option>
               </select>
+              <StudioQuickCreateDrama
+                v-else
+                compact
+                button-label="创建项目"
+                @created="onQuickDramaCreated"
+              />
+            </label>
+
+            <label v-if="dramaId" class="composer-option composer-option-episode">
+              <span class="composer-option-label">集数</span>
+              <StudioEpisodePicker
+                :episodes="dramaEpisodes"
+                :episode-number="episodeNumber"
+                :disabled="episodesLoading"
+                placeholder="选集"
+                @change="onEpisodePick"
+              />
             </label>
 
             <div v-if="showRefModeToggle && !grokMode && !jimengLikeMode && !trainingMode" class="composer-pills">
@@ -411,7 +516,7 @@
               </button>
             </div>
 
-            <label class="composer-upload-btn">
+            <label v-if="!showRefStrip" class="composer-upload-btn">
               <input type="file" accept="image/*" multiple hidden @change="onUpload" />
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>
@@ -420,7 +525,7 @@
             </label>
 
             <label
-              v-if="videoRefUploadEnabled && uploadedVideoRefs.length < maxVideoRefs"
+              v-if="!showRefStrip && videoRefUploadEnabled && uploadedVideoRefs.length < maxVideoRefs"
               class="composer-upload-btn"
             >
               <input
@@ -452,7 +557,7 @@
           <button
             type="button"
             class="composer-submit"
-            :disabled="submitBusy || !prompt.trim() || ((officialMode || grokMode || jimengLikeMode || trainingMode || aistarslabMode || aigcccMode) && !fixedModel)"
+            :disabled="submitBusy || submitDisabled || !prompt.trim() || ((officialMode || grokMode || jimengLikeMode || trainingMode || aistarslabMode || aigcccMode || sparkHubLikeMode) && !fixedModel)"
             @click="submit"
           >
             <span>{{ submitBusy ? '生成中…' : composerSubmitLabel }}</span>
@@ -483,23 +588,14 @@
 
     <VoiceAssetPickerModal
       :open="voicePickerOpen"
-      :voices="voiceAssets"
+      :voices="scopedVoiceAssets"
       :selected="binding.voice_refs"
       :max="maxVoiceRefs"
+      :drama-id="dramaId"
       @close="voicePickerOpen = false"
       @confirm="onVoicePickerConfirm"
+      @change="onVoiceAssetsChange"
     />
-
-    <div v-if="voiceLibraryOpen" class="composer-voice-library-overlay" @click.self="voiceLibraryOpen = false">
-      <div class="composer-voice-library-dialog card">
-        <div class="composer-voice-library-head">
-          <h3>项目音色库</h3>
-          <button type="button" class="btn btn-ghost btn-sm" @click="voiceLibraryOpen = false">关闭</button>
-        </div>
-        <VoiceLibraryPanel v-if="dramaId" :drama-id="dramaId" @change="voiceAssets = $event" />
-        <p v-else class="dim">请先选择项目</p>
-      </div>
-    </div>
 
     <AssetPickerModal
       :key="referencePickerKey"
@@ -511,43 +607,70 @@
       @select="onReferencePicked"
     />
 
-    <div
-      v-if="imagePreview.open && imagePreview.src"
-      class="composer-image-preview"
-      @click.self="closeImagePreview"
-    >
-      <div class="composer-image-preview-dialog card">
-        <div class="composer-image-preview-head">
-          <span class="composer-image-preview-title">{{ imagePreview.title || '图片预览' }}</span>
-          <button type="button" class="btn btn-ghost btn-sm" @click="closeImagePreview">关闭</button>
-        </div>
-        <div class="composer-image-preview-body">
-          <img :src="imagePreview.src" :alt="imagePreview.title || '图片预览'" />
+    <Teleport to="body">
+      <div
+        v-if="imagePreview.open && imagePreview.src"
+        class="composer-image-preview"
+        @click.self="closeImagePreview"
+      >
+        <div class="composer-image-preview-dialog card">
+          <div class="composer-image-preview-head">
+            <span class="composer-image-preview-title">{{ imagePreview.title || '图片预览' }}</span>
+            <button type="button" class="btn btn-ghost btn-sm" @click="closeImagePreview">关闭</button>
+          </div>
+          <div class="composer-image-preview-body">
+            <img :src="imagePreview.src" :alt="imagePreview.title || '图片预览'" />
+          </div>
         </div>
       </div>
-    </div>
+    </Teleport>
 
-    <div
-      v-if="videoPreview.open && videoPreview.src"
-      class="composer-image-preview"
-      @click.self="closeVideoPreview"
-    >
-      <div class="composer-image-preview-dialog card composer-video-preview-dialog">
-        <div class="composer-image-preview-head">
-          <span class="composer-image-preview-title">{{ videoPreview.title || '视频预览' }}</span>
-          <button type="button" class="btn btn-ghost btn-sm" @click="closeVideoPreview">关闭</button>
-        </div>
-        <div class="composer-image-preview-body composer-video-preview-body">
-          <video
-            :src="videoPreview.src"
-            controls
-            autoplay
-            playsinline
-            preload="metadata"
-          />
+    <Teleport to="body">
+      <div
+        v-if="videoPreview.open && videoPreview.src"
+        class="composer-image-preview"
+        @click.self="closeVideoPreview"
+      >
+        <div class="composer-image-preview-dialog card composer-video-preview-dialog">
+          <div class="composer-image-preview-head">
+            <span class="composer-image-preview-title">{{ videoPreview.title || '视频预览' }}</span>
+            <button type="button" class="btn btn-ghost btn-sm" @click="closeVideoPreview">关闭</button>
+          </div>
+          <div class="composer-image-preview-body composer-video-preview-body">
+            <video
+              :src="videoPreview.src"
+              controls
+              autoplay
+              playsinline
+              preload="metadata"
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="audioPreview.open && audioPreview.src"
+        class="composer-image-preview"
+        @click.self="closeAudioPreview"
+      >
+        <div class="composer-image-preview-dialog card composer-audio-preview-dialog">
+          <div class="composer-image-preview-head">
+            <span class="composer-image-preview-title">{{ audioPreview.title || '音频预览' }}</span>
+            <button type="button" class="btn btn-ghost btn-sm" @click="closeAudioPreview">关闭</button>
+          </div>
+          <div class="composer-image-preview-body composer-audio-preview-body">
+            <audio
+              :src="audioPreview.src"
+              controls
+              autoplay
+              preload="metadata"
+            />
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -555,7 +678,16 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { dramaAPI, uploadAPI, assetAPI, videoAPI } from '~/composables/useApi'
-import { mediaDisplayUrl, mediaGridUrl, normalizeMediaPath, prefetchMediaUrls } from '~/utils/media-url.js'
+import { mediaDisplayUrl, mediaGridUrl, normalizeMediaPath, prefetchMediaUrls, resolveStaticPathFromOssUrl } from '~/utils/media-url.js'
+import {
+  clearPromptRefHighlights,
+  getEditableCaretOffset,
+  readEditablePromptText,
+  setEditableCaretOffset,
+  syncPromptRefHighlights,
+  writeEditablePromptText,
+  pastePlainTextIntoEditable,
+} from '~/utils/prompt-editable.js'
 import { handlePasteImageUpload } from '~/utils/clipboard-image.js'
 import { startReferenceImageUpload } from '~/utils/reference-image-upload.js'
 import { isImageUploadFile, isVideoUploadFile, startReferenceVideoUpload } from '~/utils/reference-video-upload.js'
@@ -564,6 +696,7 @@ import {
   bindScene,
   bindProp,
   applyRefStripOrderToBinding,
+  appendMissingPromptVideoMentions,
   buildAudioMentionItems,
   buildMentionOptions,
   buildStudioContentRefs,
@@ -580,7 +713,6 @@ import {
   replaceMentionWithVideoRef,
   restoreStudioBindingsFromVideoItem,
   restoreVoiceRefsFromVideoItem,
-  remapPromptImageIndicesByKeys,
   sceneDisplayLabel,
   toggleCharacterBinding,
   unbindCharacter,
@@ -590,20 +722,26 @@ import {
   validateStudioPrompt,
 } from '~/utils/studio-video-refs.js'
 import { mergeCharacterImageRefs } from '~/utils/character-image-variants.js'
-import { parseVoiceRefs, MAX_VOICE_REFS } from '~/utils/voice-refs.js'
+import { parseVoiceRefs, MAX_VOICE_REFS, isSystemVoiceAsset, voiceVisibleForDrama } from '~/utils/voice-refs.js'
 import { formatRefLimitsHint, JIMENG_REF_LIMITS, TRAINING_REF_LIMITS, CHENGMENT_REF_LIMITS } from '~/constants/video-channels.js'
 import {
   clearStudioVideoDraft,
   loadStudioVideoDraft,
   saveStudioVideoDraft,
 } from '~/utils/studio-video-draft.js'
+import {
+  pickEpisodeForDrama,
+  resolveStudioEpisodeNumber,
+  setLastStudioEpisodeNumber,
+} from '~/utils/studio-episode-preference.js'
 import VoiceAssetPickerModal from '~/components/VoiceAssetPickerModal.vue'
-import VoiceLibraryPanel from '~/components/VoiceLibraryPanel.vue'
 import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
 import { validateSeedanceReferenceImageDimensions } from '~/utils/seedance-ref-image.js'
 
 const props = defineProps({
   generating: { type: Boolean, default: false },
+  submitDisabled: { type: Boolean, default: false },
+  submitDisabledMessage: { type: String, default: '' },
   dramas: { type: Array, default: () => [] },
   defaultDramaId: { type: String, default: '' },
   /** 官方 Seedance 页：走火山方舟 API */
@@ -624,6 +762,10 @@ const props = defineProps({
   /** AIStartLab 视频页：走 OpenAPI Seedance 2.0 */
   aistarslabMode: { type: Boolean, default: false },
   aigcccMode: { type: Boolean, default: false },
+  sparkHubMode: { type: Boolean, default: false },
+  blobdrawMode: { type: Boolean, default: false },
+  /** 通道10 档位列表（页面注入，用于工具栏 pill 选择） */
+  sparkHubModels: { type: Array, default: () => [] },
   /** 官方页可选模型列表 */
   officialModels: { type: Array, default: () => [] },
   /** 通道2 分辨率选项（固定 480p / 720p） */
@@ -634,6 +776,13 @@ const props = defineProps({
   /** S通道9 清晰度选项（默认 720p） */
   xingyuemengResolutions: { type: Array, default: () => ['480p', '720p'] },
   xingyuemengDefaultResolution: { type: String, default: '720p' },
+  /** 通道10 清晰度选项（2.0/2.5 含 1080p 独立计价） */
+  sparkHubResolutions: { type: Array, default: () => ['480p', '720p', '1080p'] },
+  sparkHubDefaultResolution: { type: String, default: '720p' },
+  /** 特价通道：不展示清晰度，提交时固定 480p */
+  hideResolution: { type: Boolean, default: false },
+  /** 页面级默认分辨率（如公开新用户强制 720p） */
+  preferredResolution: { type: String, default: '' },
   /** Grok 页可选模型列表 */
   grokModels: { type: Array, default: () => [] },
   /** 即梦页可选模型列表 */
@@ -672,12 +821,16 @@ const props = defineProps({
   creditCostMin: { type: Number, default: null },
   /** 按次计费单价（Grok 视频页） */
   creditCostFlat: { type: Number, default: null },
+  /** 按次计费划线标价（用户通道折扣前） */
+  creditCostFlatList: { type: Number, default: null },
   /** 含参考视频时的积分倍率（如 1.5） */
   referenceVideoMultiplier: { type: Number, default: null },
   /** 可选时长下限（秒），官方页默认 4 */
   durationMin: { type: Number, default: null },
   /** 可选时长上限（秒），官方页默认 15 */
   durationMax: { type: Number, default: null },
+  /** 离散可选秒数（如通道11：5/10/15/30） */
+  durationOptions: { type: Array, default: null },
   /** 记住当前账号上次选择的项目 */
   rememberDramaId: { type: Boolean, default: true },
   /** localStorage 作用域键（区分视频/官方等页面） */
@@ -688,22 +841,32 @@ const props = defineProps({
   showRefModeToggle: { type: Boolean, default: true },
   /** 是否显示音色选择（Grok / 培训通道不支持音色） */
   showVoicePicker: { type: Boolean, default: true },
+  /** 左右分栏页：输入区占满左侧，提示词区域加高 */
+  sidebarLayout: { type: Boolean, default: false },
+  /** 覆盖生成按钮文案（如「通道4新」） */
+  channelSubmitLabel: { type: String, default: '' },
+  /** 关联项目后必须选集（通道5/8） */
+  requireEpisode: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['generate', 'update:fixedModel'])
+const emit = defineEmits(['generate', 'update:fixedModel', 'drama-created'])
 
 const voicePickerEnabled = computed(() => props.showVoicePicker && !props.grokMode && !props.trainingMode)
 
 const jimengLikeMode = computed(() => props.jimengMode || props.xyqMode || props.cozeMode || props.funshionMode || props.xingyuemengMode)
+const sparkHubLikeMode = computed(() => props.sparkHubMode || props.blobdrawMode)
 const composerSubmitLabel = computed(() => {
+  if (props.channelSubmitLabel) return props.channelSubmitLabel
   if (props.trainingMode) return '培训'
-  if (props.xingyuemengMode) return 'S通道9'
-  if (props.funshionMode) return '通道8(梦工厂专用)'
+  if (props.xingyuemengMode) return '通道9'
+  if (props.funshionMode) return '通道8'
   if (props.cozeMode) return 'S通道7'
-  if (props.xyqMode) return 'S通道5'
+  if (props.xyqMode) return '通道5'
   if (props.jimengMode) return '通道4'
   if (props.grokMode) return 'Grok 生成'
   if (props.aigcccMode) return 'S通道6'
+  if (props.blobdrawMode) return '通道11'
+  if (props.sparkHubMode) return '通道10'
   if (props.aistarslabMode) return '生成视频'
   if (props.officialMode) return '官方生成'
   return '生成视频'
@@ -748,7 +911,7 @@ const activeJimengLikeRefLimits = computed(() => {
 
 const maxImages = computed(() => {
   const overrideLimits = activeOverrideRefLimits.value
-  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode)) {
+  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode || sparkHubLikeMode.value)) {
     return overrideLimits.images
   }
   const override = Number(props.refLimitsOverride?.images)
@@ -777,6 +940,12 @@ const trainingRefHint = computed(() => (
     ? `培训通道：可选 ${TRAINING_REF_LIMITS.images} 张参考图，生成后自动叠加培训标识`
     : ''
 ))
+const refHintText = computed(() => {
+  if (jimengLikeMode.value) return jimengRefHint.value
+  if (props.officialMode) return officialRefHint.value
+  if (props.trainingMode) return trainingRefHint.value
+  return ''
+})
 const MAX_VIDEO_REFS = 3
 const isChengmengStudio = computed(() =>
   props.chengmengModels.length > 0
@@ -785,12 +954,14 @@ const isChengmengStudio = computed(() =>
   && !jimengLikeMode.value
   && !props.trainingMode
   && !props.aistarslabMode
-  && !props.aigcccMode,
+  && !props.aigcccMode
+  && !sparkHubLikeMode.value,
 )
 const videoRefUploadEnabled = computed(() =>
   props.officialMode
   || props.aistarslabMode
   || props.aigcccMode
+  || sparkHubLikeMode.value
   || isChengmengStudio.value
   || jimengLikeMode.value,
 )
@@ -798,7 +969,7 @@ const videoRefLabelKind = computed(() => (isChengmengStudio.value ? 'material' :
 const maxVideoRefs = computed(() => {
   if (!videoRefUploadEnabled.value) return 0
   const overrideLimits = activeOverrideRefLimits.value
-  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode)) {
+  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode || sparkHubLikeMode.value)) {
     return overrideLimits.videos
   }
   const override = Number(props.refLimitsOverride?.videos)
@@ -808,7 +979,7 @@ const maxVideoRefs = computed(() => {
 })
 const maxVoiceRefs = computed(() => {
   const overrideLimits = activeOverrideRefLimits.value
-  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode)) {
+  if (overrideLimits && (props.officialMode || props.aistarslabMode || props.aigcccMode || sparkHubLikeMode.value)) {
     return overrideLimits.audios
   }
   const override = Number(props.refLimitsOverride?.audios)
@@ -842,7 +1013,6 @@ const projectScenes = ref([])
 const projectProps = ref([])
 const voiceAssets = ref([])
 const voicePickerOpen = ref(false)
-const voiceLibraryOpen = ref(false)
 const refMode = ref('reference')
 
 watch(
@@ -854,17 +1024,34 @@ watch(
 )
 const aspectRatio = ref('9:16')
 const duration = ref(15)
-const resolution = ref('480p')
+const resolution = ref(props.hideResolution ? '480p' : (String(props.preferredResolution || '').trim() || '480p'))
+
+watch(
+  () => props.hideResolution,
+  (hidden) => {
+    if (hidden) resolution.value = '480p'
+  },
+  { immediate: true },
+)
 
 const webChannelResolutionChoices = computed(() => {
-  const sourceList = props.xingyuemengMode
-    ? props.xingyuemengResolutions
-    : props.funshionResolutions
+  const sourceList = sparkHubLikeMode.value
+    ? props.sparkHubResolutions
+    : props.xingyuemengMode
+      ? props.xingyuemengResolutions
+      : props.funshionResolutions
   const list = Array.isArray(sourceList) && sourceList.length
     ? sourceList
-    : (props.xingyuemengMode ? ['480p', '720p'] : ['480p', '720p'])
+    : (props.blobdrawMode
+      ? ['480p']
+      : (sparkHubLikeMode.value
+        ? ['720p']
+        : ((props.xingyuemengMode || sparkHubLikeMode.value) ? ['480p', '720p'] : ['480p', '720p'])))
   const normalized = [...new Set(list.map(id => String(id)))]
-  if (normalized.length < 2) {
+  if (props.hideResolution) {
+    return [{ id: '480p', label: '480p' }]
+  }
+  if (!props.blobdrawMode && normalized.length < 2) {
     for (const id of ['480p', '720p']) {
       if (!normalized.includes(id)) normalized.push(id)
     }
@@ -895,6 +1082,21 @@ const selectedGrokModel = computed(() => {
 const selectedJimengModel = computed(() => {
   if (!jimengLikeMode.value || !props.fixedModel) return null
   return jimengLikeModels.value.find(item => item.id === props.fixedModel) || null
+})
+
+const selectedSparkHubModelMeta = computed(() => {
+  if (!sparkHubLikeMode.value || !props.fixedModel) return null
+  return props.sparkHubModels.find(item => item.id === props.fixedModel) || props.sparkHubModels[0] || null
+})
+
+const isJimengSeedance25 = computed(() => {
+  return props.jimengMode && String(props.fixedModel || '').includes('seedance-2.5')
+})
+
+const jimengResolutionChoices = computed(() => {
+  const fromModel = selectedJimengModel.value?.resolutions
+  const list = Array.isArray(fromModel) && fromModel.length ? fromModel : ['480p', '720p', '1080p']
+  return list.map(id => ({ id: String(id), label: String(id) }))
 })
 
 const selectedTrainingModel = computed(() => {
@@ -932,10 +1134,15 @@ const effectiveOfficialResolutionChoices = computed(() => {
 })
 
 watch(
-  () => [props.officialMode, props.fixedModel],
+  () => [props.officialMode, props.fixedModel, props.preferredResolution],
   () => {
     if (!props.officialMode) return
     const allowed = OFFICIAL_RESOLUTION_CHOICES.map(item => item.id)
+    const preferred = String(props.preferredResolution || '').trim()
+    if (preferred && allowed.includes(preferred)) {
+      resolution.value = preferred
+      return
+    }
     if (!allowed.includes(resolution.value)) {
       resolution.value = '480p'
     }
@@ -947,21 +1154,47 @@ watch(
   () => [
     props.funshionMode,
     props.xingyuemengMode,
+    sparkHubLikeMode.value,
     props.funshionDefaultResolution,
     props.xingyuemengDefaultResolution,
+    props.sparkHubDefaultResolution,
     props.funshionResolutions,
     props.xingyuemengResolutions,
+    props.sparkHubResolutions,
   ],
   () => {
-    if (!props.funshionMode && !props.xingyuemengMode) return
+    if (!props.funshionMode && !props.xingyuemengMode && !sparkHubLikeMode.value) return
+    if (props.hideResolution) {
+      resolution.value = '480p'
+      return
+    }
     const allowed = webChannelResolutionChoices.value.map(item => item.id)
-    const preferred = String(
-      props.xingyuemengMode
-        ? (props.xingyuemengDefaultResolution || '720p')
-        : (props.funshionDefaultResolution || '480p'),
+    const pagePreferred = String(props.preferredResolution || '').trim()
+    const preferred = pagePreferred || String(
+      sparkHubLikeMode.value
+        ? (props.sparkHubDefaultResolution || '720p')
+        : props.xingyuemengMode
+          ? (props.xingyuemengDefaultResolution || '720p')
+          : (props.funshionDefaultResolution || '480p'),
     )
+    if (pagePreferred && allowed.includes(pagePreferred)) {
+      resolution.value = pagePreferred
+      return
+    }
     if (allowed.includes(resolution.value)) return
     resolution.value = allowed.includes(preferred) ? preferred : (allowed[0] || preferred)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [props.jimengMode, props.fixedModel],
+  () => {
+    if (!isJimengSeedance25.value) return
+    const allowed = jimengResolutionChoices.value.map(item => item.id)
+    const preferred = String(selectedJimengModel.value?.default_resolution || '720p')
+    if (allowed.includes(resolution.value)) return
+    resolution.value = allowed.includes(preferred) ? preferred : (allowed[0] || '720p')
   },
   { immediate: true },
 )
@@ -1051,6 +1284,10 @@ const durationRangeEnabled = computed(() => {
 
 const durationSelectOptions = computed(() => {
   if (props.trainingMode) return [...trainingDurations]
+  const discrete = Array.isArray(props.durationOptions)
+    ? props.durationOptions.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0)
+    : []
+  if (discrete.length) return [...new Set(discrete)].sort((a, b) => a - b)
   const min = effectiveDurationMin.value
   const max = effectiveDurationMax.value
   if (min == null || max == null || max < min) return []
@@ -1069,6 +1306,19 @@ function clampDuration(value) {
   }
   return value
 }
+
+watch(
+  () => [props.blobdrawMode, durationSelectOptions.value, props.fixedModel],
+  () => {
+    if (!props.blobdrawMode) return
+    const opts = durationSelectOptions.value
+    if (!Array.isArray(opts) || !opts.length) return
+    if (!opts.includes(duration.value)) {
+      const def = Number(selectedSparkHubModelMeta.value?.duration_default)
+      duration.value = opts.includes(def) ? def : opts[0]
+    }
+  },
+)
 
 watch(
   () => [props.fixedModel, selectedJimengModel.value],
@@ -1128,8 +1378,44 @@ const displayCreditHint = computed(() => {
       return `${Number(cost)} 积分（${secs}s · ${res}）`
     }
   }
+  // 通道10 / 11：优先矩阵一口价，避免首页把 5s 参考价误当成「每秒」再 × 时长
+  if (sparkHubLikeMode.value) {
+    const model = selectedSparkHubModelMeta.value
+    if (props.blobdrawMode) {
+      const perSec = Number(model?.credit_cost_per_second)
+      const secs = Number(duration.value)
+      if (Number.isFinite(perSec) && perSec > 0 && Number.isFinite(secs) && secs > 0) {
+        const total = Math.max(1, Math.round(perSec * secs))
+        return `${total} 积分（${perSec}×${secs}s）`
+      }
+      const flat = model?.credit_cost_flat ?? model?.credit_cost
+      if (flat != null && Number.isFinite(Number(flat))) {
+        return `${Number(flat)} 积分/次`
+      }
+    }
+    const matrix = model?.credit_cost_matrix
+    const res = String(resolution.value || props.sparkHubDefaultResolution || '720p')
+    const secs = Number(duration.value)
+    const cost = matrix?.[res]?.[secs] ?? matrix?.[res]?.[String(secs)]
+    if (cost != null && Number.isFinite(Number(cost))) {
+      const total = Number(cost)
+      if (props.blobdrawMode) return `${total} 积分/次`
+      if (Number.isFinite(secs) && secs > 0) {
+        const rate = Math.max(1, Math.round(total / secs))
+        return `${total} 积分（${rate}×${secs}s）`
+      }
+      return `${total} 积分`
+    }
+  }
   const perSecondBase = props.creditCostPerSecond
   let perSecond = perSecondBase
+  if (isJimengSeedance25.value && selectedJimengModel.value?.credit_costs_by_resolution) {
+    const res = String(resolution.value || '720p')
+    const mapped = selectedJimengModel.value.credit_costs_by_resolution[res]
+    if (mapped != null && Number.isFinite(Number(mapped))) {
+      perSecond = Number(mapped)
+    }
+  }
   if (props.officialMode && effectiveOfficialResolutionChoices.value.length) {
     const choice = effectiveOfficialResolutionChoices.value.find(item => item.id === resolution.value)
     if (choice?.credit_cost_per_second != null && Number.isFinite(Number(choice.credit_cost_per_second))) {
@@ -1177,7 +1463,7 @@ const displayCreditHint = computed(() => {
     }
     return `${rate} 积分/秒`
   }
-  if (props.xingyuemengMode) {
+  if (props.xingyuemengMode || props.funshionMode) {
     const model = selectedJimengModel.value
     const matrix = model?.credit_costs
     const res = String(resolution.value || '')
@@ -1190,17 +1476,57 @@ const displayCreditHint = computed(() => {
   return props.creditCostHint
 })
 
-/** 生成按钮积分展示：支持划线标价（如通道4 Fast 8折） */
+/** 生成按钮积分展示：支持划线标价（如通道4 Fast / 用户通道折扣） */
 const creditHintParts = computed(() => {
   const text = displayCreditHint.value
   if (!text) return null
-  const listRate = Number(props.creditCostPerSecondList)
-  const saleRate = Number(props.creditCostPerSecond)
-  if (!(Number.isFinite(listRate) && listRate > 0 && Number.isFinite(saleRate) && listRate > saleRate)) {
+
+  // 矩阵一口价划线：通道10 credit_cost_matrix_list / 通道2·8·9 credit_costs_list
+  {
+    const matrixModel = sparkHubLikeMode.value && !props.blobdrawMode
+      ? selectedSparkHubModelMeta.value
+      : (props.officialMode || props.xingyuemengMode || props.funshionMode)
+        ? (props.officialMode ? selectedOfficialModel.value : selectedJimengModel.value)
+        : null
+    if (matrixModel) {
+      const matrix = matrixModel.credit_cost_matrix || matrixModel.credit_costs
+      const listMatrix = matrixModel.credit_cost_matrix_list || matrixModel.credit_costs_list
+      const res = String(resolution.value || props.sparkHubDefaultResolution || '720p')
+      const secs = Number(duration.value)
+      const sale = matrix?.[res]?.[secs] ?? matrix?.[res]?.[String(secs)]
+      const list = listMatrix?.[res]?.[secs] ?? listMatrix?.[res]?.[String(secs)]
+      if (
+        sale != null && list != null
+        && Number.isFinite(Number(sale)) && Number.isFinite(Number(list))
+        && Number(list) > Number(sale)
+      ) {
+        return { list: String(Math.round(Number(list))), text }
+      }
+    }
+  }
+
+  // 按次一口价：对比 creditCostFlatList（用户折扣写入）
+  if (props.creditCostFlat != null && Number.isFinite(Number(props.creditCostFlat))) {
+    const listFlat = Number(props.creditCostFlatList)
+    const saleFlat = Number(props.creditCostFlat)
+    if (Number.isFinite(listFlat) && listFlat > saleFlat) {
+      return { list: String(Math.round(listFlat)), text }
+    }
     return { list: null, text }
   }
-  // 仅按秒计费文案带划线；flat / 矩阵价不走 list 单价
-  if (props.creditCostFlat != null && Number.isFinite(Number(props.creditCostFlat))) {
+
+  let listRate = Number(props.creditCostPerSecondList)
+  let saleRate = Number(props.creditCostPerSecond)
+  // Seedance 2.5：按当前清晰度取划线单价
+  if (isJimengSeedance25.value && selectedJimengModel.value?.credit_costs_by_resolution) {
+    const res = String(resolution.value || '720p')
+    const saleMapped = selectedJimengModel.value.credit_costs_by_resolution[res]
+    const listMapped = selectedJimengModel.value.credit_costs_by_resolution_list?.[res]
+    if (saleMapped != null && Number.isFinite(Number(saleMapped))) saleRate = Number(saleMapped)
+    if (listMapped != null && Number.isFinite(Number(listMapped))) listRate = Number(listMapped)
+  }
+
+  if (!(Number.isFinite(listRate) && listRate > 0 && Number.isFinite(saleRate) && listRate > saleRate)) {
     return { list: null, text }
   }
   const secs = Number(duration.value)
@@ -1214,12 +1540,21 @@ const creditHintParts = computed(() => {
   return { list: null, text }
 })
 const dramaId = ref('')
+const dramaEpisodes = ref([])
+const episodeNumber = ref(null)
+const episodeId = ref(null)
+const episodesLoading = ref(false)
+let episodeLoadSeq = 0
+let episodeLoadPromise = null
 const promptEl = ref(null)
+const promptWrapEl = ref(null)
 const mentionOpen = ref(false)
 const mentionQuery = ref('')
 const mentionStart = ref(0)
+const mentionMenuStyle = ref({})
 const imagePreview = ref({ open: false, src: '', title: '' })
 const videoPreview = ref({ open: false, src: '', title: '' })
+const audioPreview = ref({ open: false, src: '', title: '' })
 const entityPickerOpen = ref(false)
 const entityPickerMode = ref('character')
 const referencePickerOpen = ref(false)
@@ -1229,6 +1564,7 @@ const refStackExpanded = ref(false)
 const refDragIndex = ref(-1)
 const refDropIndex = ref(-1)
 const promptFocused = ref(false)
+const promptHovered = ref(false)
 const draftReady = ref(false)
 const composerRootEl = ref(null)
 const scrollCompact = ref(false)
@@ -1241,18 +1577,16 @@ const SCROLL_COMPACT_OFF = 10
 const dramaLinked = computed(() => !!dramaId.value)
 
 const scrollCompactActive = computed(() =>
-  scrollCompact.value && !promptFocused.value && !mentionOpen.value,
+  !props.sidebarLayout
+  && scrollCompact.value
+  && !promptFocused.value
+  && !promptHovered.value
+  && !mentionOpen.value,
 )
 
-const isPromptComposerExpanded = computed(() =>
-  promptFocused.value
-  || mentionOpen.value
-  || (!scrollCompactActive.value && !!prompt.value.trim()),
-)
-
-const promptInputRows = computed(() => {
-  if (scrollCompactActive.value) return 2
-  return isPromptComposerExpanded.value ? 6 : 2
+const isPromptComposerExpanded = computed(() => {
+  if (props.sidebarLayout) return true
+  return promptFocused.value || promptHovered.value || mentionOpen.value
 })
 
 const boundCharacters = computed(() =>
@@ -1289,20 +1623,98 @@ const visualRefItems = computed(() =>
   ),
 )
 
+const refStripVideoItems = computed(() => {
+  if (!videoRefUploadEnabled.value) return []
+  return buildVideoMentionItems(uploadedVideoRefs.value, { labelKind: videoRefLabelKind.value }).map(item => ({
+    ...item,
+    tagLabel: item.label,
+    videoRef: uploadedVideoRefs.value[item.videoIndex - 1],
+  }))
+})
+
+const refStripAudioItems = computed(() => {
+  if (!voicePickerEnabled.value) return []
+  return buildAudioMentionItems(boundVoices.value).map(item => ({
+    ...item,
+    tagLabel: item.label,
+    audioRef: boundVoices.value[item.audioIndex - 1],
+  }))
+})
+
 /** 条带上已就绪的参考图张数（角色/场景/道具/上传合计），用于 30 图等上限 */
 const stripImageCount = computed(() =>
   visualRefItems.value.filter(item => item.path && !item.missing).length,
 )
+
+const canAddRefImages = computed(() =>
+  stripImageCount.value + pendingUploads.value.length < maxImages.value,
+)
+
+const canAddRefVideos = computed(() =>
+  videoRefUploadEnabled.value
+  && uploadedVideoRefs.value.length + pendingVideoUploads.value < maxVideoRefs.value,
+)
+
+const canAddRefContent = computed(() => canAddRefImages.value || canAddRefVideos.value)
 
 const showRefStrip = computed(() =>
   dramaLinked.value
   || visualRefItems.value.length > 0
   || pendingUploads.value.length > 0
   || pendingVideoUploads.value > 0
-  || (videoRefUploadEnabled.value && uploadedVideoRefs.value.length > 0),
+  || refStripVideoItems.value.length > 0
+  || refStripAudioItems.value.length > 0
+  || (videoRefUploadEnabled.value && maxVideoRefs.value > 0),
 )
 
 const canDragRefStrip = computed(() => visualRefItems.value.length > 1)
+
+/** 参考图较多时改为换行网格，避免单行叠放溢出 */
+const REF_STRIP_GRID_THRESHOLD = 5
+
+const refStripItemCount = computed(() =>
+  visualRefItems.value.length
+  + pendingUploads.value.length
+  + refStripVideoItems.value.length
+  + pendingVideoUploads.value
+  + refStripAudioItems.value.length,
+)
+
+const refStripUseGrid = computed(() => {
+  if (props.sidebarLayout) return true
+  return refStripItemCount.value > REF_STRIP_GRID_THRESHOLD
+})
+
+/** 网格模式按行数撑开高度，超出上限时在条带内纵向滚动 */
+const refStripStackStyle = computed(() => {
+  const count = refStripItemCount.value
+  const showAdd = canAddRefContent.value
+  const slots = count + (showAdd ? 1 : 0)
+  if (!refStripUseGrid.value) {
+    if (count > 6) {
+      return { overflowX: 'auto', paddingBottom: '6px', scrollbarWidth: 'thin' }
+    }
+    return undefined
+  }
+  const cardSize = props.sidebarLayout ? 52 : 58
+  const gap = 8
+  const cols = props.sidebarLayout ? 6 : 10
+  const rows = Math.max(1, Math.ceil(slots / cols))
+  const rowHeight = cardSize + gap
+  const maxRows = props.sidebarLayout ? 5 : 4
+  const visibleRows = Math.min(rows, maxRows)
+  return {
+    maxHeight: `${visibleRows * rowHeight + 16}px`,
+  }
+})
+
+function onRefStackMouseEnter() {
+  if (!refStripUseGrid.value) refStackExpanded.value = true
+}
+
+function onRefStackMouseLeave() {
+  if (!refStripUseGrid.value) refStackExpanded.value = false
+}
 
 const mentionableRefItems = computed(() => {
   const images = visualRefItems.value.filter(item => item.path && !item.missing)
@@ -1350,6 +1762,53 @@ function mentionOptionTag(option) {
   return `@${option?.label || ''}`
 }
 
+function updateMentionMenuPosition() {
+  const el = promptWrapEl.value || promptEl.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const gap = 8
+  const preferred = 280
+  const spaceAbove = Math.max(0, rect.top - gap)
+  const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - gap)
+  const placeAbove = spaceAbove >= 140 || spaceAbove >= spaceBelow
+  const available = placeAbove ? spaceAbove : spaceBelow
+  const maxH = Math.max(72, Math.min(preferred, available || preferred))
+  const left = Math.max(12, Math.round(rect.left))
+  const width = Math.max(220, Math.min(rect.width, window.innerWidth - left - 12))
+  mentionMenuStyle.value = placeAbove
+    ? {
+        left: `${left}px`,
+        width: `${width}px`,
+        bottom: `${Math.round(window.innerHeight - rect.top + gap)}px`,
+        top: 'auto',
+        maxHeight: `${maxH}px`,
+      }
+    : {
+        left: `${left}px`,
+        width: `${width}px`,
+        top: `${Math.round(rect.bottom + gap)}px`,
+        bottom: 'auto',
+        maxHeight: `${maxH}px`,
+      }
+}
+
+let mentionMenuBound = false
+
+function bindMentionMenuPosition() {
+  updateMentionMenuPosition()
+  if (mentionMenuBound) return
+  mentionMenuBound = true
+  window.addEventListener('scroll', updateMentionMenuPosition, true)
+  window.addEventListener('resize', updateMentionMenuPosition)
+}
+
+function unbindMentionMenuPosition() {
+  if (!mentionMenuBound) return
+  mentionMenuBound = false
+  window.removeEventListener('scroll', updateMentionMenuPosition, true)
+  window.removeEventListener('resize', updateMentionMenuPosition)
+}
+
 function persistDramaPreference(id = dramaId.value) {
   if (!props.rememberDramaId) return
   setLastStudioDramaId(props.dramaPreferenceScope, id)
@@ -1358,6 +1817,8 @@ function persistDramaPreference(id = dramaId.value) {
 function collectDraftSnapshot() {
   return {
     dramaId: dramaId.value || '',
+    episodeNumber: episodeNumber.value || null,
+    episodeId: episodeId.value || null,
     prompt: prompt.value,
     aspectRatio: aspectRatio.value,
     duration: duration.value,
@@ -1404,6 +1865,14 @@ async function restoreComposerDraft() {
   if (draft.dramaId) {
     applyComposerDramaId(String(draft.dramaId))
     if (dramaId.value) await loadProjectAssets(dramaId.value)
+    if (dramaId.value) {
+      await loadDramaEpisodes(dramaId.value)
+      const draftEp = pickEpisodeForDrama(dramaEpisodes.value, {
+        episodeId: draft.episodeId,
+        episodeNumber: draft.episodeNumber,
+      })
+      if (draftEp) applyEpisodeNumber(draftEp.episode_number, draftEp.id)
+    }
   }
 
   if (draft.aspectRatio) {
@@ -1412,7 +1881,10 @@ async function restoreComposerDraft() {
   if (draft.duration != null) {
     duration.value = clampDuration(draft.duration)
   }
-  if (draft.resolution) {
+  const pagePreferredRes = String(props.preferredResolution || '').trim().toLowerCase()
+  if (pagePreferredRes) {
+    resolution.value = pagePreferredRes
+  } else if (draft.resolution && !props.hideResolution) {
     const res = String(draft.resolution).trim().toLowerCase()
     if (res) resolution.value = res
   }
@@ -1476,6 +1948,7 @@ async function restoreComposerDraft() {
       props.xingyuemengModels,
       props.trainingModels,
       props.aistarslabModels,
+      props.sparkHubModels,
     ].filter(list => Array.isArray(list) && list.length > 0)
     const allowed = allowedLists.length
       ? allowedLists.some(list => list.some(item => String(item?.id) === draftModel))
@@ -1493,26 +1966,95 @@ async function restoreComposerDraft() {
   if (paths.length) prefetchMediaUrls(paths).catch(() => {})
 }
 
+function resetEpisodeState() {
+  dramaEpisodes.value = []
+  episodeNumber.value = null
+  episodeId.value = null
+}
+
+function applyEpisodeNumber(num, id = null) {
+  const ep = pickEpisodeForDrama(dramaEpisodes.value, { episodeId: id, episodeNumber: num })
+  if (!ep) {
+    episodeNumber.value = null
+    episodeId.value = null
+    return
+  }
+  const n = Number(ep.episode_number ?? ep.episodeNumber)
+  episodeNumber.value = n
+  episodeId.value = Number(ep.id)
+  if (dramaId.value) {
+    setLastStudioEpisodeNumber(props.dramaPreferenceScope, dramaId.value, n)
+  }
+}
+
+function onEpisodePick({ episode_number, episode_id } = {}) {
+  applyEpisodeNumber(episode_number, episode_id)
+}
+
+async function loadDramaEpisodes(dramaIdVal) {
+  const id = Number(dramaIdVal)
+  const seq = ++episodeLoadSeq
+  if (!Number.isFinite(id) || id <= 0) {
+    resetEpisodeState()
+    return
+  }
+  episodesLoading.value = true
+  const run = (async () => {
+    try {
+      const data = await dramaAPI.get(id, { workbench: true })
+      if (seq !== episodeLoadSeq || Number(dramaId.value) !== id) return
+      dramaEpisodes.value = (data?.episodes || [])
+        .map(ep => ({
+          id: ep.id,
+          episode_number: Number(ep.episode_number ?? ep.episodeNumber),
+          title: ep.title || '',
+        }))
+        .filter(ep => Number.isFinite(ep.episode_number) && ep.episode_number > 0 && ep.episode_number < 900)
+        .sort((a, b) => a.episode_number - b.episode_number)
+      const pick = resolveStudioEpisodeNumber({
+        scope: props.dramaPreferenceScope,
+        dramaId: String(id),
+        episodes: dramaEpisodes.value,
+        current: episodeNumber.value,
+        fallback: null,
+      })
+      applyEpisodeNumber(pick)
+    } catch {
+      if (seq !== episodeLoadSeq) return
+      resetEpisodeState()
+      toast.error('加载分集失败')
+    } finally {
+      if (seq === episodeLoadSeq) episodesLoading.value = false
+    }
+  })()
+  episodeLoadPromise = run
+  await run
+}
+
 function applyComposerDramaId(nextId) {
   const normalized = String(nextId || '').trim()
   if (normalized === dramaId.value) {
     if (normalized) loadProjectAssets(normalized)
+    if (normalized) void loadDramaEpisodes(normalized)
     return
   }
   if (!normalized) {
     dramaId.value = ''
+    resetEpisodeState()
     resetBinding()
     mentionOpen.value = false
     projectChars.value = []
     projectScenes.value = []
     projectProps.value = []
-    voiceAssets.value = []
+    void loadVoiceAssets(null)
     return
   }
   dramaId.value = normalized
+  resetEpisodeState()
   resetBinding()
   mentionOpen.value = false
   loadProjectAssets(normalized)
+  void loadDramaEpisodes(normalized)
 }
 
 function syncComposerDramaFromProps() {
@@ -1587,6 +2129,7 @@ function openImagePreview(raw, title = '') {
   const src = displayUrl(raw)
   if (!src) return
   closeVideoPreview()
+  closeAudioPreview()
   imagePreview.value = { open: true, src, title }
 }
 
@@ -1594,18 +2137,33 @@ function closeImagePreview() {
   imagePreview.value = { open: false, src: '', title: '' }
 }
 
-function openVideoPreview(video) {
+async function resolvePlaybackUrl(raw) {
+  const path = normalizeMediaPath(raw)
+  if (!path) return ''
+  let url = mediaDisplayUrl(path)
+  if (url) return url
+  if (path.startsWith('static/')) {
+    await prefetchMediaUrls([path])
+    url = mediaDisplayUrl(path)
+    if (url) return url
+    return `/${path}`
+  }
+  return path.startsWith('/') ? path : `/${path}`
+}
+
+async function openVideoPreview(video) {
   const raw = video?.ossUrl || video?.path || video?.url
-  const src = displayUrl(raw)
+  const src = await resolvePlaybackUrl(raw)
   if (!src) {
-    toast.warning('暂无法预览该视频')
+    toast.warning('暂无法播放该视频')
     return
   }
   closeImagePreview()
+  closeAudioPreview()
   videoPreview.value = {
     open: true,
     src,
-    title: video?.label || '参考视频',
+    title: video?.label || video?.name || '参考视频',
   }
 }
 
@@ -1613,15 +2171,36 @@ function closeVideoPreview() {
   videoPreview.value = { open: false, src: '', title: '' }
 }
 
+async function openAudioPreview(audio) {
+  const raw = audio?.path || audio?.url
+  const src = await resolvePlaybackUrl(raw)
+  if (!src) {
+    toast.warning('暂无法播放该音频')
+    return
+  }
+  closeImagePreview()
+  closeVideoPreview()
+  audioPreview.value = {
+    open: true,
+    src,
+    title: audio?.name || audio?.label || '参考音频',
+  }
+}
+
+function closeAudioPreview() {
+  audioPreview.value = { open: false, src: '', title: '' }
+}
+
 function onPreviewKeydown(event) {
   if (event.key !== 'Escape') return
   if (imagePreview.value.open) closeImagePreview()
   if (videoPreview.value.open) closeVideoPreview()
+  if (audioPreview.value.open) closeAudioPreview()
 }
 
 function syncScrollCompactFromFeed() {
   if (!feedScrollEl) return
-  if (promptFocused.value || mentionOpen.value) {
+  if (promptFocused.value || promptHovered.value || mentionOpen.value) {
     scrollCompact.value = false
     return
   }
@@ -1634,6 +2213,7 @@ function syncScrollCompactFromFeed() {
 }
 
 function bindFeedScrollCollapse() {
+  if (props.sidebarLayout) return
   const root = composerRootEl.value
   const page = root?.closest?.('.studio-page')
   const feed = page?.querySelector?.('.studio-feed')
@@ -1656,17 +2236,35 @@ onMounted(async () => {
   bindFeedScrollCollapse()
   await restoreComposerDraft()
   draftReady.value = true
+  await nextTick()
+  syncPromptEditableFromModel()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onPreviewKeydown)
   unbindFeedScrollCollapse()
+  unbindMentionMenuPosition()
   if (persistDraftTimer) clearTimeout(persistDraftTimer)
+  clearPromptRefHighlights()
 })
 
-watch([promptFocused, mentionOpen], () => {
+watch([promptFocused, promptHovered, mentionOpen], () => {
   syncScrollCompactFromFeed()
 })
+
+watch(mentionOpen, (open) => {
+  if (open) nextTick(bindMentionMenuPosition)
+  else unbindMentionMenuPosition()
+})
+
+watch(
+  () => composerRootEl.value,
+  (el) => {
+    if (!el || props.sidebarLayout) return
+    nextTick(bindFeedScrollCollapse)
+  },
+  { flush: 'post' },
+)
 
 watch(
   () => [
@@ -1692,19 +2290,47 @@ watch(
   { deep: true },
 )
 
+watch(
+  () => props.persistDraft,
+  (on) => {
+    if (on && draftReady.value) schedulePersistDraft()
+  },
+)
+
 function resetBinding() {
   Object.assign(binding, createStudioBindingState())
 }
 
-async function loadVoiceAssets() {
+const scopedVoiceAssets = computed(() => {
   const parsed = Number(dramaId.value)
-  if (!Number.isFinite(parsed)) {
-    voiceAssets.value = []
-    return
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return (voiceAssets.value || []).filter(row => isSystemVoiceAsset(row))
   }
+  return (voiceAssets.value || []).filter(row => voiceVisibleForDrama(row, parsed))
+})
+
+function onVoiceAssetsChange(rows) {
+  const parsed = Number(dramaId.value)
+  const list = Array.isArray(rows) ? rows : []
+  voiceAssets.value = Number.isFinite(parsed) && parsed > 0
+    ? list.filter(row => voiceVisibleForDrama(row, parsed))
+    : list.filter(row => isSystemVoiceAsset(row))
+}
+
+async function loadVoiceAssets(explicitId) {
+  const parsed = Number(explicitId ?? dramaId.value)
   try {
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      // 未选项目时仍可选用平台共享音色
+      const rows = await assetAPI.list({ type: 'voice' })
+      const list = Array.isArray(rows) ? rows : []
+      voiceAssets.value = list.filter(row => isSystemVoiceAsset(row))
+      return
+    }
     const rows = await assetAPI.list({ drama_id: parsed, type: 'voice' })
-    voiceAssets.value = Array.isArray(rows) ? rows : []
+    const list = Array.isArray(rows) ? rows : []
+    // 当前项目音色 + 系统共享音色（不串其他项目）
+    voiceAssets.value = list.filter(row => voiceVisibleForDrama(row, parsed))
   } catch {
     voiceAssets.value = []
   }
@@ -1712,13 +2338,16 @@ async function loadVoiceAssets() {
 
 async function loadProjectAssets(id) {
   const parsed = Number(id)
-  if (!Number.isFinite(parsed)) {
+  if (!Number.isFinite(parsed) || parsed <= 0) {
     projectChars.value = []
     projectScenes.value = []
     projectProps.value = []
+    voiceAssets.value = []
     resetBinding()
     return
   }
+  // 先清空音色，避免角色/场景已刷新时仍展示上一项目的音色列表
+  voiceAssets.value = []
   try {
     // 视频工作室只需角色/场景/道具，跳过删除评估与集摘要（大项目可省十余秒）
     const drama = await dramaAPI.get(parsed, { workbench: true })
@@ -1726,7 +2355,7 @@ async function loadProjectAssets(id) {
     projectChars.value = [...(drama?.characters || [])].sort(sortByRecent)
     projectScenes.value = [...(drama?.scenes || [])].sort(sortByRecent)
     projectProps.value = [...(drama?.props || [])].sort(sortByRecent)
-    await loadVoiceAssets()
+    await loadVoiceAssets(parsed)
   } catch (err) {
     projectChars.value = []
     projectScenes.value = []
@@ -1740,12 +2369,26 @@ function onDramaChange() {
   persistDramaPreference()
   resetBinding()
   mentionOpen.value = false
-  if (dramaId.value) loadProjectAssets(dramaId.value)
-  else {
+  resetEpisodeState()
+  if (dramaId.value) {
+    loadProjectAssets(dramaId.value)
+    void loadDramaEpisodes(dramaId.value)
+  } else {
     projectChars.value = []
     projectScenes.value = []
     projectProps.value = []
+    void loadVoiceAssets(null)
   }
+}
+
+async function onQuickDramaCreated(drama) {
+  emit('drama-created', drama)
+  const id = String(drama?.id || '')
+  if (!id) return
+  applyComposerDramaId(id)
+  persistDramaPreference(id)
+  await loadDramaEpisodes(id)
+  await loadProjectAssets(id)
 }
 
 async function openCharacterPicker() {
@@ -1762,16 +2405,12 @@ async function openCharacterPicker() {
   entityPickerOpen.value = true
 }
 
-function openVoicePicker() {
+async function openVoicePicker() {
   if (!dramaId.value) {
     toast.warning('请先选择项目')
     return
   }
-  if (!voiceAssets.value.length) {
-    toast.warning('该项目暂无音色，请先打开音色库上传')
-    voiceLibraryOpen.value = true
-    return
-  }
+  await loadVoiceAssets(dramaId.value)
   voicePickerOpen.value = true
 }
 
@@ -1828,7 +2467,11 @@ function ensureRefStripOrder() {
 }
 
 function syncPromptMediaHeader() {
-  // 不再自动改写「图片1是…」；参考素材变更只更新条带，提示词由用户用 @ 维护
+  const next = appendMissingPromptVideoMentions(prompt.value, uploadedVideoRefs.value.length)
+  if (next !== prompt.value) {
+    prompt.value = next
+    schedulePersistDraft()
+  }
   ensureRefStripOrder()
 }
 
@@ -1840,15 +2483,13 @@ function reorderVisualRefs(fromIndex, toIndex) {
   if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return
   const items = [...visualRefItems.value]
   if (fromIndex >= items.length || toIndex >= items.length) return
-  const oldKeys = items.map(item => item.key)
   const [moved] = items.splice(fromIndex, 1)
   items.splice(toIndex, 0, moved)
-  const newKeys = items.map(item => item.key)
-  prompt.value = remapPromptImageIndicesByKeys(prompt.value, oldKeys, newKeys)
   const reorderedUploads = applyRefStripOrderToBinding(binding, items, uploadedRefs.value)
   uploadedRefs.value = reorderedUploads
   syncUploadPaths()
   syncPromptImageHeader()
+  schedulePersistDraft()
 }
 
 function onRefDragStart(index, event) {
@@ -2073,7 +2714,7 @@ function onPaste(event) {
 }
 
 function addVideoPath(path, meta = {}) {
-  const normalized = normalizeMediaPath(path)
+  const normalized = resolveStaticPathFromOssUrl(normalizeMediaPath(path))
   if (!normalized) return false
   if (uploadedVideoRefs.value.length >= maxVideoRefs.value) {
     toast.warning(`最多 ${maxVideoRefs.value} 个参考视频`)
@@ -2194,13 +2835,31 @@ function removeUpload(index) {
   syncPromptImageHeader()
 }
 
+function syncPromptEditableFromModel() {
+  const el = promptEl.value
+  if (!el) return
+  const current = readEditablePromptText(el)
+  const next = String(prompt.value || '')
+  if (current === next) {
+    syncPromptRefHighlights(el)
+    return
+  }
+  writeEditablePromptText(el, next)
+  syncPromptRefHighlights(el)
+}
+
+/** 外部改 prompt（草稿/回填/清空）时同步 DOM，避免与 contenteditable 脱节 */
+watch(prompt, () => {
+  nextTick(syncPromptEditableFromModel)
+})
+
 function detectMention() {
   const el = promptEl.value
   if (!el || !mentionableRefItems.value.length) {
     mentionOpen.value = false
     return
   }
-  const pos = el.selectionStart ?? 0
+  const pos = getEditableCaretOffset(el)
   const head = prompt.value.slice(0, pos)
   const match = head.match(/@([^\s@]*)$/)
   if (!match) {
@@ -2210,6 +2869,18 @@ function detectMention() {
   mentionOpen.value = true
   mentionQuery.value = match[1]
   mentionStart.value = pos - match[0].length
+  updateMentionMenuPosition()
+}
+
+function onPromptWrapMouseEnter() {
+  if (props.sidebarLayout) return
+  promptHovered.value = true
+}
+
+function onPromptWrapMouseLeave() {
+  if (props.sidebarLayout) return
+  promptHovered.value = false
+  syncScrollCompactFromFeed()
 }
 
 function onPromptFocus() {
@@ -2218,10 +2889,23 @@ function onPromptFocus() {
 
 function onPromptBlur() {
   promptFocused.value = false
+  nextTick(syncScrollCompactFromFeed)
 }
 
 function onPromptInput() {
+  const el = promptEl.value
+  if (!el) return
+  const text = readEditablePromptText(el)
+  if (text !== prompt.value) {
+    prompt.value = text
+  }
+  syncPromptRefHighlights(el)
   detectMention()
+}
+
+function onPromptPaste(event) {
+  pastePlainTextIntoEditable(event)
+  nextTick(onPromptInput)
 }
 
 function onPromptKeydown(event) {
@@ -2242,11 +2926,12 @@ function openMentionMenu() {
   }
   const el = promptEl.value
   if (!el) return
-  const cursor = el.selectionStart ?? prompt.value.length
+  const cursor = getEditableCaretOffset(el)
   prompt.value = `${prompt.value.slice(0, cursor)}@${prompt.value.slice(cursor)}`
   nextTick(() => {
+    syncPromptEditableFromModel()
     el.focus()
-    el.setSelectionRange(cursor + 1, cursor + 1)
+    setEditableCaretOffset(el, cursor + 1)
     detectMention()
   })
 }
@@ -2254,7 +2939,7 @@ function openMentionMenu() {
 function pickMention(option) {
   if (!option?.path && option?.type !== 'video' && option?.type !== 'audio') return
   const el = promptEl.value
-  const cursor = el?.selectionEnd ?? prompt.value.length
+  const cursor = el ? getEditableCaretOffset(el) : prompt.value.length
 
   let result
   if (option.type === 'audio' && option.audioIndex) {
@@ -2286,8 +2971,10 @@ function pickMention(option) {
   mentionOpen.value = false
   nextTick(() => {
     if (!el) return
+    syncPromptEditableFromModel()
     el.focus()
-    el.setSelectionRange(result.cursor, result.cursor)
+    setEditableCaretOffset(el, result.cursor)
+    syncPromptRefHighlights(el)
   })
 }
 
@@ -2340,6 +3027,12 @@ function applyFixedOfficialPayload(payload) {
     payload.jimeng = true
     payload.provider = 'jimeng_web'
     if (props.fixedModel) payload.model = props.fixedModel
+    if (isJimengSeedance25.value) {
+      const allowed = jimengResolutionChoices.value.map(item => item.id)
+      payload.resolution = allowed.includes(resolution.value)
+        ? resolution.value
+        : (selectedJimengModel.value?.default_resolution || '720p')
+    }
     return payload
   }
   if (props.grokMode) {
@@ -2358,6 +3051,30 @@ function applyFixedOfficialPayload(payload) {
     payload.aigccc = true
     if (props.fixedConfigId) payload.config_id = props.fixedConfigId
     if (props.fixedModel) payload.model = props.fixedModel
+    return payload
+  }
+  if (props.blobdrawMode) {
+    payload.blobdraw = true
+    if (props.fixedConfigId) payload.config_id = props.fixedConfigId
+    if (props.fixedModel) payload.model = props.fixedModel
+    const allowed = webChannelResolutionChoices.value.map(item => item.id)
+    payload.resolution = allowed.includes(String(resolution.value || ''))
+      ? resolution.value
+      : (props.sparkHubDefaultResolution || '720p')
+    return payload
+  }
+  if (props.sparkHubMode) {
+    payload.spark_hub = true
+    if (props.fixedConfigId) payload.config_id = props.fixedConfigId
+    if (props.fixedModel) payload.model = props.fixedModel
+    if (props.hideResolution) {
+      payload.resolution = '480p'
+      return payload
+    }
+    const allowed = webChannelResolutionChoices.value.map(item => item.id)
+    payload.resolution = allowed.includes(String(resolution.value || ''))
+      ? resolution.value
+      : (props.sparkHubDefaultResolution || '720p')
     return payload
   }
   if (!props.officialMode && !props.fixedConfigId && !props.fixedModel) return payload
@@ -2385,21 +3102,54 @@ async function submit() {
     toast.warning('正在提交中，请稍候')
     return
   }
+  if (props.submitDisabled) {
+    toast.error(props.submitDisabledMessage || '当前通道暂不可提交新任务')
+    return
+  }
 
   const text = prompt.value.trim()
   if (!text) {
     toast.warning('请输入视频描述')
     return
   }
+  if (props.requireEpisode) {
+    if (!dramaId.value) {
+      toast.warning('请选择项目')
+      return
+    }
+  }
 
   composerSubmitting.value = true
   try {
+  if (dramaId.value && episodeLoadPromise) {
+    await episodeLoadPromise
+  }
+  const boundEpisode = dramaId.value
+    ? pickEpisodeForDrama(dramaEpisodes.value, {
+      episodeId: episodeId.value,
+      episodeNumber: episodeNumber.value,
+    })
+    : null
+  if (boundEpisode) {
+    applyEpisodeNumber(boundEpisode.episode_number, boundEpisode.id)
+  } else if (dramaId.value) {
+    toast.warning(props.requireEpisode
+      ? '请选择集数'
+      : '已选项目时请选择集数，或不关联项目直接生成')
+    return
+  }
+
   syncUploadPaths()
+  syncPromptMediaHeader()
 
   const payload = {
     duration: clampDuration(duration.value),
     aspect_ratio: aspectRatio.value,
     drama_id: dramaId.value ? Number(dramaId.value) : undefined,
+  }
+  if (boundEpisode) {
+    payload.episode_id = Number(boundEpisode.id)
+    payload.episode_number = Number(boundEpisode.episode_number ?? boundEpisode.episodeNumber)
   }
   if (props.officialMode) {
     const allowed = effectiveOfficialResolutionChoices.value.map(item => item.id)
@@ -2409,13 +3159,19 @@ async function submit() {
       payload.resolution = '480p'
     }
   }
-  if (props.funshionMode || props.xingyuemengMode) {
+  if (props.funshionMode || props.xingyuemengMode || sparkHubLikeMode.value) {
     const allowed = webChannelResolutionChoices.value.map(item => item.id)
     payload.resolution = allowed.includes(resolution.value)
       ? resolution.value
       : (props.xingyuemengMode
         ? (props.xingyuemengDefaultResolution || '720p')
-        : (props.funshionDefaultResolution || '480p'))
+        : (sparkHubLikeMode.value ? '720p' : (props.funshionDefaultResolution || '480p')))
+  }
+  if (props.jimengMode && isJimengSeedance25.value) {
+    const allowed = jimengResolutionChoices.value.map(item => item.id)
+    payload.resolution = allowed.includes(resolution.value)
+      ? resolution.value
+      : (selectedJimengModel.value?.default_resolution || '720p')
   }
 
   const hasStudioRefs = uploadedRefs.value.length > 0
@@ -2444,9 +3200,6 @@ async function submit() {
       { videoRefLabel: videoRefLabelKind.value, maxVoiceRefs: maxVoiceRefs.value },
     )
     let contentRefs = built.contentRefs
-    if (props.xyqMode) {
-      contentRefs = contentRefs.filter(ref => ref?.type !== 'audio')
-    }
     payload.prompt = built.prompt
     if (contentRefs.length) {
       payload.content_refs = contentRefs
@@ -2556,12 +3309,8 @@ async function enrichVideoItemForReuse(item) {
     return {
       ...item,
       reference_payload: row.reference_payload ?? row.referencePayload ?? item.reference_payload ?? null,
-      reference_audios: item.reference_audios?.length
-        ? item.reference_audios
-        : undefined,
-      reference_videos: item.reference_videos?.length
-        ? item.reference_videos
-        : undefined,
+      reference_audios: row.reference_audios ?? row.referenceAudios ?? item.reference_audios ?? [],
+      reference_videos: row.reference_videos ?? row.referenceVideos ?? item.reference_videos ?? [],
       prompt: item.prompt || row.prompt || '',
       duration: item.duration ?? row.duration,
       aspect_ratio: item.aspect_ratio || item.aspectRatio || row.aspect_ratio || row.aspectRatio,
@@ -2604,6 +3353,14 @@ async function loadFromItem(item) {
     } else {
       resolution.value = allowed[0] || '480p'
     }
+  } else if (isJimengSeedance25.value) {
+    const allowed = jimengResolutionChoices.value.map(item => String(item.id))
+    const res = String(source?.resolution || '').trim().toLowerCase()
+    if (allowed.length > 1 && allowed.includes(res)) {
+      resolution.value = res
+    } else {
+      resolution.value = allowed.includes('720p') ? '720p' : (allowed[0] || '720p')
+    }
   } else {
     const res = String(source?.resolution || '').trim().toLowerCase()
     if (res) resolution.value = res
@@ -2615,7 +3372,14 @@ async function loadFromItem(item) {
   if (source?.drama_id) {
     dramaId.value = String(source.drama_id)
     persistDramaPreference(dramaId.value)
+    resetEpisodeState()
     await loadProjectAssets(dramaId.value)
+    await loadDramaEpisodes(dramaId.value)
+    const reuseEp = pickEpisodeForDrama(dramaEpisodes.value, {
+      episodeId: source.episode_id ?? source.episodeId,
+      episodeNumber: source.episode_number ?? source.episodeNumber,
+    })
+    if (reuseEp) applyEpisodeNumber(reuseEp.episode_number, reuseEp.id)
   }
 
   prompt.value = String(source?.prompt || '')
@@ -2629,7 +3393,7 @@ async function loadFromItem(item) {
     {
       normalizePath: normalizeMediaPath,
       restoreVoices: voicePickerEnabled.value,
-      voiceAssets: voiceAssets.value,
+      voiceAssets: scopedVoiceAssets.value,
       maxVoiceRefs: maxVoiceRefs.value,
       addUpload: (path, meta = {}) => {
         const normalized = normalizeMediaPath(path)
@@ -2648,7 +3412,7 @@ async function loadFromItem(item) {
   )
 
   if (voicePickerEnabled.value && !(binding.voice_refs?.length)) {
-    const voices = restoreVoiceRefsFromVideoItem(source, voiceAssets.value, maxVoiceRefs.value)
+    const voices = restoreVoiceRefsFromVideoItem(source, scopedVoiceAssets.value, maxVoiceRefs.value)
     if (voices.length) binding.voice_refs = voices
   }
 
@@ -2659,15 +3423,15 @@ async function loadFromItem(item) {
       if (Array.isArray(refs)) {
         for (const ref of refs) {
           if (ref?.type !== 'video') continue
-          const path = normalizeMediaPath(ref.url || ref.path)
-          if (!path) continue
+          const path = resolveStaticPathFromOssUrl(normalizeMediaPath(ref.url || ref.path))
+          if (!path || path.includes('jimeng-s25-discount-ref.mp4')) continue
           addVideoPath(path, { label: ref.label || null })
         }
       }
     } catch { /* ignore */ }
   } else if (Array.isArray(source?.reference_videos)) {
     for (const ref of source.reference_videos) {
-      const path = normalizeMediaPath(ref.path || ref.url)
+      const path = resolveStaticPathFromOssUrl(normalizeMediaPath(ref.path || ref.url))
       if (!path) continue
       addVideoPath(path, { label: ref.label || null })
     }
@@ -2686,7 +3450,12 @@ function clearDraft() {
   clearStudioVideoDraft(props.dramaPreferenceScope)
 }
 
-defineExpose({ loadFromItem, clearPrompt, clearDraft })
+function setPromptText(text) {
+  prompt.value = String(text || '')
+  schedulePersistDraft()
+}
+
+defineExpose({ loadFromItem, clearPrompt, clearDraft, setPromptText })
 </script>
 
 <style scoped>
@@ -2715,8 +3484,8 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
   transition: margin-bottom 0.22s ease, padding-bottom 0.22s ease, gap 0.22s ease;
 }
@@ -2743,6 +3512,10 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 .studio-composer.is-scroll-compact .composer-ref-stack {
   min-height: 52px;
   padding-top: 8px;
+}
+
+.studio-composer.is-scroll-compact .composer-ref-stack.is-ref-grid {
+  padding-bottom: 8px;
 }
 
 .studio-composer.is-scroll-compact .composer-ref-card {
@@ -2792,7 +3565,7 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 }
 
 .composer-input-wrap.is-prompt-expanded {
-  min-height: 280px;
+  min-height: 0;
 }
 
 .composer-ref-stack {
@@ -2806,8 +3579,34 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   cursor: default;
 }
 
+.composer-ref-stack.is-ref-grid {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: 8px;
+  min-height: 0;
+  flex-shrink: 0;
+  padding: 12px 14px 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.composer-ref-stack.is-ref-grid .composer-ref-card {
+  margin-left: 0;
+}
+
+.composer-ref-stack.is-ref-grid .composer-ref-card:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.composer-ref-stack.is-ref-grid .composer-ref-add-card {
+  margin-left: 0;
+}
+
 .composer-ref-card.is-draggable {
   cursor: grab;
+  user-select: none;
 }
 
 .composer-ref-card.is-draggable:active {
@@ -2859,6 +3658,12 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   margin-left: 0;
 }
 
+.composer-ref-stack.is-ref-grid.is-expanded .composer-ref-card,
+.composer-ref-stack.is-ref-grid:hover .composer-ref-card,
+.composer-ref-stack.is-ref-grid .composer-ref-card:first-child {
+  margin-left: 0;
+}
+
 .composer-ref-card:hover {
   z-index: 30;
   transform: translateY(-6px) scale(1.06);
@@ -2877,8 +3682,17 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   display: block;
 }
 
-.composer-ref-card-thumb:disabled {
+.composer-ref-card-thumb.is-disabled {
   cursor: not-allowed;
+  pointer-events: none;
+}
+
+.composer-ref-card.is-draggable .composer-ref-card-thumb {
+  cursor: grab;
+}
+
+.composer-ref-card.is-draggable:active .composer-ref-card-thumb {
+  cursor: grabbing;
 }
 
 .composer-ref-card img {
@@ -2913,9 +3727,10 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 
 .composer-ref-card-tag {
   position: absolute;
-  left: 4px;
+  right: 4px;
   bottom: 4px;
-  max-width: calc(100% - 8px);
+  left: auto;
+  max-width: calc(100% - 28px);
   padding: 1px 5px;
   border-radius: 999px;
   font-size: 9px;
@@ -2926,6 +3741,96 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   background: rgba(0, 0, 0, 0.68);
   color: #fff;
   pointer-events: none;
+}
+
+.composer-ref-card-index {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 3;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  background: rgba(76, 125, 255, 0.94);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+  pointer-events: none;
+}
+
+.composer-ref-card-index.is-video {
+  background: rgba(124, 77, 255, 0.94);
+}
+
+.composer-ref-card-index.is-audio {
+  background: rgba(234, 88, 12, 0.94);
+}
+
+.composer-ref-card-type-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 8px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #fff;
+  pointer-events: none;
+}
+
+.composer-ref-card-type-badge.is-video {
+  background: rgba(124, 77, 255, 0.88);
+}
+
+.composer-ref-card-type-badge.is-audio {
+  background: rgba(234, 88, 12, 0.88);
+}
+
+.composer-ref-card-media-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.composer-ref-card-media-placeholder.is-video {
+  background: linear-gradient(145deg, rgba(124, 77, 255, 0.18), rgba(76, 125, 255, 0.1));
+}
+
+.composer-ref-card-media-placeholder.is-audio {
+  background: linear-gradient(145deg, rgba(234, 88, 12, 0.16), rgba(251, 146, 60, 0.1));
+}
+
+.composer-ref-card-media-icon {
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 700;
+  color: rgba(15, 23, 42, 0.72);
+}
+
+.composer-ref-card.is-video-ref .composer-ref-card-media-icon,
+.composer-ref-card.is-audio-ref .composer-ref-card-media-icon {
+  color: rgba(15, 23, 42, 0.78);
+}
+
+.composer-ref-card.is-video-ref .composer-ref-card-thumb,
+.composer-ref-card.is-audio-ref .composer-ref-card-thumb {
+  cursor: pointer;
+}
+
+.composer-ref-card.is-video-ref,
+.composer-ref-card.is-audio-ref {
+  cursor: default;
 }
 
 .composer-ref-card-cert {
@@ -3044,10 +3949,11 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 
 .composer-ref-hint {
   flex-shrink: 0;
-  margin-left: 8px;
+  margin: 0;
+  padding: 2px 14px 6px;
   font-size: 11px;
-  line-height: 1.35;
-  max-width: 160px;
+  line-height: 1.4;
+  color: var(--text-2);
 }
 
 .composer-video-ref-row {
@@ -3119,8 +4025,8 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 .composer-input {
   width: 100%;
   flex: 1;
-  min-height: 68px;
-  max-height: 480px;
+  min-height: 52px;
+  max-height: 80px;
   resize: vertical;
   border: none;
   outline: none;
@@ -3132,12 +4038,131 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   transition: min-height 0.22s ease;
 }
 
-.composer-input-wrap.is-prompt-expanded .composer-input {
-  min-height: 168px;
+.composer-prompt-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  width: 100%;
 }
 
-.composer-input--with-refs {
+.composer-prompt-editable {
+  position: relative;
+  z-index: 1;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  outline: none;
+  cursor: text;
+}
+
+.composer-prompt-editable.is-empty:not(:focus)::before {
+  content: attr(data-placeholder);
+  color: var(--text-2);
+  pointer-events: none;
+}
+
+.composer-prompt-editor.is-with-refs .composer-prompt-editable {
   padding-top: 8px;
+}
+
+.composer-input-wrap.is-prompt-expanded .composer-input {
+  min-height: 168px;
+  max-height: 480px;
+}
+
+.studio-composer.is-sidebar-layout {
+  position: relative;
+  bottom: auto;
+  z-index: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-composer.is-sidebar-layout .composer-shell {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  max-width: none;
+  margin: 0;
+  overflow: auto;
+}
+
+.studio-composer.is-sidebar-layout .composer-top-bar {
+  flex-shrink: 0;
+}
+
+.studio-composer.is-sidebar-layout .composer-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-composer.is-sidebar-layout .composer-input-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.studio-composer.is-sidebar-layout .composer-input-wrap.is-prompt-expanded {
+  min-height: 0;
+}
+
+.studio-composer.is-sidebar-layout .composer-input {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  resize: none;
+}
+
+.studio-composer.is-sidebar-layout .composer-toolbar {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.studio-composer.is-sidebar-layout .composer-options {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-hint {
+  flex-shrink: 0;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-stack {
+  flex-shrink: 0;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-stack.is-ref-grid {
+  padding-right: 10px;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-stack.is-ref-grid .composer-ref-card {
+  width: 52px;
+  height: 52px;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-stack.is-ref-grid .composer-ref-add-card {
+  width: 52px;
+  height: 52px;
+}
+
+.studio-composer.is-sidebar-layout .composer-ref-stack:not(.is-ref-grid) {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 6px;
 }
 
 .composer-input-wrap:focus-within {
@@ -3158,19 +4183,6 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   font-weight: 700;
   color: var(--text-1);
   white-space: nowrap;
-}
-
-.composer-project-hint {
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.composer-project-hint kbd {
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-2);
-  font-size: 10px;
 }
 
 .composer-bind-actions {
@@ -3354,6 +4366,14 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
   padding: 6px;
   z-index: 30;
+}
+
+.composer-mention-menu-portal {
+  position: fixed;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  z-index: 12000;
 }
 
 .composer-mention-item {
@@ -3554,7 +4574,7 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
 
 @media (max-width: 760px) {
   .studio-composer { padding: 0 12px 12px; }
-  .composer-ref-stack {
+  .composer-ref-stack:not(.is-ref-grid) {
     overflow-x: auto;
     scrollbar-width: thin;
     padding-bottom: 4px;
@@ -3568,14 +4588,13 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   }
   .composer-toolbar { flex-direction: column; align-items: stretch; }
   .composer-submit { width: 100%; }
-  .composer-input-wrap.is-prompt-expanded {
-    min-height: 240px;
-  }
   .composer-input {
-    min-height: 60px;
+    min-height: 48px;
+    max-height: 72px;
   }
   .composer-input-wrap.is-prompt-expanded .composer-input {
     min-height: 140px;
+    max-height: 360px;
   }
 }
 
@@ -3640,35 +4659,16 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   background: #000;
 }
 
-.composer-voice-library-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+.composer-audio-preview-dialog {
+  width: min(560px, 100%);
 }
 
-.composer-voice-library-dialog {
-  width: min(720px, 100%);
-  max-height: min(80vh, 720px);
-  overflow: auto;
-  padding: 16px;
+.composer-audio-preview-body {
+  padding: 8px 0 4px;
 }
 
-.composer-voice-library-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.composer-voice-library-head h3 {
-  margin: 0;
-  font-size: 16px;
+.composer-audio-preview-body audio {
+  width: 100%;
 }
 
 .composer-bound-chip-voice {
@@ -3676,5 +4676,17 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+</style>
+
+<style>
+::highlight(prompt-ref-tags) {
+  color: var(--accent, #4c7dff);
+  background: transparent;
+}
+
+.composer-mention-menu-portal {
+  position: fixed !important;
+  z-index: 12000 !important;
 }
 </style>

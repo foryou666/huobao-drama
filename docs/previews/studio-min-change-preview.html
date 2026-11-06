@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>生成视频(新) · 最小改动预览</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --panel: #1a1d26;
+      --line: #2a2f3a;
+      --text: #e8eaed;
+      --muted: #9aa3b2;
+      --orange: #fdba74;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; line-height: 1.5; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+    .panel h2 {
+      margin: 0;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+      font-weight: 600;
+    }
+    .split {
+      display: grid;
+      min-height: 360px;
+    }
+    .old .split { grid-template-columns: 44% 56%; }
+    .new .split { grid-template-columns: 34% 66%; }
+    .left, .right {
+      padding: 12px;
+      min-height: 0;
+    }
+    .left {
+      border-right: 1px solid var(--line);
+      background: rgba(0,0,0,.18);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .right { display: flex; flex-direction: column; gap: 8px; }
+    .player {
+      margin: 0 auto;
+      background: #0b0d12;
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      aspect-ratio: 9 / 16;
+    }
+    .old .player { width: 180px; }
+    .new .player { width: 260px; }
+    .meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+    .tag {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 8px;
+      color: var(--muted);
+    }
+    .tag.ep {
+      color: var(--orange);
+      border-color: rgba(234,88,12,.45);
+      background: rgba(234,88,12,.14);
+      font-weight: 700;
+    }
+    .note { margin-top: 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1>最小改动预览（对照）</h1>
+    <p class="sub">
+      不做大改版。只两件事：① 右侧显示区加宽（左 34% / 右 66%，竖屏预览更大）；② 集数仍是普通小标签。
+    </p>
+
+    <div class="grid">
+      <section class="panel old">
+        <h2>现在（偏窄）</h2>
+        <div class="split">
+          <div class="left">左侧输入区<br/>约占 44%</div>
+          <div class="right">
+            <div class="meta">
+              <span class="tag">#4821</span>
+              <span class="tag">通道10</span>
+              <span class="tag">第17集</span>
+            </div>
+            <div class="player">竖屏预览<br/>约 320px</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel new">
+        <h2>建议（只加宽）</h2>
+        <div class="split">
+          <div class="left">左侧输入区<br/>约占 34%</div>
+          <div class="right">
+            <div class="meta">
+              <span class="tag">#4821</span>
+              <span class="tag">通道10</span>
+              <span class="tag ep">第17集</span>
+            </div>
+            <div class="player">竖屏预览<br/>约 480px</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <p class="note">
+      文件：docs/previews/studio-min-change-preview.html<br />
+      若这个程度可以，我再正式部署；若还要更宽/更窄，直接说比例即可。
+    </p>
+  </div>
+</body>
+</html>

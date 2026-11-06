@@ -3,10 +3,13 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, created, badRequest, forbidden } from '../utils/response.js'
 import { cancelVideoTask, generateVideo, refreshVideoFromProvider } from '../services/video-generation.js'
+import { attachStudioStoryboardFromBody, rebindVideoGenerationEpisode } from '../utils/studio-video-episode.js'
 import { getActiveConfig, getConfigById } from '../services/ai.js'
 import { logTaskError, logTaskPayload, logTaskStart, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
 import { getAuthUser } from '../middleware/auth.js'
+import { getStudioUnifiedOptionsPayload, setStudioUnifiedUpstreamChannelId } from '../services/studio-unified-upstream.js'
 import { logActivity } from '../services/activity.js'
+import { isInfiniteCanvasClient, CLIENT_SOURCE_INFINITE_CANVAS } from '../utils/client-source.js'
 import { tryChargeUser, tryRefundCharge } from '../utils/credit-charge.js'
 import {
   resolveVideoCreditCharge,
@@ -25,7 +28,6 @@ import {
   OFFICIAL_CHANNEL2_DEFAULT_MODEL,
   OFFICIAL_CHANNEL2_LOCKED_MODEL,
   OFFICIAL_CHANNEL2_LOCKED_RESOLUTION,
-  OFFICIAL_CHANNEL2_MINI_MODEL,
   OFFICIAL_CHANNEL2_RESOLUTION_CHOICES,
   OFFICIAL_CHANNEL2_STANDARD_MODEL,
   OFFICIAL_CHANNEL2_V25_MODEL,
@@ -35,15 +37,23 @@ import {
   seedanceDurationBounds,
 } from '../constants/seedance.js'
 import { getActionCost, type ChargeContext } from '../services/credits.js'
+import {
+  applyUserChannelDiscount,
+  applyUserDiscountToVideoOptionsPayload,
+  resolveDiscountChannelFromVideoFlags,
+} from '../services/user-channel-discounts.js'
+import { formatChannel10MembershipPublic } from '../services/channel10-membership.js'
 import { assertSeedanceReferenceImageDimensions } from '../utils/seedance-ref-image-validate.js'
 import {
   DuplicateVideoSubmitError,
   findRecentUserVideoSubmit,
   VideoSubmitRateLimitError,
 } from '../utils/video-submit-dedup.js'
-import { resolveActiveTeamId } from '../services/team-access.js'
+import { resolveActiveTeamId, assertDramaAccess } from '../services/team-access.js'
+import { userCanAccessGeneration, userCanMutateGeneration } from '../services/drama-shares.js'
 import { getTeamMemberUserIds } from '../services/team-audit.js'
 import { listVideoLedger } from '../services/video-ledger.js'
+import { listVideoShowcase } from '../services/platform-showcase.js'
 import { toSnakeCase } from '../utils/transform.js'
 import {
   findOfficialVolcengineConfigForModel,
@@ -54,6 +64,8 @@ import {
   isOfficialVolcengineConfigId,
   isPlaceholderApiKey,
   listOfficialVolcengineConfigRows,
+  OFFICIAL_CHANNEL2_SUSPEND_MESSAGE,
+  OFFICIAL_CHANNEL2_SUSPEND_NEW_TASKS,
   resolveOfficialVideoConfigId,
 } from '../utils/official-volcengine-video.js'
 import { findChengmengVideoConfigRow, getChengmengVideoModelOptions, isChengmengConfigId, isChengmengPerSecondBilling, isChengmengVideoModelAllowed, listChengmengModelOptionsForApi, findChengmengModelOption, pickChengmengChannel1UiModels, resolveChengmengUserCreditCost, syncChengmengModelCreditPricing } from '../utils/chengmeng-video-options.js'
@@ -76,9 +88,10 @@ import {
   listJimengSessionSummaries,
   listJimengVideoModelOptions,
   normalizeJimengSubmitModel,
+  normalizeJimengSubmitResolution,
 } from '../utils/jimeng-web-video-options.js'
 import { evaluateJimengSubmitAccess, resolveJimengSuccessRateForUser } from '../utils/jimeng-access-settings.js'
-import { isJimengVideoModel, isJimengEnabledVideoModel, isJimengSeedance25Model, JIMENG_REF_LIMITS, JIMENG_ASPECT_RATIOS, JIMENG_DEFAULT_ASPECT_RATIO, formatJimengRefLimitsHint, jimengRefLimitsForModel, SEEDANCE_25_USER_REF_VIDEO_MULTIPLIER, applySeedance25UserRefVideoDiscount, resolveJimengUserCreditCost, JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST, JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER, isJimengSeedance20VipModel } from '../constants/jimeng-web.js'
+import { isJimengVideoModel, isJimengEnabledVideoModel, isJimengSeedance25Model, JIMENG_REF_LIMITS, JIMENG_ASPECT_RATIOS, JIMENG_DEFAULT_ASPECT_RATIO, formatJimengRefLimitsHint, jimengRefLimitsForModel, SEEDANCE_25_USER_REF_VIDEO_MULTIPLIER, applySeedance25UserRefVideoDiscount, resolveJimengUserCreditCost, resolveJimengSeedance25CreditsPerSecond, normalizeJimengVideoResolution, JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST, JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER, isJimengSeedance20VipModel } from '../constants/jimeng-web.js'
 import { buildJimengVirtualConfig } from '../services/jimeng-web-video.js'
 import { buildXyqVirtualConfig } from '../services/xyq-web-video.js'
 import { buildCozeVirtualConfig } from '../services/coze-web-video.js'
@@ -117,7 +130,8 @@ import {
   listFunshionVideoModelOptions,
   normalizeFunshionSubmitModel,
 } from '../utils/funshion-web-video-options.js'
-import { isFunshionVideoModel, FUNSHION_REF_LIMITS, FUNSHION_ASPECT_RATIOS, FUNSHION_DEFAULT_ASPECT_RATIO, FUNSHION_RESOLUTIONS, FUNSHION_DEFAULT_CLARITY, FUNSHION_SITE_URL, funshionResolutionsForModel, FUNSHION_DEFAULT_VIDEO_MODEL } from '../constants/funshion-web.js'
+import { isFunshionVideoModel, FUNSHION_REF_LIMITS, FUNSHION_ASPECT_RATIOS, FUNSHION_DEFAULT_ASPECT_RATIO, FUNSHION_DEFAULT_CLARITY, FUNSHION_SITE_URL, funshionResolutionsForModel, FUNSHION_DEFAULT_VIDEO_MODEL, resolveFunshionUserCreditCost, resolveFunshionCreditCostDefault } from '../constants/funshion-web.js'
+import { getFunshionResolutionCreditRates } from '../services/funshion-pricing.js'
 import { canAccessFunshionChannel } from '../utils/funshion-access.js'
 import { getActiveXingyuemengSessionId, getXingyuemengWebSession } from '../services/xingyuemeng-web-session.js'
 import {
@@ -185,6 +199,78 @@ import {
   resolveAigcccVideoConfigId,
 } from '../utils/aigccc-video-options.js'
 import { normalizeAigcccMode } from '../constants/aigccc.js'
+import {
+  assertSparkHubApiKey,
+  findSparkHubVideoConfigRow,
+  getSparkHubVideoOptionsPayload,
+  getSpecialOfferVideoOptionsPayload,
+  isSparkHubConfigId,
+  isSparkHubVideoModel,
+  isSparkHubVideoRequest,
+  resolveSparkHubCreditAction,
+  resolveSparkHubVideoConfigId,
+} from '../utils/spark-hub-video-options.js'
+import {
+  SPARK_HUB_ENABLED_VIDEO_MODELS,
+  normalizeSparkHubVideoModel,
+  resolveSparkHubUserCreditCost,
+} from '../constants/spark-hub.js'
+import {
+  isSpecialOffer2VideoRequest,
+  isSpecialOfferVideoRequest,
+  resolveSpecialOfferUserCreditCost,
+} from '../constants/special-offer-channel.js'
+import {
+  isSpecialOffer2ModelAllowed,
+  isSpecialOfferModelAllowed,
+  resolveSpecialOffer2UserCreditCost,
+  SPECIAL_OFFER_2_MODEL_CHOICES,
+  SPECIAL_OFFER_2_STYLE,
+  SPECIAL_OFFER_MODEL_CHOICES,
+  SPECIAL_OFFER_RESOLUTION_CHOICES,
+  specialOffer2BillingUnit,
+} from '../constants/special-offer-policy.js'
+import {
+  releaseSpecialOfferSlot,
+  reserveSpecialOfferSlot,
+  specialOfferDailyRemaining,
+  userCanSeeSpecialOffer,
+  userCanUseSpecialOffer2,
+} from '../services/special-offer-access.js'
+import { SPECIAL_OFFER_INVITE_PATH } from '../constants/special-offer-invite.js'
+import { getSpecialOfferPolicy, saveSpecialOfferPolicy } from '../services/special-offer-settings.js'
+import {
+  assertBlobdrawApiKey,
+  findBlobdrawVideoConfigRow,
+  getBlobdrawVideoOptionsPayload,
+  getSpecialOffer2VideoOptionsPayload,
+  isBlobdrawConfigId,
+  isBlobdrawVideoModel,
+  isBlobdrawVideoRequest,
+  resolveBlobdrawCreditAction,
+  resolveBlobdrawVideoConfigId,
+} from '../utils/blobdraw-video-options.js'
+import {
+  BLOBDRAW_ENABLED_VIDEO_MODELS,
+  isBlobdrawProvider,
+  normalizeBlobdrawDuration,
+  normalizeBlobdrawResolution,
+  normalizeBlobdrawVideoModel,
+  resolveBlobdrawUserCreditCost,
+} from '../constants/blobdraw.js'
+import { userCanUseBlobdrawChannel, userCanUseComfyH3Channel } from '../utils/blobdraw-access.js'
+import {
+  getComfyH3VideoOptionsPayload,
+  isComfyH3VideoRequest,
+  resolveComfyH3CreditAction,
+} from '../utils/comfy-h3-options.js'
+import {
+  isComfyH3Provider,
+  normalizeComfyH3Duration,
+  normalizeComfyH3VideoModel,
+  resolveComfyH3UserCreditCost,
+} from '../constants/comfy-h3.js'
+import { buildComfyH3VirtualConfig, getComfyH3QueueStats } from '../services/comfy-h3-queue.js'
 
 const app = new Hono()
 
@@ -207,6 +293,9 @@ function resolveVideoConfig(body: Record<string, unknown>) {
   if (isDoubaoTrainingVideoRequest(body)) {
     return buildDoubaoTrainingVirtualConfig(body.model ? String(body.model) : undefined)
   }
+  if (isComfyH3VideoRequest(body)) {
+    return buildComfyH3VirtualConfig(body.model ? String(body.model) : undefined)
+  }
 
   const grokConfigId = resolveGrokVideoConfigId(body)
   if (grokConfigId != null) {
@@ -221,6 +310,16 @@ function resolveVideoConfig(body: Record<string, unknown>) {
   const aigcccConfigId = resolveAigcccVideoConfigId(body)
   if (aigcccConfigId != null) {
     return getConfigById(aigcccConfigId, { includeInactive: true })
+  }
+
+  const sparkHubConfigId = resolveSparkHubVideoConfigId(body)
+  if (sparkHubConfigId != null) {
+    return getConfigById(sparkHubConfigId, { includeInactive: true })
+  }
+
+  const blobdrawConfigId = resolveBlobdrawVideoConfigId(body)
+  if (blobdrawConfigId != null) {
+    return getConfigById(blobdrawConfigId, { includeInactive: true })
   }
 
   const officialConfigId = resolveOfficialVideoConfigId(body)
@@ -243,6 +342,8 @@ function resolveVideoConfig(body: Record<string, unknown>) {
       || isGrokVideoModel(String(body.model || ''))
       || isAistarslabConfigId(configId)
       || isAigcccConfigId(configId)
+      || isSparkHubConfigId(configId)
+      || isBlobdrawConfigId(configId)
     return getConfigById(configId, includeInactive ? { includeInactive: true } : undefined)
   }
   return getActiveConfig('video')
@@ -272,6 +373,9 @@ app.post('/', async (c) => {
   if (!body.prompt) return badRequest(c, 'prompt is required')
 
   if (isOfficialVideoRequest(body)) {
+    if (OFFICIAL_CHANNEL2_SUSPEND_NEW_TASKS) {
+      return badRequest(c, OFFICIAL_CHANNEL2_SUSPEND_MESSAGE)
+    }
     // 通道2 默认 Fast；全员可选 Seedance 2.0 / Mini / 2.5；分辨率 480p/720p
     const authUser = getAuthUser(c)
     body.model = resolveOfficialChannel2Model(
@@ -354,7 +458,8 @@ app.post('/', async (c) => {
       }
     }
     body.provider = 'jimeng_web'
-    normalizeJimengSubmitModel(body)
+    const jimengModel = normalizeJimengSubmitModel(body)
+    normalizeJimengSubmitResolution(body, jimengModel)
   }
 
   if (isXyqVideoRequest(body)) {
@@ -550,6 +655,111 @@ app.post('/', async (c) => {
     }
   }
 
+  // 特价通道复用通道10：尽早打上 spark_hub 标记，走同一套校验与配置
+  if (isSpecialOfferVideoRequest(body)) {
+    const auth = getAuthUser(c)
+    if (!userCanSeeSpecialOffer(auth.id)) {
+      return forbidden(c, '特价通道不可用')
+    }
+    const policy = getSpecialOfferPolicy()
+    if (!policy.enabled) return forbidden(c, '特价通道不可用')
+    if (String(auth.role || '') !== 'admin' && specialOfferDailyRemaining(auth.id) <= 0) {
+      return badRequest(c, policy.exhausted_message)
+    }
+    body.spark_hub = true
+  }
+
+  if (isSpecialOffer2VideoRequest(body)) {
+    const auth = getAuthUser(c)
+    if (!userCanUseSpecialOffer2(auth.id)) {
+      return forbidden(c, '特价通道不可用')
+    }
+    const policy = getSpecialOfferPolicy()
+    if (!policy.special2_enabled) return forbidden(c, '特价通道不可用')
+    body.blobdraw = true
+    body.special_offer_2 = true
+  }
+
+  if (isSparkHubVideoRequest(body)) {
+    const specialOffer = isSpecialOfferVideoRequest(body)
+    const channelLabel = specialOffer ? '特价通道' : '通道10'
+    if (!body.model || !isSparkHubVideoModel(String(body.model))) {
+      return badRequest(c, `${channelLabel} 需选择 Seedance 模型档位`)
+    }
+    body.model = normalizeSparkHubVideoModel(String(body.model))
+    if (specialOffer) {
+      const policy = getSpecialOfferPolicy()
+      if (!isSpecialOfferModelAllowed(body.model, policy)) {
+        return badRequest(c, '该模型暂不可用')
+      }
+      body.resolution = '480p'
+    }
+    if (!(SPARK_HUB_ENABLED_VIDEO_MODELS as readonly string[]).includes(body.model)) {
+      return badRequest(c, '该模型已下架，请选择 S 2.0 Fast / 2.0 / 2.5')
+    }
+    const row = findSparkHubVideoConfigRow()
+    if (!row) {
+      return badRequest(c, `未配置${specialOffer ? '特价通道（通道10）' : '通道10'} 视频服务，请在设置中添加视频配置或配置 SHANGHAIOPC_AK`)
+    }
+    if (body.config_id != null && !isSparkHubConfigId(body.config_id)) {
+      return badRequest(c, `${channelLabel} 需使用对应通道配置`)
+    }
+    const sparkHubConfigId = resolveSparkHubVideoConfigId(body)
+    if (!sparkHubConfigId) {
+      return badRequest(c, `未找到${channelLabel} 视频配置`)
+    }
+    body.config_id = sparkHubConfigId
+  }
+
+  if (isComfyH3VideoRequest(body)) {
+    if (!userCanUseComfyH3Channel(getAuthUser(c).id)) {
+      return forbidden(c, '通道12 仅对 lingjing 团队开放')
+    }
+    body.model = normalizeComfyH3VideoModel(body.model != null ? String(body.model) : undefined)
+    body.duration = normalizeComfyH3Duration(body.duration != null ? Number(body.duration) : undefined)
+    const refs = Array.isArray(body.content_refs) ? body.content_refs : []
+    const imageUrls = Array.isArray(body.reference_image_urls) ? body.reference_image_urls : []
+    const hasImage = !!(body.image_url || body.first_frame_url)
+      || imageUrls.some((u: unknown) => String(u || '').trim())
+      || refs.some((ref: any) => String(ref?.type || '').toLowerCase() === 'image' && String(ref?.url || '').trim())
+    if (!hasImage) {
+      return badRequest(c, '通道12 至少需要 1 张参考图')
+    }
+  }
+
+  if (isBlobdrawVideoRequest(body)) {
+    const specialOffer2 = isSpecialOffer2VideoRequest(body)
+    if (!specialOffer2 && !userCanUseBlobdrawChannel(getAuthUser(c).id)) {
+      return forbidden(c, '通道11 仅对 lingjing 团队开放')
+    }
+    if (!body.model || !isBlobdrawVideoModel(String(body.model))) {
+      return badRequest(c, specialOffer2 ? '请选择模型' : '通道11 需选择 Seedance2.5-DD / MiniMax-H3')
+    }
+    if (specialOffer2 && !isSpecialOffer2ModelAllowed(String(body.model), getSpecialOfferPolicy())) {
+      return badRequest(c, '该模型暂不可用')
+    }
+    body.model = normalizeBlobdrawVideoModel(String(body.model))
+    if (!specialOffer2 && !(BLOBDRAW_ENABLED_VIDEO_MODELS as readonly string[]).includes(body.model)) {
+      return badRequest(c, '通道11 需选择 Seedance2.5-DD / MiniMax-H3')
+    }
+    body.duration = normalizeBlobdrawDuration(body.duration != null ? Number(body.duration) : undefined, String(body.model))
+    body.resolution = normalizeBlobdrawResolution(body.resolution != null ? String(body.resolution) : undefined, String(body.model))
+    const row = findBlobdrawVideoConfigRow()
+    if (!row) {
+      return badRequest(c, specialOffer2
+        ? '未配置特价通道2 视频服务，请联系管理员'
+        : '未配置通道11 视频服务，请联系管理员配置 BLOBDRAW_API_KEY')
+    }
+    if (body.config_id != null && !isBlobdrawConfigId(body.config_id)) {
+      return badRequest(c, specialOffer2 ? '特价通道2 配置不正确' : '通道11 需使用对应通道配置')
+    }
+    const blobdrawConfigId = resolveBlobdrawVideoConfigId(body)
+    if (!blobdrawConfigId) {
+      return badRequest(c, specialOffer2 ? '未找到特价通道2 视频配置' : '未找到通道11 视频配置')
+    }
+    body.config_id = blobdrawConfigId
+  }
+
   let videoConfig = resolveVideoConfig(body)
   // 通道1：忽略前端/分集缓存的失效 config_id，强制走当前启用的橙盟 Key
   if (
@@ -598,6 +808,21 @@ app.post('/', async (c) => {
   }
   if (isAigcccVideoRequest(body) && videoConfig?.provider !== 'aigccc') {
     return badRequest(c, 'S通道6 视频通道配置不正确')
+  }
+  if (isSparkHubVideoRequest(body) && videoConfig?.provider !== 'spark_hub') {
+    return badRequest(c, '通道10 视频通道配置不正确')
+  }
+  if (isBlobdrawVideoRequest(body) && videoConfig?.provider !== 'blobdraw') {
+    return badRequest(c, isSpecialOffer2VideoRequest(body) ? '特价通道2 配置不正确' : '通道11 视频通道配置不正确')
+  }
+  if (isComfyH3VideoRequest(body) && videoConfig?.provider !== 'comfy_h3') {
+    return badRequest(c, '通道12 视频通道配置不正确')
+  }
+  if (isBlobdrawProvider(videoConfig?.provider) && !isSpecialOffer2VideoRequest(body) && !userCanUseBlobdrawChannel(getAuthUser(c).id)) {
+    return forbidden(c, '通道11 仅对 lingjing 团队开放')
+  }
+  if (isComfyH3Provider(videoConfig?.provider) && !userCanUseComfyH3Channel(getAuthUser(c).id)) {
+    return forbidden(c, '通道12 仅对 lingjing 团队开放')
   }
   if (isChengmengProvider(videoConfig?.provider) && body.model) {
     const model = String(body.model).trim()
@@ -667,6 +892,23 @@ app.post('/', async (c) => {
       return badRequest(c, err.message)
     }
   }
+  if (isSparkHubVideoRequest(body)) {
+    try {
+      assertSparkHubApiKey(videoConfig)
+    } catch (err: any) {
+      return badRequest(c, err.message)
+    }
+  }
+  if (isBlobdrawVideoRequest(body)) {
+    try {
+      assertBlobdrawApiKey(videoConfig)
+    } catch (err: any) {
+      return badRequest(c, isSpecialOffer2VideoRequest(body)
+        ? '未配置特价通道2 视频服务，请联系管理员'
+        : err.message)
+    }
+  }
+
 
   // Seedance 系通道：提交前校验参考图宽高（300–6000），避免上游审核失败后退款
   const needsSeedanceImageDimCheck = isOfficialVideoRequest(body)
@@ -675,6 +917,8 @@ app.post('/', async (c) => {
     || isCozeVideoRequest(body)
     || isFunshionVideoRequest(body)
     || isXingyuemengVideoRequest(body)
+    || isSparkHubVideoRequest(body)
+    || isBlobdrawVideoRequest(body)
     || isAistarslabVideoRequest(body)
     || isChengmengProvider(videoConfig?.provider)
     || isDoubaoTrainingVideoRequest(body)
@@ -691,19 +935,48 @@ app.post('/', async (c) => {
     videoConfig?.provider,
     effectiveModel,
     body.duration != null ? Number(body.duration) : undefined,
-    (isOfficialVideoRequest(body) || isXingyuemengVideoRequest(body))
+    (isOfficialVideoRequest(body) || isXingyuemengVideoRequest(body) || isSparkHubVideoRequest(body) || isBlobdrawVideoRequest(body) || isComfyH3VideoRequest(body))
       ? (body.resolution != null ? String(body.resolution) : undefined)
       : undefined,
   )
 
   const aistarslabRequest = isAistarslabVideoRequest(body)
   const aigcccRequest = isAigcccVideoRequest(body)
+  const specialOfferRequest = isSpecialOfferVideoRequest(body)
+  const specialOffer2Request = isSpecialOffer2VideoRequest(body)
+  // 特价通道复用通道10 上游：强制走 spark_hub 能力与配置
+  if (specialOfferRequest) {
+    body.spark_hub = true
+  }
+  if (specialOffer2Request) {
+    body.blobdraw = true
+  }
+  const sparkHubRequest = isSparkHubVideoRequest(body) || specialOfferRequest
+  const blobdrawRequest = isBlobdrawVideoRequest(body)
+  const comfyH3Request = isComfyH3VideoRequest(body)
   const jimengRequest = isJimengVideoRequest(body)
   const xyqRequest = isXyqVideoRequest(body)
   const cozeRequest = isCozeVideoRequest(body)
   const funshionRequest = isFunshionVideoRequest(body)
   const xingyuemengRequest = isXingyuemengVideoRequest(body)
   const officialRequest = isOfficialVideoRequest(body)
+
+  // 通道4/5/8/10：关联项目时必须绑定分集（写入 studio storyboard）
+  if ((xyqRequest || funshionRequest || jimengRequest || sparkHubRequest || blobdrawRequest || comfyH3Request) && body.drama_id != null) {
+    if (!body.storyboard_id && body.episode_id == null && body.episode_number == null) {
+      return badRequest(c, '请选择集数')
+    }
+    try {
+      const studioSbId = attachStudioStoryboardFromBody(body as Record<string, unknown>)
+      if (!studioSbId) {
+        return badRequest(c, '集数无效或与项目不匹配')
+      }
+      body.storyboard_id = studioSbId
+    } catch (err: any) {
+      return badRequest(c, String(err?.message || '集数绑定失败'))
+    }
+  }
+
   const chengmengRequest = isChengmengProvider(videoConfig?.provider)
   const aistarslabBillingUnit = aistarslabRequest ? resolveAistarslabBillingUnit(body) : null
   const chengmengBillingUnit = chengmengRequest
@@ -716,7 +989,13 @@ app.post('/', async (c) => {
     (jimengRequest && isJimengSeedance25Model(effectiveModel))
     || (xyqRequest && isXyqPerSecondBilling(effectiveModel))
   ) && bodyHasReferenceVideo(body)
-  const seedance25FlatCost = seedance25UserRefDiscount
+  const jimengSeedance25Resolution = jimengRequest && isJimengSeedance25Model(effectiveModel)
+    ? normalizeJimengVideoResolution(
+      body.resolution != null ? String(body.resolution) : null,
+      effectiveModel,
+    )
+    : null
+  const seedance25FlatCost = seedance25UserRefDiscount && xyqRequest
     ? applySeedance25UserRefVideoDiscount(
       getActionCost(billing.action, billing.quantity),
       true,
@@ -725,36 +1004,53 @@ app.post('/', async (c) => {
   const jimengHasUserRefVideo = jimengRequest && bodyHasReferenceVideo(body)
   const jimengVipRefBump = jimengHasUserRefVideo && isJimengSeedance20VipModel(effectiveModel)
   const jimengUnitCost = jimengRequest ? getActionCost(billing.action, 1) : null
-  const jimengFlatCost = jimengRequest
+  let jimengFlatCost = jimengRequest
     ? resolveJimengUserCreditCost(
       effectiveModel,
       body.duration != null ? Number(body.duration) : undefined,
       jimengUnitCost,
-      !!jimengHasUserRefVideo,
+      !!jimengVipRefBump,
+      jimengSeedance25Resolution,
     )
     : null
+  if (jimengFlatCost != null && jimengRequest && isJimengSeedance25Model(effectiveModel) && jimengHasUserRefVideo) {
+    jimengFlatCost = applySeedance25UserRefVideoDiscount(jimengFlatCost, true)
+  }
+  const fromInfiniteCanvas = isInfiniteCanvasClient(body)
   const chargeContext: ChargeContext = {
-    summary: '生成镜头视频',
+    summary: fromInfiniteCanvas ? '无限画布视频生成' : '生成镜头视频',
     quantity: billing.quantity,
     dramaId: body.drama_id ? Number(body.drama_id) : undefined,
-    resourceType: 'storyboard',
+    resourceType: fromInfiniteCanvas ? 'infinite_canvas' : 'storyboard',
     resourceId: body.storyboard_id ? Number(body.storyboard_id) : undefined,
     metadata: {
       billed_seconds: billing.billedSeconds,
       provider: videoConfig?.provider || null,
       model: effectiveModel,
-      resolution: (isOfficialVideoRequest(body) || xingyuemengRequest)
+      ...(fromInfiniteCanvas ? { client_source: CLIENT_SOURCE_INFINITE_CANVAS } : {}),
+      resolution: (isOfficialVideoRequest(body) || xingyuemengRequest || sparkHubRequest || blobdrawRequest || comfyH3Request || funshionRequest || (jimengRequest && isJimengSeedance25Model(effectiveModel)))
         ? (body.resolution != null ? String(body.resolution) : undefined)
         : undefined,
-      billing_unit: aistarslabRequest
+      ...(jimengRequest && isJimengSeedance25Model(effectiveModel) && jimengSeedance25Resolution
+        ? { jimeng_seedance25_resolution: jimengSeedance25Resolution }
+        : {}),
+      billing_unit: specialOfferRequest
+        ? 'second'
+        : specialOffer2Request
+          ? specialOffer2BillingUnit(effectiveModel)
+        : aistarslabRequest
         ? aistarslabBillingUnit
         : aigcccRequest
           ? 'flat'
+          : sparkHubRequest || blobdrawRequest || comfyH3Request
+            ? ((blobdrawRequest || comfyH3Request) ? 'flat' : 'duration_resolution')
           : chengmengBillingUnit
             ?? xyqBillingUnit
-            ?? (xingyuemengRequest || officialRequest
+            ?? (xingyuemengRequest || officialRequest || funshionRequest
               ? 'duration_resolution'
-              : (jimengRequest || cozeRequest || funshionRequest ? 'second' : undefined)),
+              : (jimengRequest || cozeRequest ? 'second' : undefined)),
+      ...(specialOfferRequest ? { special_offer: true, channel: 'special' } : {}),
+      ...(specialOffer2Request ? { special_offer_2: true, channel: 'special2', markup_percent: getSpecialOfferPolicy().special2_markup_percent } : {}),
       ...(aistarslabRequest
         ? {
             has_reference_video: bodyHasReferenceVideo(body),
@@ -779,6 +1075,38 @@ app.post('/', async (c) => {
     },
     ...(aistarslabRequest ? { flatCost: resolveAistarslabUserCreditCost(body) } : {}),
     ...(aigcccRequest ? { flatCost: resolveAigcccUserCreditCost(effectiveModel) } : {}),
+    ...(sparkHubRequest && !specialOfferRequest
+      ? {
+          flatCost: resolveSparkHubUserCreditCost(
+            effectiveModel,
+            body.duration != null ? Number(body.duration) : undefined,
+            body.resolution != null ? String(body.resolution) : undefined,
+          ),
+        }
+      : {}),
+    ...(specialOfferRequest
+      ? {
+          flatCost: resolveSpecialOfferUserCreditCost(
+            body.duration != null ? Number(body.duration) : undefined,
+            effectiveModel,
+          ),
+        }
+      : {}),
+    ...(blobdrawRequest && !specialOffer2Request
+      ? { flatCost: resolveBlobdrawUserCreditCost(effectiveModel) }
+      : {}),
+    ...(specialOffer2Request
+      ? {
+          flatCost: resolveSpecialOffer2UserCreditCost(
+            effectiveModel,
+            body.duration != null ? Number(body.duration) : undefined,
+            getSpecialOfferPolicy().special2_markup_percent,
+          ),
+        }
+      : {}),
+    ...(comfyH3Request
+      ? { flatCost: getActionCost(resolveComfyH3CreditAction()) || resolveComfyH3UserCreditCost() }
+      : {}),
     ...(chengmengRequest
       ? {
           flatCost: resolveChengmengUserCreditCost(
@@ -798,6 +1126,17 @@ app.post('/', async (c) => {
           ),
         }
       : {}),
+    ...(funshionRequest
+      ? {
+          flatCost: resolveFunshionUserCreditCost(
+            effectiveModel,
+            body.duration != null ? Number(body.duration) : undefined,
+            body.resolution != null ? String(body.resolution) : undefined,
+            getActionCost(billing.action, 1) || resolveFunshionCreditCostDefault(effectiveModel),
+            getFunshionResolutionCreditRates(),
+          ),
+        }
+      : {}),
     ...(officialRequest
       ? {
           flatCost: resolveOfficialChannel2UserCreditCost(
@@ -809,11 +1148,60 @@ app.post('/', async (c) => {
       : {}),
   }
 
-  const chargeAction = aistarslabRequest
+  const chargeAction = specialOfferRequest
+    ? CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL
+    : specialOffer2Request
+      ? CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL2
+    : aistarslabRequest
     ? resolveAistarslabCreditAction(body.aistarslab_channel || body.channel, effectiveModel)
     : aigcccRequest
       ? resolveAigcccCreditAction(effectiveModel)
+    : sparkHubRequest
+      ? resolveSparkHubCreditAction(effectiveModel)
+    : blobdrawRequest
+      ? resolveBlobdrawCreditAction(effectiveModel)
+    : comfyH3Request
+      ? resolveComfyH3CreditAction(effectiveModel)
     : billing.action
+
+  // 指定用户通道折扣（通道 1–12）
+  {
+    const authForDiscount = getAuthUser(c)
+    const discountChannel = resolveDiscountChannelFromVideoFlags({
+      chengmeng: chengmengRequest,
+      official: officialRequest,
+      aistarslab: aistarslabRequest,
+      jimeng: jimengRequest,
+      xyq: xyqRequest,
+      aigccc: aigcccRequest,
+      coze: cozeRequest,
+      funshion: funshionRequest,
+      xingyuemeng: xingyuemengRequest,
+      specialOffer: specialOfferRequest,
+      specialOffer2: specialOffer2Request,
+      sparkHub: sparkHubRequest && !specialOfferRequest,
+      blobdraw: blobdrawRequest,
+      comfyH3: comfyH3Request,
+      provider: videoConfig?.provider,
+    })
+    if (discountChannel) {
+      let listCost = chargeContext.flatCost
+      if (listCost == null || !Number.isFinite(Number(listCost))) {
+        listCost = getActionCost(chargeAction, chargeContext.quantity ?? billing.quantity)
+      }
+      listCost = Math.max(0, Math.floor(Number(listCost) || 0))
+      const applied = applyUserChannelDiscount(listCost, authForDiscount.id, discountChannel)
+      if (applied.discounted) {
+        chargeContext.flatCost = applied.cost
+        chargeContext.metadata = {
+          ...(chargeContext.metadata || {}),
+          user_channel_discount_multiplier: applied.multiplier,
+          user_channel_discount_channel: discountChannel,
+          credit_cost_before_user_discount: listCost,
+        }
+      }
+    }
+  }
 
   const dedupProvider = jimengRequest
     ? 'jimeng_web'
@@ -849,12 +1237,48 @@ app.post('/', async (c) => {
     }
   }
 
+  if (specialOffer2Request && !(Number(chargeContext.flatCost) > 0)) {
+    return badRequest(c, '该模型暂不可用')
+  }
+
+  let specialHoldSeconds = 0
+  let specialSlotUserId = 0
+  const releaseSpecialSlot = () => {
+    if (!specialSlotUserId) return
+    releaseSpecialOfferSlot(specialSlotUserId)
+    specialSlotUserId = 0
+  }
+  if (specialOfferRequest && String(getAuthUser(c).role || '') !== 'admin') {
+    const slot = reserveSpecialOfferSlot(getAuthUser(c).id)
+    if (!slot.ok) return badRequest(c, slot.message)
+    specialSlotUserId = getAuthUser(c).id
+    specialHoldSeconds = slot.holdSeconds
+  }
+
   const billed = tryChargeUser(c, chargeAction, chargeContext)
-  if (billed.error) return billed.error
+  if (billed.error) {
+    releaseSpecialSlot()
+    return billed.error
+  }
 
   try {
     let configId: number | undefined = body.config_id != null ? Number(body.config_id) : undefined
-    if (!isOfficialVideoRequest(body) && body.storyboard_id && !isChengmengProvider(videoConfig?.provider)) {
+    const keepRequestChannel = sparkHubRequest
+      || blobdrawRequest
+      || comfyH3Request
+      || jimengRequest
+      || xyqRequest
+      || funshionRequest
+      || xingyuemengRequest
+      || cozeRequest
+      || aistarslabRequest
+      || aigcccRequest
+    if (
+      !keepRequestChannel
+      && !isOfficialVideoRequest(body)
+      && body.storyboard_id
+      && !isChengmengProvider(videoConfig?.provider)
+    ) {
       const [sb] = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, Number(body.storyboard_id))).all()
       if (sb) {
         const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId)).all()
@@ -899,10 +1323,13 @@ app.post('/', async (c) => {
       const preferred = authUser.role === 'admin'
         ? String(body.xyq_session_id || body.xyqSessionId || '').trim() || undefined
         : undefined
+      const autoPick = authUser.role === 'admin'
+        && (body.xyq_auto_session === true || body.xyq_auto_session === 1 || body.xyq_auto_session === '1')
       const resolved = await resolveXyqSessionForGeneration({
         model: body.model != null ? String(body.model) : null,
         duration: body.duration != null ? Number(body.duration) : null,
         preferredSessionId: preferred,
+        autoPick,
       })
       xyqSessionId = resolved.session.id
       logTaskPayload('VideoAPI', 'xyq session pick', {
@@ -969,6 +1396,12 @@ app.post('/', async (c) => {
     const doubaoTrainingSessionId = isDoubaoTrainingVideoRequest(body)
       ? String(body.doubao_training_session_id || body.doubaoTrainingSessionId || '').trim() || undefined
       : undefined
+    const studioSubmitGrace = !!(body.studio_submit_grace || body.studioSubmitGrace)
+    const submitGraceSeconds = (jimengRequest || sparkHubRequest || blobdrawRequest || comfyH3Request) && studioSubmitGrace
+      ? Math.min(60, Math.max(1, Number(body.submit_grace_sec ?? body.submitGraceSec ?? 15) || 15))
+      : 0
+    const reuseGenerationRaw = body.reuse_generation_id ?? body.reuseGenerationId
+    const reuseGenerationId = Number(reuseGenerationRaw)
     const id = await generateVideo({
       storyboardId: body.storyboard_id,
       dramaId: body.drama_id,
@@ -996,6 +1429,8 @@ app.post('/', async (c) => {
             ? 'xingyuemeng_web'
           : isDoubaoTrainingVideoRequest(body)
             ? 'doubao_training'
+          : isComfyH3VideoRequest(body)
+            ? 'comfy_h3'
             : undefined,
       aistarslabChannel: isAistarslabVideoRequest(body)
         ? String(body.aistarslab_channel || body.channel || '').trim() || undefined
@@ -1008,15 +1443,22 @@ app.post('/', async (c) => {
       doubaoTrainingSessionId,
       creditTransactionId: billed.charge.transactionId,
       userId: getAuthUser(c).id,
+      submitGraceSeconds,
+      serverHoldSeconds: specialHoldSeconds,
+      style: specialOffer2Request ? SPECIAL_OFFER_2_STYLE : undefined,
+      reuseGenerationId: Number.isFinite(reuseGenerationId) && reuseGenerationId > 0
+        ? reuseGenerationId
+        : undefined,
+      isAdmin: authUser.role === 'admin',
     })
 
     const [record] = db.select().from(schema.videoGenerations)
       .where(eq(schema.videoGenerations.id, id)).all()
     logTaskSuccess('VideoAPI', 'generate', { generationId: id, provider: record?.provider })
     logActivity(getAuthUser(c), {
-      action: 'video.generate',
-      summary: '生成镜头视频',
-      resourceType: 'storyboard',
+      action: fromInfiniteCanvas ? 'video.generate.canvas' : 'video.generate',
+      summary: fromInfiniteCanvas ? '无限画布视频生成' : '生成镜头视频',
+      resourceType: fromInfiniteCanvas ? 'infinite_canvas' : 'storyboard',
       resourceId: body.storyboard_id ? Number(body.storyboard_id) : undefined,
       dramaId: body.drama_id ? Number(body.drama_id) : undefined,
       creditCost: billed.charge.cost,
@@ -1027,10 +1469,24 @@ app.post('/', async (c) => {
         billing_action: billing.action,
         provider: videoConfig?.provider || null,
         model: effectiveModel,
+        ...(fromInfiniteCanvas ? { client_source: CLIENT_SOURCE_INFINITE_CANVAS } : {}),
       },
     })
-    return created(c, record ? toSnakeCase(record) : null)
+    releaseSpecialSlot()
+    return created(c, record
+      ? {
+          ...toSnakeCase(record),
+          credits_balance: billed.charge.balance,
+          credit_cost: billed.charge.cost,
+          client_source: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : undefined,
+        }
+      : {
+          credits_balance: billed.charge.balance,
+          credit_cost: billed.charge.cost,
+          client_source: fromInfiniteCanvas ? CLIENT_SOURCE_INFINITE_CANVAS : undefined,
+        })
   } catch (err: any) {
+    releaseSpecialSlot()
     tryRefundCharge(billed.charge.transactionId, {
       summary: '视频生成失败退款',
       dramaId: body.drama_id ? Number(body.drama_id) : undefined,
@@ -1075,7 +1531,7 @@ app.get('/chengmeng-options', async (c) => {
     || models[0]?.id
     || null
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: !!row && row.isActive,
     config_id: configId,
     config_name: row?.name ?? null,
@@ -1085,7 +1541,7 @@ app.get('/chengmeng-options', async (c) => {
     doc_url: CHENGMENT_DOC_URL,
     default_model: defaultModel,
     models,
-  })
+  }, getAuthUser(c).id, '1'))
 })
 
 // GET /videos/doubao-training-options — 通道5 培训页：模型与 Session 可用性
@@ -1118,14 +1574,24 @@ app.get('/jimeng-options', async (c) => {
   const sessions = await listJimengSessionSummaries()
   const activeId = getActiveJimengSessionId()
   const hasValidSession = sessions.some(item => item.valid)
-  const models = listJimengVideoModelOptions().map(item => ({
-    ...item,
-    billing_unit: 'second',
-    credit_cost: getActionCost(item.credit_action, 1),
-    credit_cost_per_second: getActionCost(item.credit_action, 1),
-  }))
+  const models = listJimengVideoModelOptions().map(item => {
+    const unit720 = getActionCost(item.credit_action, 1)
+    return {
+      ...item,
+      billing_unit: 'second',
+      credit_cost: unit720,
+      credit_cost_per_second: unit720,
+      credit_costs_by_resolution: isJimengSeedance25Model(item.id)
+        ? {
+            '480p': resolveJimengSeedance25CreditsPerSecond('480p', unit720),
+            '720p': resolveJimengSeedance25CreditsPerSecond('720p', unit720),
+            '1080p': resolveJimengSeedance25CreditsPerSecond('1080p', unit720),
+          }
+        : item.credit_costs_by_resolution,
+    }
+  })
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: sessions.length > 0 && hasValidSession,
     session_configured: sessions.length > 0,
     session_valid: hasValidSession,
@@ -1148,7 +1614,9 @@ app.get('/jimeng-options', async (c) => {
     ),
     aspect_ratios: [...JIMENG_ASPECT_RATIOS],
     default_aspect_ratio: JIMENG_DEFAULT_ASPECT_RATIO,
-  })
+    seedance_25_resolutions: ['480p', '720p', '1080p'],
+    default_seedance_25_resolution: '720p',
+  }, user.id, '4'))
 })
 
 // GET /videos/xyq-options — 小云雀视频页：模型与 Access Key 可用性
@@ -1168,7 +1636,7 @@ app.get('/xyq-options', async (c) => {
     }
   })
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: sessions.length > 0 && hasValidSession,
     session_configured: sessions.length > 0,
     session_valid: hasValidSession,
@@ -1178,14 +1646,14 @@ app.get('/xyq-options', async (c) => {
     doc_url: 'https://xyq.jianying.com',
     site_url: 'https://xyq.jianying.com',
     models,
-    credit_cost_default: getActionCost(CREDIT_ACTIONS.VIDEO_GENERATE_XYQ_MINI_TRIAL, 1),
+    credit_cost_default: getActionCost(CREDIT_ACTIONS.VIDEO_GENERATE_XYQ_SEEDANCE_2_0_FAST, 1),
     credit_cost_per_second_default: getActionCost(CREDIT_ACTIONS.VIDEO_GENERATE_XYQ_SEEDANCE_2_5, 1),
     reference_video_multiplier: SEEDANCE_25_USER_REF_VIDEO_MULTIPLIER,
     ref_limits: XYQ_REF_LIMITS,
     ref_limits_hint: `${XYQ_REF_LIMITS.images}图 ${XYQ_REF_LIMITS.audios}音 ${XYQ_REF_LIMITS.videos}视频（S 2.5 最多 50 图，合计 ≤50）`,
     aspect_ratios: [...XYQ_ASPECT_RATIOS],
     default_aspect_ratio: XYQ_DEFAULT_ASPECT_RATIO,
-  })
+  }, user.id, '5'))
 })
 
 // GET /videos/coze-options — 扣子网页通道：模型与 Session 可用性
@@ -1204,7 +1672,7 @@ app.get('/coze-options', async (c) => {
     }
   })
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: sessions.length > 0 && hasValidSession,
     session_configured: sessions.length > 0,
     session_valid: hasValidSession,
@@ -1220,7 +1688,7 @@ app.get('/coze-options', async (c) => {
     ref_limits_hint: `${COZE_REF_LIMITS.images}图 ${COZE_REF_LIMITS.audios}音 ${COZE_REF_LIMITS.videos}视频`,
     aspect_ratios: [...COZE_ASPECT_RATIOS],
     default_aspect_ratio: COZE_DEFAULT_ASPECT_RATIO,
-  })
+  }, user.id, '7'))
 })
 
 // GET /videos/funshion-options — S通道8 橙星梦工厂：模型与 Token Session
@@ -1233,16 +1701,22 @@ app.get('/funshion-options', async (c) => {
   const activeId = getActiveFunshionSessionId()
   const hasValidSession = sessions.some(item => item.valid)
   const models = listFunshionVideoModelOptions().map(item => {
-    const unit = getActionCost(item.credit_action, 1)
+    const defaultCost = item.credit_costs?.[item.default_resolution || '480p']?.[item.duration_default]
+      ?? resolveFunshionUserCreditCost(
+        item.id,
+        item.duration_default,
+        item.default_resolution,
+        item.credit_cost_per_second,
+        getFunshionResolutionCreditRates(),
+      )
     return {
       ...item,
-      credit_cost: unit,
+      credit_cost: defaultCost,
       credit_cost_flat: null,
-      credit_cost_per_second: unit,
     }
   })
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: sessions.length > 0 && hasValidSession,
     session_configured: sessions.length > 0,
     session_valid: hasValidSession,
@@ -1265,7 +1739,7 @@ app.get('/funshion-options', async (c) => {
     resolutions_by_model: Object.fromEntries(
       models.map(item => [item.id, item.resolutions || funshionResolutionsForModel(item.id)]),
     ),
-  })
+  }, user.id, '8'))
 })
 
 // GET /videos/xingyuemeng-options — S通道9 星月梦：模型与 Token Session
@@ -1291,7 +1765,7 @@ app.get('/xingyuemeng-options', async (c) => {
     }
   })
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: sessions.length > 0 && hasValidSession,
     session_configured: sessions.length > 0,
     session_valid: hasValidSession,
@@ -1314,12 +1788,134 @@ app.get('/xingyuemeng-options', async (c) => {
     default_aspect_ratio: XINGYUEMENG_DEFAULT_ASPECT_RATIO,
     resolutions: [...XINGYUEMENG_RESOLUTIONS],
     default_resolution: XINGYUEMENG_DEFAULT_RESOLUTION,
-  })
+  }, user.id, '9'))
 })
 
 // GET /videos/aigccc-options — S通道6 档位与积分
 app.get('/aigccc-options', (c) => {
-  return success(c, getAigcccVideoOptionsPayload())
+  const user = getAuthUser(c)
+  return success(c, applyUserDiscountToVideoOptionsPayload(getAigcccVideoOptionsPayload(), user.id, '6'))
+})
+
+// GET /videos/channel-10-options — 通道10 档位与积分（旧路径 spark-hub-options 仍兼容）
+function respondChannel10Options(c: any) {
+  const user = getAuthUser(c)
+  const payload = applyUserDiscountToVideoOptionsPayload(getSparkHubVideoOptionsPayload(), user.id, '10')
+  return success(c, {
+    ...payload,
+    channel10_membership: formatChannel10MembershipPublic(user.id),
+  })
+}
+app.get('/channel-10-options', respondChannel10Options)
+app.get('/spark-hub-options', respondChannel10Options)
+
+// GET /videos/special-offer-options — 特价通道（复用通道10，统一 0.19 元/秒）
+app.get('/special-offer-options', (c) => {
+  const user = getAuthUser(c)
+  if (!userCanSeeSpecialOffer(user.id)) {
+    return forbidden(c, '特价通道不可用')
+  }
+  const payload = applyUserDiscountToVideoOptionsPayload(getSpecialOfferVideoOptionsPayload(), user.id, '13')
+  return success(c, payload)
+})
+
+// GET /videos/special-offer-2-options — 特价通道2（通道11 上游，成本加价，不限条数）
+app.get('/special-offer-2-options', (c) => {
+  const user = getAuthUser(c)
+  if (!userCanUseSpecialOffer2(user.id)) {
+    return forbidden(c, '特价通道不可用')
+  }
+  return success(c, getSpecialOffer2VideoOptionsPayload())
+})
+
+// GET/PUT /videos/admin/special-offer-policy — 限量与加价，仅管理员
+app.get('/admin/special-offer-policy', (c) => {
+  const user = getAuthUser(c)
+  if (String(user?.role || '').toLowerCase() !== 'admin') return forbidden(c, '需要管理员权限')
+  return success(c, {
+    policy: getSpecialOfferPolicy(),
+    models: SPECIAL_OFFER_MODEL_CHOICES,
+    resolutions: [...SPECIAL_OFFER_RESOLUTION_CHOICES],
+    special2_models: SPECIAL_OFFER_2_MODEL_CHOICES,
+    invite_path: SPECIAL_OFFER_INVITE_PATH,
+  })
+})
+
+app.put('/admin/special-offer-policy', async (c) => {
+  const user = getAuthUser(c)
+  if (String(user?.role || '').toLowerCase() !== 'admin') return forbidden(c, '需要管理员权限')
+  let body: any = {}
+  try {
+    body = await c.req.json()
+  } catch {
+    body = {}
+  }
+  const policy = saveSpecialOfferPolicy(body?.policy ?? body)
+  return success(c, { policy })
+})
+
+// GET /videos/channel-11-options — 通道11 档位与积分（仅 lingjing 团队；旧路径 blobdraw-options 仍兼容）
+function respondChannel11Options(c: any) {
+  const user = getAuthUser(c)
+  if (!userCanUseBlobdrawChannel(user.id)) {
+    return forbidden(c, '通道11 仅对 lingjing 团队开放')
+  }
+  return success(c, applyUserDiscountToVideoOptionsPayload(getBlobdrawVideoOptionsPayload(), user.id, '11'))
+}
+app.get('/channel-11-options', respondChannel11Options)
+app.get('/blobdraw-options', respondChannel11Options)
+
+function respondChannel12Options(c: any) {
+  const user = getAuthUser(c)
+  if (!userCanUseComfyH3Channel(user.id)) {
+    return forbidden(c, '通道12 仅对 lingjing 团队开放')
+  }
+  return success(c, applyUserDiscountToVideoOptionsPayload(getComfyH3VideoOptionsPayload(), user.id, '12'))
+}
+app.get('/channel-12-options', respondChannel12Options)
+app.get('/comfy-h3-options', respondChannel12Options)
+
+function respondChannel12Worker(c: any) {
+  const user = getAuthUser(c)
+  if (String(user?.role || '').toLowerCase() !== 'admin') {
+    return forbidden(c, '需要管理员权限')
+  }
+  return success(c, getComfyH3QueueStats())
+}
+app.get('/channel-12-worker', respondChannel12Worker)
+app.get('/comfy-h3-worker', respondChannel12Worker)
+
+// GET /videos/studio-options — 生成视频(新)：当前上游通道（全员可读）
+app.get('/studio-options', (c) => {
+  return success(c, getStudioUnifiedOptionsPayload())
+})
+
+// PUT /videos/studio-upstream — 管理员切换生成视频(新)上游通道
+app.put('/studio-upstream', async (c) => {
+  const user = getAuthUser(c)
+  if (String(user?.role || '').toLowerCase() !== 'admin') {
+    return forbidden(c, '需要管理员权限')
+  }
+  let body: any = {}
+  try {
+    body = await c.req.json()
+  } catch {
+    body = {}
+  }
+  try {
+    const channel = setStudioUnifiedUpstreamChannelId(body?.channel_id ?? body?.channel ?? body?.upstream_channel)
+    if (user) {
+      logActivity(user, {
+        action: 'video.studio_upstream.set',
+        summary: `生成视频(新)上游切换为${channel.label}`,
+        resourceType: 'app_meta',
+        metadata: { channel_id: channel.id, provider: channel.provider },
+      })
+    }
+    return success(c, getStudioUnifiedOptionsPayload())
+  } catch (err: any) {
+    return badRequest(c, err?.message || '切换失败')
+  }
 })
 
 // GET /videos/aistarslab-options — AIStartLab 视频页：线路与模型（每次拉取上游最新）
@@ -1363,7 +1959,7 @@ app.get('/aistarslab-options', async (c) => {
     })),
   }))
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: !!row && row.isActive && !isPlaceholderApiKey(row.apiKey),
     config_id: configId,
     config_name: row?.name ?? null,
@@ -1379,7 +1975,7 @@ app.get('/aistarslab-options', async (c) => {
       ?? getActionCost(CREDIT_ACTIONS.VIDEO_GENERATE_AISTARSLAB, 1),
     channels,
     models,
-  })
+  }, getAuthUser(c).id, '3'))
 })
 
 // GET /videos/grok-options — Grok 视频页：配置与模型定价
@@ -1474,12 +2070,6 @@ app.get('/official-options', (c) => {
       },
     }),
     buildModel({
-      id: OFFICIAL_CHANNEL2_MINI_MODEL,
-      label: 'Seedance 2.0 Mini',
-      description: '通道2 Mini · 普通/超分 · 与通道9 同价',
-      credit_action: CREDIT_ACTIONS.VIDEO_GENERATE_SEEDANCE_2_0_MINI,
-    }),
-    buildModel({
       id: OFFICIAL_CHANNEL2_DEFAULT_MODEL,
       label: 'Seedance 2.0 Fast',
       description: '通道2 Fast · 普通/超分 · 与通道9 同价',
@@ -1496,7 +2086,7 @@ app.get('/official-options', (c) => {
   const defaultModel = models.find(m => m.id === OFFICIAL_CHANNEL2_V25_MODEL) || models[0]
   const resolutionChoices = defaultModel.resolution_choices
 
-  return success(c, {
+  return success(c, applyUserDiscountToVideoOptionsPayload({
     available: !!row && !isPlaceholderApiKey(row.apiKey),
     config_id: row?.id ?? null,
     config_name: row?.name ?? null,
@@ -1512,7 +2102,18 @@ app.get('/official-options', (c) => {
     allow_standard_model: true,
     resolution_choices: resolutionChoices,
     models,
-  })
+  }, getAuthUser(c).id, '2'))
+})
+
+// GET /videos/showcase — 平台最新成片（只读，供新用户空页展示）
+app.get('/showcase', async (c) => {
+  getAuthUser(c)
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined
+  const offset = c.req.query('offset') ? Number(c.req.query('offset')) : undefined
+  return success(c, listVideoShowcase({
+    limit: Number.isFinite(limit) ? limit : undefined,
+    offset: Number.isFinite(offset) ? offset : undefined,
+  }))
 })
 
 // GET /videos/ledger — 全量视频生成流水（含已删除分镜的孤儿记录）
@@ -1555,10 +2156,18 @@ app.get('/ledger', async (c) => {
       ? true
       : !['0', 'false', 'no'].includes(String(mineOnlyRaw).toLowerCase())
   const provider = c.req.query('provider') || undefined
+  const providersRaw = c.req.query('providers') || undefined
+  const providers = providersRaw
+    ? String(providersRaw).split(',').map(item => item.trim()).filter(Boolean)
+    : undefined
   const modelsRaw = c.req.query('models') || undefined
   const models = modelsRaw
     ? String(modelsRaw).split(',').map(item => item.trim()).filter(Boolean)
     : undefined
+  const styleRaw = String(c.req.query('style') || '').trim()
+  const styleNotRaw = String(c.req.query('style_not') || '').trim()
+  const style = styleRaw === SPECIAL_OFFER_2_STYLE ? styleRaw : undefined
+  const styleNot = styleNotRaw === SPECIAL_OFFER_2_STYLE ? styleNotRaw : undefined
 
   const result = listVideoLedger({
     user,
@@ -1572,21 +2181,53 @@ app.get('/ledger', async (c) => {
     mineOnly,
     userId: filterUserId,
     provider,
+    providers,
     models,
+    style,
+    styleNot,
   })
   return success(c, result)
 })
 
-// GET /videos — List by storyboard_id or drama_id
+// GET /videos — List by storyboard_id or drama_id（须有剧本访问权）
 app.get('/', async (c) => {
+  const user = getAuthUser(c)
   const storyboardId = c.req.query('storyboard_id')
   const dramaId = c.req.query('drama_id')
+
+  if (!storyboardId && !dramaId) {
+    if (user.role !== 'admin') return badRequest(c, '请指定 drama_id 或 storyboard_id')
+  }
+
+  let scopedDramaId: number | null = null
+  if (dramaId) {
+    const id = Number(dramaId)
+    if (!Number.isFinite(id) || id <= 0) return badRequest(c, 'invalid drama_id')
+    const { error } = assertDramaAccess(c, id, user)
+    if (error) return error
+    scopedDramaId = id
+  }
+
+  if (storyboardId) {
+    const sbId = Number(storyboardId)
+    if (!Number.isFinite(sbId) || sbId <= 0) return badRequest(c, 'invalid storyboard_id')
+    const [sb] = db.select().from(schema.storyboards).where(eq(schema.storyboards.id, sbId)).all()
+    if (!sb) return badRequest(c, '分镜不存在')
+    const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId)).all()
+    if (!ep) return badRequest(c, '集不存在')
+    const { error } = assertDramaAccess(c, ep.dramaId, user)
+    if (error) return error
+    scopedDramaId = scopedDramaId ?? ep.dramaId
+  }
 
   let rows = db.select().from(schema.videoGenerations).all()
 
   if (storyboardId) rows = rows.filter(r => r.storyboardId === Number(storyboardId))
   if (dramaId) rows = rows.filter(r => r.dramaId === Number(dramaId))
   rows = rows.filter(r => !r.deletedAt)
+  if (user.role !== 'admin') {
+    rows = rows.filter(r => userCanAccessGeneration(r, user))
+  }
   rows.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
 
   return success(c, rows.map(row => toSnakeCase(row)))
@@ -1601,6 +2242,79 @@ app.post('/:id/refresh', async (c) => {
     return success(c, row ? toSnakeCase(row) : null)
   } catch (err: any) {
     return badRequest(c, err.message)
+  }
+})
+
+// POST /videos/:id/bind-episode — 改绑 / 纠正分集
+app.post('/:id/bind-episode', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, 'invalid id')
+  const user = getAuthUser(c)
+  let body: any = {}
+  try {
+    body = await c.req.json()
+  } catch {
+    body = {}
+  }
+
+  try {
+    const [existing] = db.select().from(schema.videoGenerations)
+      .where(eq(schema.videoGenerations.id, id)).all()
+    if (!existing || existing.deletedAt) return badRequest(c, '视频不存在')
+    const isAdmin = String(user?.role || '').toLowerCase() === 'admin'
+    if (!isAdmin && user?.id && existing.userId && Number(existing.userId) !== Number(user.id)) {
+      return forbidden(c, '只能修改自己的视频分集')
+    }
+
+    let previousEpisodeId: number | null = null
+    let previousEpisodeNumber: number | null = null
+    if (existing.storyboardId) {
+      const [sb] = db.select().from(schema.storyboards)
+        .where(eq(schema.storyboards.id, existing.storyboardId)).all()
+      if (sb?.episodeId) {
+        previousEpisodeId = Number(sb.episodeId)
+        const [ep] = db.select().from(schema.episodes)
+          .where(eq(schema.episodes.id, previousEpisodeId)).all()
+        previousEpisodeNumber = ep?.episodeNumber ?? null
+      }
+    }
+
+    const result = rebindVideoGenerationEpisode(id, {
+      episodeId: body.episode_id != null ? Number(body.episode_id) : null,
+      episodeNumber: body.episode_number != null ? Number(body.episode_number) : null,
+      dramaId: body.drama_id != null ? Number(body.drama_id) : null,
+    })
+
+    if (user) {
+      logActivity(user, {
+        action: 'video.bind_episode',
+        summary: `视频 #${id} 改绑为第${result.episode_number}集`,
+        resourceType: 'video_generation',
+        resourceId: id,
+        dramaId: result.drama_id,
+        episodeId: result.episode_id,
+        metadata: {
+          episode_id: result.episode_id,
+          episode_number: result.episode_number,
+          storyboard_id: result.storyboard_id,
+          previous_episode_id: previousEpisodeId,
+          previous_episode_number: previousEpisodeNumber,
+        },
+      })
+    }
+
+    return success(c, {
+      item: toSnakeCase({
+        ...result.video,
+        errorMsg: sanitizeUserFacingProviderError(result.video?.errorMsg),
+      }),
+      episode_id: result.episode_id,
+      episode_number: result.episode_number,
+      drama_id: result.drama_id,
+      storyboard_id: result.storyboard_id,
+    })
+  } catch (err: any) {
+    return badRequest(c, err?.message || '改绑分集失败')
   }
 })
 
@@ -1640,11 +2354,23 @@ app.post('/:id/cancel', async (c) => {
 app.get('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   if (!Number.isFinite(id)) return badRequest(c, 'invalid id')
+  const user = getAuthUser(c)
   const [row] = db.select().from(schema.videoGenerations)
     .where(eq(schema.videoGenerations.id, id)).all()
-  if (!row) return success(c, null)
+  if (!row || row.deletedAt) return success(c, null)
+  if (!userCanAccessGeneration(row, user)) return forbidden(c, '无权访问该视频')
+  const isRemake = String(row.style || '') === 'viral_remake'
+  const safeRow = (isRemake && user.role !== 'admin')
+    ? {
+        ...row,
+        // 复刻成片对用户隐藏内部提示词与参考载荷，避免从详情接口泄漏
+        prompt: '一键复刻',
+        referencePayload: null,
+        model: 's2.5 ww',
+      }
+    : row
   return success(c, toSnakeCase({
-    ...row,
+    ...safeRow,
     errorMsg: sanitizeUserFacingProviderError(row.errorMsg),
   }))
 })
@@ -1652,6 +2378,12 @@ app.get('/:id', async (c) => {
 // DELETE /videos/:id
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, 'invalid id')
+  const user = getAuthUser(c)
+  const [row] = db.select().from(schema.videoGenerations)
+    .where(eq(schema.videoGenerations.id, id)).all()
+  if (!row) return success(c)
+  if (!userCanMutateGeneration(row, user)) return forbidden(c, '无权删除该视频')
   db.delete(schema.videoGenerations).where(eq(schema.videoGenerations.id, id)).run()
   return success(c)
 })

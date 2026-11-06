@@ -2,7 +2,7 @@
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
-        <button type="button" class="btn btn-ghost btn-sm repaint-back" @click="goList">← 任务列表</button>
+        <button type="button" class="btn btn-ghost btn-sm repaint-back" @click="goList">← 返回复刻</button>
         <h1 class="studio-title">{{ job?.title || '视频转绘' }}</h1>
         <p v-if="job" class="studio-desc">
           任务 #{{ job.id }}
@@ -604,7 +604,7 @@ function openDramaWorkbench() {
 }
 
 function goList() {
-  router.push('/videos/repaint')
+  router.push('/tools/viral-remake')
 }
 
 watch(jobId, loadJob, { immediate: true })

@@ -50,7 +50,9 @@
         </select>
         <select v-model="filterDramaId" class="studio-filter-select" @focus="ensureDramasLoaded" @change="reload">
           <option value="">全部项目</option>
-          <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+          <option v-for="d in dramas" :key="d.id" :value="String(d.id)">
+            {{ d.title }}{{ d.is_shared_project ? '（共享）' : '' }}
+          </option>
         </select>
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reload">
           {{ loading ? '刷新中…' : '刷新' }}
@@ -86,7 +88,11 @@
         <p>还没有图片，在底部输入描述并点击「生成图片」</p>
       </div>
 
-      <div v-else class="studio-grid">
+      <template v-else>
+      <p v-if="showingShowcase" class="studio-showcase-banner">
+        平台最新作品 · 开始生成后这里会显示你的内容
+      </p>
+      <div class="studio-grid">
         <article
           v-for="item in items"
           :key="item.id"
@@ -125,7 +131,7 @@
               <span class="tag" :class="statusTagClass(item.status)">{{ statusLabel(item.status) }}</span>
             </div>
             <button
-              v-if="isAdmin && viewScope !== 'mine'"
+              v-if="isAdmin && viewScope !== 'mine' && !item.is_showcase"
               type="button"
               class="studio-card-pin"
               :class="{ active: item.is_pinned }"
@@ -156,14 +162,15 @@
           </div>
 
           <div class="studio-card-body">
-            <p class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
+            <p v-if="!isMetaHidden(item)" class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
             <div class="studio-card-meta">
-              <span v-if="item.is_pinned" class="tag tag-accent">置顶</span>
-              <span v-if="channelLabel(item)" class="tag tag-accent">{{ channelLabel(item) }}</span>
+              <span v-if="!isMetaHidden(item) && item.is_pinned" class="tag tag-accent">置顶</span>
+              <span v-if="!isMetaHidden(item) && channelLabel(item)" class="tag tag-accent">{{ channelLabel(item) }}</span>
               <span class="mono dim">#{{ item.id }}</span>
-              <span v-if="item.is_manual" class="tag">手动</span>
-              <span v-if="item.drama_title" class="dim">{{ item.drama_title }}</span>
-              <span v-if="!item.storyboard_exists && item.storyboard_id" class="tag tag-warn">分镜已删</span>
+              <span v-if="isMetaHidden(item)" class="tag">平台示例</span>
+              <span v-if="!isMetaHidden(item) && item.is_manual" class="tag">手动</span>
+              <span v-if="!isMetaHidden(item) && item.drama_title" class="dim">{{ item.drama_title }}</span>
+              <span v-if="!isMetaHidden(item) && !item.storyboard_exists && item.storyboard_id" class="tag tag-warn">分镜已删</span>
               <button
                 v-if="playableUrl(item)"
                 type="button"
@@ -173,7 +180,7 @@
                 下载
               </button>
             </div>
-            <p v-if="operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
+            <p v-if="!isMetaHidden(item) && operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
           </div>
         </article>
       </div>
@@ -183,6 +190,7 @@
           {{ loadingMore ? '加载中…' : '加载更多' }}
         </button>
       </div>
+      </template>
 
       <div class="studio-feed-spacer" />
     </div>
@@ -212,9 +220,10 @@
             <h3>图片详情 #{{ detailItem.id }}</h3>
             <p class="dim">
               {{ formatTime(detailItem.created_at) }}
-              <template v-if="channelLabel(detailItem)"> · {{ channelLabel(detailItem) }}</template>
+              <template v-if="!isMetaHidden(detailItem) && channelLabel(detailItem)"> · {{ channelLabel(detailItem) }}</template>
+              <template v-else-if="isMetaHidden(detailItem)"> · 平台示例</template>
             </p>
-            <p v-if="operatorLabel(detailItem)" class="studio-detail-operator">操作人 {{ operatorLabel(detailItem) }}</p>
+            <p v-if="!isMetaHidden(detailItem) && operatorLabel(detailItem)" class="studio-detail-operator">操作人 {{ operatorLabel(detailItem) }}</p>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" @click="detailItem = null">关闭</button>
         </div>
@@ -240,7 +249,7 @@
           </div>
 
           <div class="studio-detail-side">
-            <div v-if="detailItem.reference_images?.length" class="studio-detail-refs-wrap">
+            <div v-if="!isMetaHidden(detailItem) && detailItem.reference_images?.length" class="studio-detail-refs-wrap">
               <div class="studio-detail-refs-head">
                 <span class="studio-detail-refs-title">参考图</span>
                 <span class="dim studio-detail-refs-hint">点击放大查看原图</span>
@@ -258,7 +267,7 @@
                 </button>
               </div>
             </div>
-            <pre class="studio-detail-prompt">{{ detailItem.prompt || '—' }}</pre>
+            <pre v-if="!isMetaHidden(detailItem)" class="studio-detail-prompt">{{ detailItem.prompt || '—' }}</pre>
             <div class="studio-detail-actions">
               <button
                 v-if="playableUrl(detailItem)"
@@ -269,9 +278,9 @@
               >
                 {{ detailDownloading ? '下载中…' : '下载图片' }}
               </button>
-              <button type="button" class="btn btn-sm" @click="reuseDetail">复用到输入框</button>
+              <button v-if="!isMetaHidden(detailItem)" type="button" class="btn btn-sm" @click="reuseDetail">复用到输入框</button>
               <button
-                v-if="playableUrl(detailItem)"
+                v-if="!isMetaHidden(detailItem) && playableUrl(detailItem)"
                 type="button"
                 class="btn btn-sm btn-primary"
                 @click="referenceModifyDetail"
@@ -286,9 +295,9 @@
               >
                 添加到资产
               </button>
-              <button type="button" class="btn btn-sm" @click="copyPrompt(detailItem.prompt)">复制提示词</button>
+              <button v-if="!isMetaHidden(detailItem)" type="button" class="btn btn-sm" @click="copyPrompt(detailItem.prompt)">复制提示词</button>
               <button
-                v-if="isAdmin && viewScope !== 'mine'"
+                v-if="isAdmin && viewScope !== 'mine' && !detailItem.is_showcase"
                 type="button"
                 class="btn btn-sm"
                 :disabled="pinningId === detailItem.id"
@@ -297,7 +306,7 @@
                 {{ detailItem.is_pinned ? '取消置顶' : '置顶图片' }}
               </button>
               <NuxtLink
-                v-if="episodeLink(detailItem)"
+                v-if="!isMetaHidden(detailItem) && episodeLink(detailItem)"
                 :to="episodeLink(detailItem)"
                 class="btn btn-sm"
               >
@@ -353,9 +362,11 @@ import { aspectRatioFromImageItem } from '~/utils/studio-image-aspect-preference
 import { studioImageModelLabel } from '~/utils/studio-image-model-preference.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
 import { copyText } from '~/utils/copy-text.js'
+import { dramaPickerCacheKey } from '~/utils/drama-picker-cache.js'
 
 const route = useRoute()
-const { isAdmin } = useAuth()
+const { user, isAdmin, studioOnly } = useAuth()
+const { activeTeamId } = useTeam()
 
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -369,6 +380,7 @@ const pagination = ref({ limit: 30, offset: 0, total: 0, has_more: false })
 const filterDramaId = ref(String(route.query.drama_id || ''))
 const filterStatus = ref('all')
 const viewScope = ref('mine')
+const showingShowcase = ref(false)
 const filterUserId = ref(null)
 const userOptions = ref([])
 const detailItem = ref(null)
@@ -383,10 +395,14 @@ const pageDragDepth = ref(0)
 const pageDragOver = computed(() => pageDragDepth.value > 0)
 let pollTimer = null
 const LEDGER_CACHE_PREFIX = 'studio-image-ledger-v2'
-const DRAMA_CACHE_KEY = 'studio-image-dramas-lite-v1'
+const DRAMA_CACHE_PREFIX = 'studio-image-dramas-lite-v1'
+
+function dramaCacheKey() {
+  return dramaPickerCacheKey(DRAMA_CACHE_PREFIX, activeTeamId.value)
+}
 
 function ledgerCacheKey() {
-  return `${LEDGER_CACHE_PREFIX}:${viewScope.value}:${filterDramaId.value || 'all'}:${filterStatus.value}`
+  return `${LEDGER_CACHE_PREFIX}:team:${activeTeamId.value ?? 'none'}:${viewScope.value}:${filterDramaId.value || 'all'}:${filterStatus.value}`
 }
 
 function restoreLedgerCache() {
@@ -469,7 +485,28 @@ function normalizeItem(row) {
     operator_name: row.operator_name || '',
     username: row.username || '',
     display_name: row.display_name || '',
+    is_showcase: !!(row.is_showcase ?? row.isShowcase),
   }
+}
+
+function canShowPlatformShowcase() {
+  if (filterDramaId.value) return false
+  if (viewScope.value === 'user') return false
+  if (filterStatus.value !== 'all' && filterStatus.value !== 'completed') return false
+  return true
+}
+
+/** 平台示例 / 他人记录：不展示提示词/模型/操作人等（防跨用户复用） */
+function isMetaHidden(item) {
+  if (!item) return false
+  if (item.is_showcase) return true
+  const myId = Number(user.value?.id)
+  const opId = Number(item.operator_id ?? item.user_id)
+  if (!isAdmin.value && Number.isFinite(myId) && Number.isFinite(opId) && opId > 0 && opId !== myId) {
+    return true
+  }
+  if (!studioOnly.value) return false
+  return item.prompt == null && item.model == null && item.provider == null
 }
 
 function operatorLabel(item) {
@@ -501,7 +538,7 @@ function refImageUrl(ref) {
 }
 
 function refThumbUrl(ref) {
-  return ref?.display_url || displayUrl(ref?.path) || ''
+  return displayUrl(ref?.display_url || ref?.path) || ''
 }
 
 function openImageViewer(src, title = '') {
@@ -564,6 +601,7 @@ function episodeLink(item) {
 }
 
 function canAttachToEntity(item) {
+  if (item?.is_showcase) return false
   return item?.status === 'completed' && !!playableUrl(item)
 }
 
@@ -688,15 +726,52 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
     ? Math.min(Math.max(items.value.length, pagination.value.limit), 100)
     : pagination.value.limit
   const pageOffset = refreshVisible ? 0 : offset
+
+  if (append && showingShowcase.value) {
+    const showcase = await imageAPI.showcase({ limit: pageLimit, offset: pageOffset })
+    const nextItems = (showcase?.items || []).map(normalizeItem)
+    items.value = [...items.value, ...nextItems]
+    pagination.value = showcase?.pagination || pagination.value
+    seedMediaUrlCacheFromImageLedgerItems(nextItems)
+    prefetchLedgerMedia(nextItems)
+    return
+  }
+
   const res = await imageAPI.ledger(buildQuery(pageOffset, pageLimit))
-  const nextItems = (res?.items || []).map(normalizeItem)
+  let nextItems = (res?.items || []).map(normalizeItem)
+
+  if (!append && !refreshVisible && !nextItems.length && canShowPlatformShowcase()) {
+    const showcase = await imageAPI.showcase({ limit: pageLimit, offset: 0 })
+    nextItems = (showcase?.items || []).map(normalizeItem)
+    if (nextItems.length) {
+      showingShowcase.value = true
+      items.value = nextItems
+      pagination.value = showcase?.pagination || {
+        limit: pageLimit,
+        offset: 0,
+        total: nextItems.length,
+        has_more: false,
+      }
+      stats.value = {
+        total: pagination.value.total || nextItems.length,
+        completed: pagination.value.total || nextItems.length,
+        processing: 0,
+        failed: 0,
+      }
+      seedMediaUrlCacheFromImageLedgerItems(nextItems)
+      prefetchLedgerMedia(nextItems)
+      return
+    }
+  }
+
+  showingShowcase.value = false
   items.value = append ? [...items.value, ...nextItems] : nextItems
   stats.value = res?.stats || stats.value
   pagination.value = res?.pagination || pagination.value
 
   seedMediaUrlCacheFromImageLedgerItems(nextItems)
   prefetchLedgerMedia(nextItems)
-  persistLedgerCache()
+  if (!append) persistLedgerCache()
 }
 
 async function refreshLedger() {
@@ -767,7 +842,7 @@ function applyUserOptionsFromCaps(caps) {
 
 function restoreDramasCache() {
   try {
-    const raw = sessionStorage.getItem(DRAMA_CACHE_KEY)
+    const raw = sessionStorage.getItem(dramaCacheKey())
     if (!raw) return false
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed.items) || !parsed.items.length) return false
@@ -781,7 +856,7 @@ function restoreDramasCache() {
 
 function persistDramasCache() {
   try {
-    sessionStorage.setItem(DRAMA_CACHE_KEY, JSON.stringify({
+    sessionStorage.setItem(dramaCacheKey(), JSON.stringify({
       items: dramas.value,
       savedAt: Date.now(),
     }))
@@ -1118,6 +1193,16 @@ onUnmounted(() => {
 
 .studio-feed-spacer {
   height: 180px;
+}
+
+.studio-showcase-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--accent, #5b8cff) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #5b8cff) 28%, transparent);
 }
 
 .studio-empty {

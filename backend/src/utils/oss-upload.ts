@@ -102,6 +102,56 @@ function upsertPathMapping(localPath: string, objectKey: string) {
     .run()
 }
 
+export function lookupLocalPathByOssObjectKey(objectKey: string): string | null {
+  const key = String(objectKey || '').trim().replace(/^\/+/, '')
+  if (!key) return null
+
+  const tryLookup = (candidate: string): string | null => {
+    const [row] = db.select({ localPath: schema.ossStaticMappings.localPath })
+      .from(schema.ossStaticMappings)
+      .where(eq(schema.ossStaticMappings.objectKey, candidate))
+      .all()
+    return row?.localPath ? String(row.localPath).replace(/^\/+/, '') : null
+  }
+
+  const direct = tryLookup(key)
+  if (direct) return direct
+
+  const prefix = ossKeyPrefix()
+  if (!prefix) return null
+  if (key.startsWith(`${prefix}/`)) {
+    return tryLookup(key.slice(prefix.length + 1))
+  }
+  return tryLookup(`${prefix}/${key}`)
+}
+
+/** OSS/CDN 公网 URL 或 objectKey → static/ 逻辑路径（供服务端读本地/OSS） */
+export function resolveStaticPathFromMediaUrl(raw: string): string | null {
+  const trimmed = String(raw || '').trim().replace(/^\/+/, '')
+  if (!trimmed) return null
+  if (trimmed.startsWith('static/')) return trimmed
+
+  let pathname = trimmed
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      pathname = new URL(trimmed).pathname.replace(/^\/+/, '')
+    } catch {
+      return null
+    }
+  }
+
+  const fromDb = lookupLocalPathByOssObjectKey(pathname)
+  if (fromDb) return fromDb
+
+  const refMatch = pathname.match(/(?:^|\/)reference\/([^/?#]+)$/i)
+  if (refMatch?.[1]) return `static/uploads/${refMatch[1]}`
+
+  const subMatch = pathname.match(/(?:^|\/)tool\/subtitle-removed\/([^/?#]+)$/i)
+  if (subMatch?.[1]) return `static/videos/subtitle-removed/${subMatch[1]}`
+
+  return null
+}
+
 export function lookupOssObjectKey(localPath: string): string | null {
   const normalized = String(localPath || '').trim().replace(/^\/+/, '')
   if (!normalized) return null
@@ -187,6 +237,49 @@ function applyPublicBase(signedUrl: string): string {
   }
 }
 
+function publicBaseOrigin(): string {
+  const publicBase = (process.env.OSS_PUBLIC_BASE_URL || '').trim()
+  if (!publicBase) return ''
+  try {
+    return new URL(publicBase).origin
+  } catch {
+    return ''
+  }
+}
+
+/** 公网签名 URL → OSS objectKey（无限画布过期链可据此重签） */
+export function extractOssObjectKeyFromUrl(raw: string): string | null {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return null
+  try {
+    const u = new URL(trimmed)
+    const baseOrigin = publicBaseOrigin()
+    const isOssHost = u.searchParams.has('OSSAccessKeyId')
+      || u.searchParams.has('Signature')
+      || /aliyuncs\.com$/i.test(u.hostname)
+      || /oss-cn-/i.test(u.hostname)
+      || /maihuamei\.com$/i.test(u.hostname)
+      || (baseOrigin && u.origin === baseOrigin)
+    if (!isOssHost) return null
+    const key = u.pathname.replace(/^\/+/, '')
+    return key || null
+  } catch {
+    return null
+  }
+}
+
+/** 过期/将过期的 OSS 签名 URL 重新签发 */
+export function resignOssPublicUrl(raw: string): string | null {
+  if (!isOssConfigured()) return null
+  const key = extractOssObjectKeyFromUrl(raw)
+  if (!key) return null
+  try {
+    return signOssObjectKey(key)
+  } catch {
+    return null
+  }
+}
+
 export function signOssObjectKey(objectKey: string): string {
   return applyPublicBase(getClient().signatureUrl(objectKey, {
     expires: SIGNED_URL_EXPIRES_SEC,
@@ -240,9 +333,18 @@ async function compressImageForOss(absPath: string) {
   })
 }
 
-/** 上传本地文件到指定 OSS objectKey（覆盖写入）；图片自动压缩为 JPEG */
+/** 上传本地文件到指定 OSS objectKey（覆盖写入）；图片尽量压缩为 JPEG，失败则原样上传 */
 export async function putLocalFileToOss(absPath: string, objectKey: string): Promise<void> {
-  const compressed = await compressImageForOss(absPath)
+  let compressed: { buffer: Buffer; contentType: string } | null = null
+  try {
+    compressed = await compressImageForOss(absPath)
+  } catch (err: any) {
+    logTaskWarn('OSS', 'compress-failed-fallback-raw', {
+      objectKey,
+      path: absPath,
+      error: err?.message || String(err),
+    })
+  }
   if (compressed) {
     const originalBytes = fs.statSync(absPath).size
     await getClient().put(objectKey, compressed.buffer, {

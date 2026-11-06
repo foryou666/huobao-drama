@@ -21,10 +21,47 @@
       </div>
 
       <p v-if="showTips" class="upscale-tips dim">
-        仅支持 MP4；单次最多 {{ maxFiles }} 个；单个不超过 3 分钟 / 500MB。
-        计费约 {{ creditsPerSecond }} 积分/秒（按源视频时长）。成品请及时下载。
+        仅支持 MP4；单次最多 {{ maxFiles }} 个；单个不超过 {{ Math.floor(maxDurationSec / 60) }} 分钟 / 500MB。
+        计费约 {{ creditsPerSecond }} 积分/秒（按源视频时长）。火山大模型版走官方 AI MediaKit（需 MEDIAKIT_API_KEY）。成品请及时下载。
       </p>
       <p v-if="!metaReady" class="upscale-error">{{ publicMetaDetail }}</p>
+      <p v-else-if="!selectedEngineReady" class="upscale-error">
+        当前引擎暂未就绪，请切换其他引擎或联系管理员
+      </p>
+
+      <div class="upscale-mode-row">
+        <span class="dim">引擎</span>
+        <div class="upscale-mode-toggle">
+          <button
+            v-for="opt in engines"
+            :key="opt.value"
+            type="button"
+            class="upscale-mode-btn"
+            :class="{ active: engine === opt.value }"
+            :disabled="submitting"
+            @click="engine = opt.value"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="engine === 'volc_enhance'" class="upscale-mode-row">
+        <span class="dim">输出分辨率</span>
+        <div class="upscale-mode-toggle">
+          <button
+            v-for="opt in resolutions"
+            :key="opt"
+            type="button"
+            class="upscale-mode-btn"
+            :class="{ active: resolution === opt }"
+            :disabled="submitting"
+            @click="resolution = opt"
+          >
+            {{ opt.toUpperCase() }}
+          </button>
+        </div>
+      </div>
 
       <input
         ref="fileInputRef"
@@ -53,7 +90,7 @@
           </div>
           <p class="upscale-drop-label">拖拽视频到这里，或点击选择</p>
           <p class="dim upscale-drop-hint">
-            支持 MP4，单次最多 {{ maxFiles }} 个，单个不超过 3 分钟 / 500MB
+            支持 MP4，单次最多 {{ maxFiles }} 个，单个不超过 {{ Math.floor(maxDurationSec / 60) }} 分钟 / 500MB
           </p>
           <button type="button" class="btn btn-primary" @click.stop="openFilePicker">选择文件</button>
         </template>
@@ -159,7 +196,7 @@
               <td>
                 <div>{{ item.title }}</div>
                 <div class="dim mono" style="font-size: 12px">
-                  超分输出 · {{ formatTime(item.created_at) }}
+                  {{ engineLabel(item.instance_type) }} · {{ formatTime(item.created_at) }}
                 </div>
               </td>
               <td class="mono">{{ formatDuration(item.duration_sec) }}</td>
@@ -392,10 +429,19 @@ function videoPlayUrl(raw) {
 
 const showTips = ref(false)
 const balance = ref(0)
-const creditsPerSecond = ref(20)
+const creditsPerSecond = ref(6)
+const creditsPerSecondByEngine = ref({ seedvr2: 6, volc_enhance: 12 })
 const maxFiles = ref(10)
+const maxDurationByEngine = ref({ seedvr2: 180, volc_enhance: 180 })
 const metaReady = ref(false)
 const metaDetail = ref('')
+const engine = ref('seedvr2')
+const resolution = ref('1080p')
+const resolutions = ref(['720p', '1080p', '2k'])
+const engines = ref([
+  { value: 'seedvr2', label: 'SeedVR2', ready: false },
+  { value: 'volc_enhance', label: '火山大模型版', ready: false },
+])
 const publicMetaDetail = computed(() => {
   const raw = String(metaDetail.value || '').trim()
   if (!raw) return '服务暂未就绪，请联系管理员'
@@ -403,6 +449,15 @@ const publicMetaDetail = computed(() => {
   return raw
 })
 
+const maxDurationSec = computed(() => {
+  const map = maxDurationByEngine.value || {}
+  return Number(map[engine.value]) || 180
+})
+
+const selectedEngineReady = computed(() => {
+  const hit = engines.value.find(e => e.value === engine.value)
+  return !!hit?.ready
+})
 const fileInputRef = ref(null)
 /** @type {import('vue').Ref<Array<{ id: string, file: File, url: string, durationSec: number|null }>>} */
 const pickedItems = ref([])
@@ -446,7 +501,7 @@ watch(compare, (val) => {
 
 const estimatedCost = computed(() => {
   if (!pickedItems.value.length) return 0
-  const rate = Math.max(1, Number(creditsPerSecond.value) || 20)
+  const rate = Math.max(1, Number(creditsPerSecond.value) || 6)
   return pickedItems.value.reduce((sum, item) => {
     const sec = Math.max(1, Math.ceil(Number(item.durationSec) || 1))
     return sum + sec * rate
@@ -454,8 +509,30 @@ const estimatedCost = computed(() => {
 })
 
 const canSubmit = computed(() =>
-  metaReady.value && pickedItems.value.length > 0 && !submitting.value,
+  metaReady.value && selectedEngineReady.value && pickedItems.value.length > 0 && !submitting.value,
 )
+
+function engineLabel(instanceType) {
+  const t = String(instanceType || '').toLowerCase()
+  if (t.includes('volc_mediakit_enhance') || t.includes('volc_enhance')) {
+    const m = t.match(/@(720p|1080p|2k)/)
+    return m ? `火山大模型 · ${m[1].toUpperCase()}` : '火山大模型版'
+  }
+  return 'SeedVR2'
+}
+
+function rateForInstance(instanceType) {
+  const t = String(instanceType || '').toLowerCase()
+  if (t.includes('volc_mediakit_enhance') || t.includes('volc_enhance')) {
+    return Math.max(1, Number(creditsPerSecondByEngine.value.volc_enhance) || 12)
+  }
+  return Math.max(1, Number(creditsPerSecondByEngine.value.seedvr2) || Number(creditsPerSecond.value) || 6)
+}
+
+watch(engine, (val) => {
+  const map = creditsPerSecondByEngine.value || {}
+  creditsPerSecond.value = Number(map[val]) || (val === 'volc_enhance' ? 12 : 6)
+})
 
 function formatBytes(n) {
   const v = Number(n) || 0
@@ -487,7 +564,7 @@ function formatClock(sec) {
 
 function estimateJobCost(item) {
   const sec = Math.max(1, Math.ceil(Number(item?.duration_sec) || 1))
-  return sec * Math.max(1, Number(creditsPerSecond.value) || 20)
+  return sec * rateForInstance(item?.instance_type)
 }
 
 function isActive(item) {
@@ -578,8 +655,34 @@ async function loadMeta() {
     const res = await videoUpscaleAPI.meta()
     metaReady.value = !!res?.ready
     metaDetail.value = res?.detail || ''
-    creditsPerSecond.value = Number(res?.credits_per_second) || 6
+    if (res?.credits_per_second_by_engine) {
+      creditsPerSecondByEngine.value = {
+        seedvr2: Number(res.credits_per_second_by_engine.seedvr2) || 6,
+        volc_enhance: Number(res.credits_per_second_by_engine.volc_enhance) || 12,
+      }
+    }
+    creditsPerSecond.value = Number(
+      res?.credits_per_second_by_engine?.[engine.value] ?? res?.credits_per_second,
+    ) || creditsPerSecond.value
     maxFiles.value = Number(res?.max_files) || 10
+    if (res?.max_duration_sec_by_engine) {
+      maxDurationByEngine.value = {
+        seedvr2: Number(res.max_duration_sec_by_engine.seedvr2) || 180,
+        volc_enhance: Number(res.max_duration_sec_by_engine.volc_enhance) || 180,
+      }
+    }
+    if (Array.isArray(res?.resolutions) && res.resolutions.length) {
+      resolutions.value = res.resolutions.map(String)
+    }
+    if (res?.default_resolution) resolution.value = String(res.default_resolution)
+    if (Array.isArray(res?.engines) && res.engines.length) {
+      engines.value = res.engines.map((item) => ({
+        value: item.value,
+        label: item.label,
+        ready: !!item.ready,
+      }))
+    }
+    if (res?.default_engine) engine.value = String(res.default_engine)
   } catch {
     metaReady.value = false
     metaDetail.value = '加载配置失败'
@@ -588,8 +691,14 @@ async function loadMeta() {
 
 async function loadBalance() {
   try {
-    const res = await videoUpscaleAPI.balance()
+    const res = await videoUpscaleAPI.balance({ engine: engine.value })
     balance.value = Number(res?.balance) || 0
+    if (res?.credits_per_second_by_engine) {
+      creditsPerSecondByEngine.value = {
+        seedvr2: Number(res.credits_per_second_by_engine.seedvr2) || creditsPerSecondByEngine.value.seedvr2,
+        volc_enhance: Number(res.credits_per_second_by_engine.volc_enhance) || creditsPerSecondByEngine.value.volc_enhance,
+      }
+    }
     if (res?.credits_per_second != null) creditsPerSecond.value = Number(res.credits_per_second) || creditsPerSecond.value
   } catch {
     /* ignore */
@@ -621,6 +730,10 @@ async function submitJobs() {
   submitError.value = ''
   try {
     const form = new FormData()
+    form.append('engine', engine.value || 'seedvr2')
+    if (engine.value === 'volc_enhance') {
+      form.append('resolution', resolution.value || '1080p')
+    }
     for (const item of pickedItems.value) form.append('files', item.file)
     const res = await videoUpscaleAPI.create(form, {
       onProgress: (p) => { uploadProgress.value = p },
@@ -991,6 +1104,31 @@ body.upscale-compare-open .app-version-root {
   margin: 0 0 14px;
   line-height: 1.55;
   font-size: 13px;
+}
+.upscale-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.upscale-mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.upscale-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  padding: 8px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.upscale-mode-btn.active {
+  background: color-mix(in srgb, #4c7dff 18%, transparent);
+  color: var(--text-1);
+  font-weight: 600;
 }
 .upscale-file-input {
   display: none;

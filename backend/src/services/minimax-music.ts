@@ -273,7 +273,7 @@ export async function processMusicGeneration(id: number) {
     updateRow(id, { status: 'failed', errorMsg: message })
     if (row.creditTxId) {
       tryRefundCharge(row.creditTxId, {
-        summary: 'MiniMax 配乐失败退款',
+        summary: '配乐失败退款',
         resourceType: 'music_generation',
         resourceId: id,
         metadata: { reason: message },
@@ -287,7 +287,8 @@ export async function processMusicGeneration(id: number) {
 export function resumePendingMusicGenerations() {
   const rows = db.select().from(schema.musicGenerations)
     .all()
-    .filter(r => r.status === 'pending' || r.status === 'processing')
+    .filter(r => (r.status === 'pending' || r.status === 'processing')
+      && (String(r.provider || '').trim().toLowerCase() === MINIMAX_MUSIC_PROVIDER || !String(r.provider || '').trim()))
     .slice(0, 20)
 
   for (const row of rows) {

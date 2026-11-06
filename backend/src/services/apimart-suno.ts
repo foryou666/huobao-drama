@@ -1,7 +1,4 @@
 /**
- * @deprecated 配乐已切换至 MiniMax 官方 API（见 services/minimax-music.ts）。
- * 本文件仅保留兼容参考，线上不再调用。
- *
  * APIMart Suno 音乐生成
  * - 提交: POST /v1/music/generations
  * - 轮询: GET /v1/music/tasks/:task_id
@@ -375,7 +372,8 @@ export async function processMusicGeneration(id: number) {
 export function resumePendingMusicGenerations() {
   const rows = db.select().from(schema.musicGenerations)
     .all()
-    .filter(r => r.status === 'pending' || r.status === 'processing')
+    .filter(r => (r.status === 'pending' || r.status === 'processing')
+      && String(r.provider || '').trim().toLowerCase() === APIMART_SUNO_PROVIDER)
     .slice(0, 20)
 
   for (const row of rows) {

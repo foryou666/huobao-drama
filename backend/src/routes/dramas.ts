@@ -41,8 +41,7 @@ import {
 import { generateImage } from '../services/image-generation.js'
 import { listCharacterImages } from '../utils/character-image-variants.js'
 import { listSceneImages } from '../utils/scene-image-variants.js'
-import { tryChargeImageUser, tryRefundCharge, CREDIT_ACTIONS } from '../utils/credit-charge.js'
-import { resolveBillingImageModel, resolveBillingImageProvider } from '../utils/image-billing.js'
+import { tryChargeUser, tryRefundCharge, CREDIT_ACTIONS } from '../utils/credit-charge.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import {
   COVER_ASPECT_RATIOS,
@@ -224,6 +223,8 @@ app.get('/', async (c) => {
         title: drama.title,
         status: drama.status,
         is_archived: drama.status === 'archived',
+        team_id: drama.teamId ?? null,
+        is_shared_project: activeTeamId != null && drama.teamId !== activeTeamId,
       })),
       pagination: { page, page_size: pageSize, total, total_pages: Math.ceil(total / pageSize) },
     })
@@ -402,13 +403,14 @@ app.get('/:id', async (c) => {
   const prps = await db.select().from(schema.props)
     .where(eq(schema.props.dramaId, id))
 
-  let episodesOut = activeEps.map(ep => toSnakeCase(ep))
+  const productionEps = activeEps.filter((ep) => Number(ep.episodeNumber) > 0 && Number(ep.episodeNumber) < 900)
+  let episodesOut = productionEps.map(ep => toSnakeCase(ep))
   let deletion: Record<string, unknown> = {}
   if (!workbench) {
     deletion = toDeletionInfo(assessDramaDeletion(id))
-    const episodeSummaries = getEpisodeSummariesForDrama(id, activeEps.map(ep => ep.id))
-    const episodeDeletions = assessEpisodeDeletionsForDrama(id, activeEps)
-    episodesOut = activeEps.map(ep => ({
+    const episodeSummaries = getEpisodeSummariesForDrama(id, productionEps.map(ep => ep.id))
+    const episodeDeletions = assessEpisodeDeletionsForDrama(id, productionEps)
+    episodesOut = productionEps.map(ep => ({
       ...toSnakeCase(ep),
       ...toDeletionInfo(episodeDeletions.get(ep.id) || {
         allowed: true,
@@ -454,6 +456,8 @@ app.get('/:id', async (c) => {
   const dramaCovers = {
     '3:4': String(dramaCoversRaw['3:4'] || drama.thumbnail || '').trim() || null,
     '4:3': String(dramaCoversRaw['4:3'] || '').trim() || null,
+    '2:3': String(dramaCoversRaw['2:3'] || '').trim() || null,
+    '7:10': String(dramaCoversRaw['7:10'] || '').trim() || null,
   }
 
   return success(c, {
@@ -462,6 +466,8 @@ app.get('/:id', async (c) => {
     covers: dramaCovers,
     cover_3_4: dramaCovers['3:4'],
     cover_4_3: dramaCovers['4:3'],
+    cover_2_3: dramaCovers['2:3'],
+    cover_7_10: dramaCovers['7:10'],
     episodes: episodesOut,
     characters: toSnakeCaseArray(chars.filter(ch => !ch.deletedAt)),
     scenes: toSnakeCaseArray(scns.filter(s => !s.deletedAt)),
@@ -663,14 +669,13 @@ app.post('/:id/generate-cover', async (c) => {
 
   try {
     for (const aspectRatio of aspectRatios) {
-      const billingModel = resolveBillingImageModel({ explicitModel: studioModel })
-      const billingProvider = resolveBillingImageProvider({ explicitModel: studioModel })
-      const billed = tryChargeImageUser(c, CREDIT_ACTIONS.IMAGE_GENERATE, billingModel, {
+      const billed = tryChargeUser(c, CREDIT_ACTIONS.DRAMA_COVER_GENERATE, {
         summary: `生成项目封面（${aspectRatio}）：${drama.title}`,
         dramaId: id,
         resourceType: 'drama',
         resourceId: id,
-      }, billingProvider)
+        metadata: { model: studioModel, aspect_ratio: aspectRatio },
+      })
       if (billed.error) {
         refundAll('余额不足或计费失败')
         return billed.error
@@ -750,14 +755,15 @@ app.post('/:id/apply-cover', async (c) => {
   for (const [ratio, path] of Object.entries(nextCovers)) {
     if (path) mergedCovers[ratio] = path
   }
-  meta.covers = {
-    '3:4': mergedCovers['3:4'] || null,
-    '4:3': mergedCovers['4:3'] || null,
-  }
+  meta.covers = Object.fromEntries(
+    COVER_ASPECT_RATIOS.map((ratio) => [ratio, mergedCovers[ratio] || null]),
+  )
 
   const primaryRatio = resolveCoverAspectRatio(body.primary_aspect_ratio) || '3:4'
   const thumbnail = mergedCovers[primaryRatio]
     || mergedCovers['3:4']
+    || mergedCovers['2:3']
+    || mergedCovers['7:10']
     || mergedCovers['4:3']
     || drama.thumbnail
     || null
@@ -797,6 +803,8 @@ app.post('/:id/apply-cover', async (c) => {
     covers: meta.covers,
     cover_3_4: meta.covers['3:4'] || null,
     cover_4_3: meta.covers['4:3'] || null,
+    cover_2_3: meta.covers['2:3'] || null,
+    cover_7_10: meta.covers['7:10'] || null,
     cover_url: thumbnail,
   })
 })

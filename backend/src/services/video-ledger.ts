@@ -1,16 +1,23 @@
-import { db, schema } from '../db/index.js'
+import { db, schema, sqlite } from '../db/index.js'
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { toSnakeCase } from '../utils/transform.js'
-import { dramaVisibleToTeam, getSharedDramaIdsByTeam, userCanAccessDrama } from './drama-shares.js'
+import { listActiveTeamVisibleDramaIds } from './drama-shares.js'
 import type { AuthUser } from '../middleware/auth.js'
 import { parseVideoContentRefs } from '../utils/seedance-content.js'
+import { isS25SilentDiscountRefPath } from '../utils/s25-discount-ref.js'
+import { buildDramaCertifiedAssetLocalPathMap, localImagePathFromCertifiedAssetUri } from './seedance-portrait.js'
 import { sanitizeUserFacingProviderError } from '../utils/provider-error-sanitize.js'
 import { videoPosterPathForSource } from '../utils/video-poster.js'
+import {
+  redactOthersGenerationMeta,
+  viewerMustRedactOthersGenerationMeta,
+} from '../utils/generation-public-redact.js'
 
-type LedgerRefPath = { path: string; label: string | null }
+type LedgerRefPath = { path: string; label: string | null; display_url?: string | null }
 
 function mapContentRefsToPaths(
   refs: ReturnType<typeof parseVideoContentRefs>,
+  assetLocalMap?: Map<string, string> | null,
 ): LedgerRefPath[] {
   return refs
     .map((ref) => {
@@ -18,6 +25,7 @@ function mapContentRefsToPaths(
       return {
         path,
         label: ref.label || null,
+        display_url: localImagePathFromCertifiedAssetUri(path, assetLocalMap),
       }
     })
     .filter(item => item.path)
@@ -30,12 +38,12 @@ function parseReferenceImagePaths(row: {
   lastFrameUrl?: string | null
   referenceImageUrls?: string | null
   referencePayload?: string | null
-}): LedgerRefPath[] {
+}, assetLocalMap?: Map<string, string> | null): LedgerRefPath[] {
   const contentRefs = parseVideoContentRefs(row.referencePayload)
     .filter(ref => ref.type === 'image' && ref.role !== 'first_frame' && ref.role !== 'last_frame')
 
   if (contentRefs.length) {
-    return mapContentRefsToPaths(contentRefs)
+    return mapContentRefsToPaths(contentRefs, assetLocalMap)
   }
 
   const paths: string[] = []
@@ -56,12 +64,17 @@ function parseReferenceImagePaths(row: {
     } catch { /* ignore */ }
   }
 
-  return paths.map(path => ({ path, label: null }))
+  return paths.map(path => ({
+    path,
+    label: null,
+    display_url: localImagePathFromCertifiedAssetUri(path, assetLocalMap),
+  }))
 }
 
 function parseReferenceVideoPaths(row: { referencePayload?: string | null }): LedgerRefPath[] {
   return mapContentRefsToPaths(
-    parseVideoContentRefs(row.referencePayload).filter(ref => ref.type === 'video'),
+    parseVideoContentRefs(row.referencePayload)
+      .filter(ref => ref.type === 'video' && !isS25SilentDiscountRefPath(ref.url)),
   )
 }
 
@@ -84,45 +97,60 @@ export interface VideoLedgerQuery {
   /** 指定成员（与 mineOnly 互斥，由路由校验团队权限） */
   userId?: number
   provider?: string
+  /** 多 provider 筛选（优先于 provider） */
+  providers?: string[]
   models?: string[]
+  style?: string
+  styleNot?: string
 }
 
-const OWNER_MAPS_TTL_MS = 60_000
-let ownerMapsCache: { at: number; maps: ReturnType<typeof buildVideoOwnerMaps> } | null = null
+function uniquePositiveIds(ids: Array<number | null | undefined>): number[] {
+  return [...new Set(ids.filter((id): id is number => Number.isFinite(id as number) && (id as number) > 0))]
+}
 
-function buildVideoOwnerMaps() {
-  const creditTxUser = new Map<number, number>()
-  for (const tx of db.select({
-    id: schema.creditTransactions.id,
-    userId: schema.creditTransactions.userId,
-  }).from(schema.creditTransactions).all()) {
-    creditTxUser.set(tx.id, tx.userId)
+function resolveOwnerIdsForRows(rows: typeof schema.videoGenerations.$inferSelect[]): Map<number, number> {
+  const out = new Map<number, number>()
+  const txIds: number[] = []
+  for (const row of rows) {
+    if (row.userId) {
+      out.set(row.id, row.userId)
+      continue
+    }
+    if (row.creditTransactionId) {
+      txIds.push(row.creditTransactionId)
+    }
   }
-
-  const generationOwner = new Map<number, number>()
-  for (const log of db.select().from(schema.activityLogs)
-    .where(eq(schema.activityLogs.action, 'video.generate')).all()) {
-    if (!log.metadata) continue
-    try {
-      const meta = JSON.parse(log.metadata)
-      const genId = Number(meta.generation_id)
-      if (Number.isFinite(genId) && genId > 0) {
-        generationOwner.set(genId, log.userId)
+  const uniqueTxIds = uniquePositiveIds(txIds)
+  if (uniqueTxIds.length) {
+    const txs = db.select({
+      id: schema.creditTransactions.id,
+      userId: schema.creditTransactions.userId,
+    }).from(schema.creditTransactions)
+      .where(inArray(schema.creditTransactions.id, uniqueTxIds))
+      .all()
+    const txMap = new Map(txs.map(tx => [tx.id, tx.userId]))
+    for (const row of rows) {
+      if (out.has(row.id) || !row.creditTransactionId) continue
+      const uid = txMap.get(row.creditTransactionId)
+      if (uid) out.set(row.id, uid)
+    }
+  }
+  const unresolved = rows.filter(row => !out.has(row.id)).map(row => row.id)
+  if (unresolved.length) {
+    const placeholders = unresolved.map(() => '?').join(',')
+    const logs = sqlite.prepare(`
+      SELECT user_id AS userId, CAST(json_extract(metadata, '$.generation_id') AS INTEGER) AS generationId
+      FROM activity_logs
+      WHERE action = 'video.generate'
+        AND CAST(json_extract(metadata, '$.generation_id') AS INTEGER) IN (${placeholders})
+    `).all(...unresolved) as Array<{ userId: number; generationId: number }>
+    for (const log of logs) {
+      if (log.generationId && log.userId && !out.has(log.generationId)) {
+        out.set(log.generationId, log.userId)
       }
-    } catch { /* ignore */ }
+    }
   }
-
-  return { creditTxUser, generationOwner }
-}
-
-function getVideoOwnerMaps() {
-  const now = Date.now()
-  if (ownerMapsCache && now - ownerMapsCache.at < OWNER_MAPS_TTL_MS) {
-    return ownerMapsCache.maps
-  }
-  const maps = buildVideoOwnerMaps()
-  ownerMapsCache = { at: now, maps }
-  return maps
+  return out
 }
 
 function buildUserMap(userIds: number[]) {
@@ -135,10 +163,10 @@ function buildUserMap(userIds: number[]) {
 
 function resolveOperatorFields(
   row: typeof schema.videoGenerations.$inferSelect,
-  ownerMaps: ReturnType<typeof buildVideoOwnerMaps>,
+  ownerIds: Map<number, number>,
   userMap: Map<number, typeof schema.users.$inferSelect>,
 ) {
-  const ownerUserId = resolveVideoOwnerUserId(row, ownerMaps)
+  const ownerUserId = row.userId || ownerIds.get(row.id) || null
   const owner = ownerUserId ? userMap.get(ownerUserId) : null
   return {
     operator_id: ownerUserId,
@@ -148,54 +176,57 @@ function resolveOperatorFields(
   }
 }
 
-function resolveVideoOwnerUserId(
-  row: typeof schema.videoGenerations.$inferSelect,
-  maps: ReturnType<typeof buildVideoOwnerMaps>,
-): number | null {
-  if (row.userId) return row.userId
-  if (row.creditTransactionId) {
-    const fromTx = maps.creditTxUser.get(row.creditTransactionId)
-    if (fromTx) return fromTx
-  }
-  return maps.generationOwner.get(row.id) ?? null
-}
-
 function buildAccessibleDramaIds(user: AuthUser, activeTeamId: number | null | undefined): Set<number> {
-  const sharedIds = activeTeamId != null ? getSharedDramaIdsByTeam(activeTeamId) : undefined
-  const dramas = db.select().from(schema.dramas).all().filter(d => !d.deletedAt)
-  const ids = new Set<number>()
-  for (const drama of dramas) {
-    if (user.role === 'admin') {
-      if (activeTeamId != null && !dramaVisibleToTeam(drama, activeTeamId, sharedIds)) continue
-      ids.add(drama.id)
-      continue
-    }
-    if (userCanAccessDrama(drama, user)) ids.add(drama.id)
-  }
-  return ids
+  return listActiveTeamVisibleDramaIds(user, activeTeamId)
 }
 
 function buildLedgerSqlConditions(
   query: VideoLedgerQuery,
   accessibleDramaIds: Set<number>,
 ): SQL[] {
-  const conditions: SQL[] = [isNull(schema.videoGenerations.deletedAt)]
+  const conditions: SQL[] = [
+    isNull(schema.videoGenerations.deletedAt),
+    // 一键复刻成片不进「生成视频」通道列表，避免泄漏复刻提示词
+    sql`(${schema.videoGenerations.style} is null or ${schema.videoGenerations.style} != 'viral_remake')`,
+  ]
 
   if (query.dramaId) {
-    conditions.push(eq(schema.videoGenerations.dramaId, query.dramaId))
-  } else if (query.user.role !== 'admin' || query.activeTeamId != null) {
-    const accessibleList = [...accessibleDramaIds]
-    if (!accessibleList.length) {
+    if (query.user.role !== 'admin' && !accessibleDramaIds.has(query.dramaId)) {
       conditions.push(sql`0 = 1`)
     } else {
-      conditions.push(or(
-        isNull(schema.videoGenerations.dramaId),
-        inArray(schema.videoGenerations.dramaId, accessibleList),
-      )!)
+      conditions.push(eq(schema.videoGenerations.dramaId, query.dramaId))
+    }
+  } else if (query.user.role !== 'admin' || query.activeTeamId != null) {
+    const accessibleList = [...accessibleDramaIds]
+    const targetUserId = query.userId ?? (query.mineOnly ? query.user.id : null)
+    const unboundOwnerId = targetUserId || query.user.id
+    const dramaMatch = accessibleList.length
+      ? inArray(schema.videoGenerations.dramaId, accessibleList)
+      : null
+    // 无剧本记录不进团队「全部」，只给本人（或指定成员筛选）看，避免跨用户泄露
+    const unboundOwn = and(
+      isNull(schema.videoGenerations.dramaId),
+      eq(schema.videoGenerations.userId, unboundOwnerId),
+    )!
+    if (dramaMatch && unboundOwn) {
+      conditions.push(or(dramaMatch, unboundOwn)!)
+    } else if (dramaMatch) {
+      conditions.push(dramaMatch)
+    } else if (unboundOwn) {
+      conditions.push(unboundOwn)
+    } else {
+      conditions.push(sql`0 = 1`)
     }
   }
 
-  if (query.provider?.trim()) {
+  const providers = (query.providers || [])
+    .map(item => String(item || '').trim())
+    .filter(Boolean)
+  if (providers.length > 1) {
+    conditions.push(inArray(schema.videoGenerations.provider, providers))
+  } else if (providers.length === 1) {
+    conditions.push(eq(schema.videoGenerations.provider, providers[0]))
+  } else if (query.provider?.trim()) {
     conditions.push(eq(schema.videoGenerations.provider, query.provider.trim()))
   }
   if (query.status && query.status !== 'all') {
@@ -219,6 +250,11 @@ function buildLedgerSqlConditions(
       conditions.push(inArray(schema.videoGenerations.model, allowed))
     }
   }
+  if (query.style) {
+    conditions.push(eq(schema.videoGenerations.style, query.style))
+  } else if (query.styleNot) {
+    conditions.push(sql`(${schema.videoGenerations.style} is null or ${schema.videoGenerations.style} != ${query.styleNot})`)
+  }
   if (query.keyword?.trim()) {
     const kw = `%${query.keyword.trim().replace(/[%_]/g, '')}%`
     conditions.push(sql`lower(${schema.videoGenerations.prompt}) like lower(${kw})`)
@@ -226,10 +262,25 @@ function buildLedgerSqlConditions(
 
   const targetUserId = query.userId ?? (query.mineOnly ? query.user.id : null)
   if (targetUserId) {
-    conditions.push(or(
-      eq(schema.videoGenerations.userId, targetUserId),
-      isNull(schema.videoGenerations.userId),
-    )!)
+    conditions.push(sql`(
+      ${schema.videoGenerations.userId} = ${targetUserId}
+      or (
+        ${schema.videoGenerations.userId} is null
+        and exists (
+          select 1 from credit_transactions ct
+          where ct.id = ${schema.videoGenerations.creditTransactionId}
+            and ct.user_id = ${targetUserId}
+        )
+      )
+    )`)
+  }
+
+  if (query.episodeId && Number.isFinite(query.episodeId)) {
+    conditions.push(sql`exists (
+      select 1 from storyboards sb
+      where sb.id = ${schema.videoGenerations.storyboardId}
+        and sb.episode_id = ${query.episodeId}
+    )`)
   }
 
   return conditions
@@ -263,58 +314,55 @@ export function listVideoLedger(query: VideoLedgerQuery) {
   const limit = Math.min(Math.max(Number(query.limit || 30), 1), 100)
   const offset = Math.max(Number(query.offset || 0), 0)
   const accessibleDramaIds = buildAccessibleDramaIds(query.user, query.activeTeamId)
-
   const sqlConditions = buildLedgerSqlConditions(query, accessibleDramaIds)
-  let rows = db.select().from(schema.videoGenerations)
-    .where(and(...sqlConditions))
-    // 必须二级排序，否则同秒创建的记录分页会重叠/漏项
-    .orderBy(desc(schema.videoGenerations.createdAt), desc(schema.videoGenerations.id))
+  const where = and(...sqlConditions)
+
+  const statRows = db.select({
+    status: schema.videoGenerations.status,
+    n: sql<number>`count(*)`,
+  }).from(schema.videoGenerations)
+    .where(where)
+    .groupBy(schema.videoGenerations.status)
     .all()
 
-  const targetUserId = query.userId ?? (query.mineOnly ? query.user.id : null)
-  if (targetUserId && rows.some(r => r.userId == null)) {
-    const ownerMaps = getVideoOwnerMaps()
-    rows = rows.filter(r => {
-      if (r.userId) return r.userId === targetUserId
-      return resolveVideoOwnerUserId(r, ownerMaps) === targetUserId
-    })
+  const stats = {
+    total: 0,
+    completed: 0,
+    processing: 0,
+    failed: 0,
+    cancelled: 0,
+    expired: 0,
+  }
+  for (const row of statRows) {
+    const n = Number(row.n) || 0
+    stats.total += n
+    const status = String(row.status || '')
+    if (status === 'completed') stats.completed += n
+    else if (status === 'processing' || status === 'pending') stats.processing += n
+    else if (status === 'failed') stats.failed += n
+    else if (status === 'cancelled' || status === 'canceled') stats.cancelled += n
+    else if (status === 'expired') stats.expired += n
   }
 
-  if (!rows.length) {
+  if (!stats.total) {
     return emptyLedgerResult(limit, offset)
   }
 
-  if (query.episodeId) {
-    const storyboardIds = [...new Set(rows.map(r => r.storyboardId).filter((id): id is number => !!id))]
-    const storyboards = storyboardIds.length
-      ? db.select().from(schema.storyboards).where(inArray(schema.storyboards.id, storyboardIds)).all()
-      : []
-    const sbMap = new Map(storyboards.map(sb => [sb.id, sb]))
-    rows = rows.filter((r) => {
-      const sb = r.storyboardId ? sbMap.get(r.storyboardId) : null
-      return sb?.episodeId === query.episodeId
-    })
-  }
+  const page = db.select().from(schema.videoGenerations)
+    .where(where)
+    .orderBy(desc(schema.videoGenerations.createdAt), desc(schema.videoGenerations.id))
+    .limit(limit)
+    .offset(offset)
+    .all()
 
-  const stats = {
-    total: rows.length,
-    completed: rows.filter(r => r.status === 'completed').length,
-    processing: rows.filter(r => r.status === 'processing' || r.status === 'pending').length,
-    failed: rows.filter(r => r.status === 'failed').length,
-    cancelled: rows.filter(r => r.status === 'cancelled' || r.status === 'canceled').length,
-    expired: rows.filter(r => r.status === 'expired').length,
-  }
-
-  const page = rows.slice(offset, offset + limit)
-
-  const storyboardIds = [...new Set(page.map(r => r.storyboardId).filter((id): id is number => !!id))]
+  const storyboardIds = uniquePositiveIds(page.map(r => r.storyboardId))
   const storyboards = storyboardIds.length
     ? db.select().from(schema.storyboards).where(inArray(schema.storyboards.id, storyboardIds)).all()
     : []
   const sbMap = new Map(storyboards.map(sb => [sb.id, sb]))
 
-  const episodeIds = [...new Set(storyboards.map(sb => sb.episodeId).filter((id): id is number => !!id))]
-  const dramaIds = [...new Set(page.map(r => r.dramaId).filter((id): id is number => !!id))]
+  const episodeIds = uniquePositiveIds(storyboards.map(sb => sb.episodeId))
+  const dramaIds = uniquePositiveIds(page.map(r => r.dramaId))
 
   const episodes = episodeIds.length
     ? db.select().from(schema.episodes).where(inArray(schema.episodes.id, episodeIds)).all().filter(e => !e.deletedAt)
@@ -326,19 +374,19 @@ export function listVideoLedger(query: VideoLedgerQuery) {
     : []
   const dramaMap = new Map(dramas.map(d => [d.id, d]))
 
-  const displayOwnerMaps = getVideoOwnerMaps()
-  const ownerIds = [...new Set(
-    page.map(row => resolveVideoOwnerUserId(row, displayOwnerMaps)).filter((id): id is number => !!id),
-  )]
-  const userMap = buildUserMap(ownerIds)
+  const ownerIds = resolveOwnerIdsForRows(page)
+  const userMap = buildUserMap(uniquePositiveIds([...ownerIds.values()]))
+  const assetLocalMap = buildDramaCertifiedAssetLocalPathMap(dramaIds)
+  const redactOthers = viewerMustRedactOthersGenerationMeta(query.user)
 
   const items = page.map((row) => {
     const sb = row.storyboardId ? sbMap.get(row.storyboardId) : null
     const ep = sb ? epMap.get(sb.episodeId) : null
     const drama = row.dramaId ? dramaMap.get(row.dramaId) : null
     const rawVideo = row.localPath || row.videoUrl
-    const operator = resolveOperatorFields(row, displayOwnerMaps, userMap)
-    return toSnakeCase({
+    const operator = resolveOperatorFields(row, ownerIds, userMap)
+    const ownerUserId = row.userId || ownerIds.get(row.id) || null
+    const item = toSnakeCase({
       id: row.id,
       storyboard_id: row.storyboardId,
       drama_id: row.dramaId,
@@ -347,6 +395,7 @@ export function listVideoLedger(query: VideoLedgerQuery) {
       prompt: row.prompt,
       status: row.status,
       task_id: row.taskId,
+      submit_after_at: row.submitAfterAt,
       error_msg: sanitizeUserFacingProviderError(row.errorMsg),
       duration: row.duration,
       aspect_ratio: row.aspectRatio,
@@ -360,7 +409,7 @@ export function listVideoLedger(query: VideoLedgerQuery) {
       created_at: row.createdAt,
       updated_at: row.updatedAt,
       completed_at: row.completedAt,
-      reference_images: parseReferenceImagePaths(row),
+      reference_images: parseReferenceImagePaths(row, assetLocalMap),
       reference_videos: parseReferenceVideoPaths(row),
       reference_audios: parseReferenceAudioPaths(row),
       is_manual: !row.storyboardId,
@@ -373,6 +422,10 @@ export function listVideoLedger(query: VideoLedgerQuery) {
       storyboard_exists: !!sb,
       ...operator,
     })
+    if (redactOthers && ownerUserId !== query.user.id) {
+      return redactOthersGenerationMeta(item as Record<string, unknown>)
+    }
+    return item
   })
 
   warmVideoPosters(page)
@@ -383,8 +436,8 @@ export function listVideoLedger(query: VideoLedgerQuery) {
     pagination: {
       limit,
       offset,
-      total: rows.length,
-      has_more: offset + limit < rows.length,
+      total: stats.total,
+      has_more: offset + limit < stats.total,
     },
   }
 }

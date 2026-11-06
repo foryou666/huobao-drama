@@ -378,8 +378,11 @@ export function normalizeCharacterImageRefList(value) {
 export function resolveCharacterImageUrls(char, storyboardRefs) {
   const fromRefs = normalizeCharacterImageRefList(storyboardRefs?.[char?.id])
   if (fromRefs.length) return fromRefs
-  const primary = normalizePath(char?.image_url || char?.imageUrl || '')
-  return primary ? [primary] : []
+  const primary = normalizePath(char?.image_url || char?.imageUrl || char?.local_path || char?.localPath || '')
+  if (primary) return [primary]
+  // 很多角色只有服装定稿、没有基准图。选择器/绑定参考图时仍应显示可用封面。
+  const cover = summarizeCharacterMedia(char).cover_url
+  return cover ? [cover] : []
 }
 
 export function resolveCharacterImageUrl(char, storyboardRefs) {

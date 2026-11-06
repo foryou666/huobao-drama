@@ -3,7 +3,7 @@
     <div class="page-head">
       <div class="head-left">
         <h1 class="page-title">资产库</h1>
-        <p class="page-desc">角色、场景、服装、道具、参考图与音色库统一归档；虚拟人像在造型分组内对单张图认证，通道2选用时自动走 asset://</p>
+        <p class="page-desc">角色、场景、服装、道具、参考图与音色库统一归档；人像可分别认证通道2（方舟）与通道10（星火），生视频时按通道改写 asset://</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-sm" :disabled="!selectedDramaId || syncing" @click="syncDrama">
@@ -18,7 +18,9 @@
         <span class="toolbar-label">项目筛选</span>
         <select v-model="selectedDramaId" class="input">
           <option value="">全部项目</option>
-          <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+          <option v-for="d in dramas" :key="d.id" :value="String(d.id)">
+            {{ d.title }}{{ d.is_shared_project ? '（共享）' : '' }}
+          </option>
         </select>
       </label>
       <label class="toolbar-field grow">
@@ -53,7 +55,11 @@
       <p class="dim">暂无{{ assetCategoryLabel(activeType) }}</p>
       <p class="dim" style="font-size:12px;margin-top:8px">{{ activeType === 'voice' ? '上传 MP3 音色参考（3~10 秒），绑定项目后可在视频生成中使用' : '各剧角色/场景会自动同步；也可手动添加或上传图片' }}</p>
     </div>
-    <div v-else class="asset-grid">
+    <template v-else>
+    <p v-if="showingShowcase" class="library-showcase-banner">
+      平台最新资产 · 仅供浏览，开始创建项目后这里会显示你的资产
+    </p>
+    <div class="asset-grid">
       <div v-for="item in visibleAssets" :key="item.id" class="card asset-card">
         <div class="asset-cover" :class="{ voice: activeType === 'voice' }">
           <template v-if="activeType === 'voice'">
@@ -92,7 +98,7 @@
               :title="portraitStatusTitle(item)"
             >{{ portraitStatusLabel(item) }}</span>
           </div>
-          <div class="asset-meta dim">{{ dramaTitle(item.drama_id || item.dramaId) }}</div>
+          <div class="asset-meta dim">{{ dramaTitle(item.drama_id || item.dramaId, item) }}</div>
           <CharacterMediaStrip
             v-if="activeType === 'character' && resolveCharacterMedia(item)"
             :char="portraitCharFromAsset(item)"
@@ -105,7 +111,7 @@
             :clickable="!!(resolveCharacterMedia(item)?.preview_images?.length || resolveCharacterMedia(item)?.outfit_previews?.length)"
             @preview="(img) => openCharacterMediaPreview(item, img)"
           />
-          <div v-if="activeType === 'character' && resolveLinkedCharacterId(item)" class="asset-outfit-section">
+          <div v-if="!item.is_showcase && activeType === 'character' && resolveLinkedCharacterId(item)" class="asset-outfit-section">
             <div class="asset-outfit-section-head">
               <span class="asset-outfit-label">造型分组</span>
               <div class="asset-outfit-head-actions">
@@ -142,7 +148,7 @@
             </div>
             <p v-if="!assetHasPrimaryImage(item)" class="dim asset-outfit-hint">请先上传或生成角色基准图</p>
             <p v-else class="dim asset-outfit-hint">
-              每张图可独立「认证人像」；通道2选用已认证图时自动走 asset://
+              每张图可分别「认证·通道2 / 通道10」；对应通道生视频选用已认证图时自动走 asset://
             </p>
             <!-- 角色主图：无造型分组时也是唯一可认证图 -->
             <div
@@ -156,7 +162,7 @@
               <div class="asset-outfit-candidates">
                 <div
                   class="asset-outfit-candidate"
-                  :class="{ 'is-certified': isPortraitActive(item) }"
+                  :class="{ 'is-certified': isProviderPortraitActive(item, 'volcengine') || isProviderPortraitActive(item, 'spark_hub') }"
                 >
                   <button
                     type="button"
@@ -166,50 +172,52 @@
                   >
                     <GridMediaImage :src="resolveCharacterPrimaryPath(item)" :alt="item.name || '主图'" />
                     <span
-                      v-if="isPortraitActive(item)"
+                      v-if="isProviderPortraitActive(item, 'volcengine') || isProviderPortraitActive(item, 'spark_hub')"
                       class="asset-outfit-candidate-badge"
-                    >已认证</span>
+                    >{{ dualCertBadge(item) }}</span>
                     <span
-                      v-else-if="isPortraitProcessing(item)"
+                      v-else-if="isProviderPortraitProcessing(item, 'volcengine') || isProviderPortraitProcessing(item, 'spark_hub')"
                       class="asset-outfit-candidate-badge is-processing"
                     >审核中</span>
                   </button>
-                  <button
-                    v-if="!isPortraitActive(item)"
-                    type="button"
-                    class="btn btn-sm btn-primary asset-outfit-set-default"
-                    :disabled="isPortraitBusy(item)"
-                    @click="certifyPortrait(item)"
-                  >
-                    {{ isPortraitBusy(item) ? '认证中…' : (isPortraitFailed(item) || isPortraitPending(item) ? '重新认证' : '认证人像') }}
-                  </button>
-                  <template v-else>
-                    <button
-                      type="button"
-                      class="btn btn-sm asset-outfit-set-default"
-                      :disabled="isPortraitBusy(item)"
-                      @click="recertifyPortrait(item)"
-                    >
-                      {{ isPortraitBusy(item) ? '认证中…' : '更新认证' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-ghost asset-outfit-set-default"
-                      :disabled="isPortraitBusy(item)"
-                      @click="cancelPortrait(item)"
-                    >
-                      取消认证
-                    </button>
-                  </template>
-                  <button
-                    v-if="isPortraitProcessing(item)"
-                    type="button"
-                    class="btn btn-sm btn-ghost asset-outfit-set-default"
-                    :disabled="isPortraitBusy(item)"
-                    @click="refreshPortraitStatus(item)"
-                  >
-                    刷新状态
-                  </button>
+                  <div class="asset-portrait-channels">
+                    <div class="asset-portrait-channel">
+                      <span class="asset-portrait-channel-label">通道2</span>
+                      <span class="tag asset-portrait-tag" :class="providerPortraitStatusClass(item, 'volcengine')">{{ providerPortraitStatusLabel(item, 'volcengine') }}</span>
+                      <button
+                        v-if="!isProviderPortraitActive(item, 'volcengine')"
+                        type="button"
+                        class="btn btn-sm btn-primary asset-outfit-set-default"
+                        :disabled="isPortraitBusy(item, null, null, 'volcengine')"
+                        @click="certifyPortrait(item, { provider: 'volcengine' })"
+                      >
+                        {{ isPortraitBusy(item, null, null, 'volcengine') ? '认证中…' : (isProviderPortraitFailed(item, 'volcengine') || isProviderPortraitPending(item, 'volcengine') ? '重新认证' : '认证·通道2') }}
+                      </button>
+                      <template v-else>
+                        <button type="button" class="btn btn-sm asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'volcengine')" @click="recertifyPortrait(item, null, null, 'volcengine')">更新</button>
+                        <button type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'volcengine')" @click="cancelPortrait(item, null, null, 'volcengine')">取消</button>
+                      </template>
+                      <button v-if="isProviderPortraitProcessing(item, 'volcengine')" type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'volcengine')" @click="refreshPortraitStatus(item, null, null, 'volcengine')">刷新</button>
+                    </div>
+                    <div class="asset-portrait-channel">
+                      <span class="asset-portrait-channel-label">通道10</span>
+                      <span class="tag asset-portrait-tag" :class="providerPortraitStatusClass(item, 'spark_hub')">{{ providerPortraitStatusLabel(item, 'spark_hub') }}</span>
+                      <button
+                        v-if="!isProviderPortraitActive(item, 'spark_hub')"
+                        type="button"
+                        class="btn btn-sm btn-primary asset-outfit-set-default"
+                        :disabled="isPortraitBusy(item, null, null, 'spark_hub')"
+                        @click="certifyPortrait(item, { provider: 'spark_hub' })"
+                      >
+                        {{ isPortraitBusy(item, null, null, 'spark_hub') ? '认证中…' : (isProviderPortraitFailed(item, 'spark_hub') || isProviderPortraitPending(item, 'spark_hub') ? '重新认证' : '认证·通道10') }}
+                      </button>
+                      <template v-else>
+                        <button type="button" class="btn btn-sm asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'spark_hub')" @click="recertifyPortrait(item, null, null, 'spark_hub')">更新</button>
+                        <button type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'spark_hub')" @click="cancelPortrait(item, null, null, 'spark_hub')">取消</button>
+                      </template>
+                      <button v-if="isProviderPortraitProcessing(item, 'spark_hub')" type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, null, null, 'spark_hub')" @click="refreshPortraitStatus(item, null, null, 'spark_hub')">刷新</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -270,7 +278,7 @@
                     v-for="candidate in outfitCandidates(outfit)"
                     :key="`${outfit.outfit_id}:${candidate.id}`"
                     class="asset-outfit-candidate"
-                    :class="{ 'is-certified': isCandidatePortraitActiveLocal(candidate) }"
+                    :class="{ 'is-certified': isCandidateProviderActive(candidate, 'volcengine') || isCandidateProviderActive(candidate, 'spark_hub') }"
                   >
                     <button
                       type="button"
@@ -280,49 +288,50 @@
                     >
                       <GridMediaImage :src="candidate.url" :alt="candidate.label || outfit.label" />
                       <span
-                        v-if="isCandidatePortraitActiveLocal(candidate)"
+                        v-if="isCandidateProviderActive(candidate, 'volcengine') || isCandidateProviderActive(candidate, 'spark_hub')"
                         class="asset-outfit-candidate-badge"
-                      >已认证</span>
+                      >{{ dualCandidateBadge(candidate) }}</span>
                       <span
-                        v-else-if="candidatePortraitStatusOf(candidate) === 'processing'"
+                        v-else-if="candidateProviderStatusOf(candidate, 'volcengine') === 'processing' || candidateProviderStatusOf(candidate, 'spark_hub') === 'processing'"
                         class="asset-outfit-candidate-badge is-processing"
                       >审核中</span>
                     </button>
-                    <button
-                      v-if="!isCandidatePortraitActiveLocal(candidate)"
-                      type="button"
-                      class="btn btn-sm btn-primary asset-outfit-set-default"
-                      :disabled="!candidate.url || isPortraitBusy(item, outfit.outfit_id, candidate.id)"
-                      @click="certifyPortrait(item, { outfitId: outfit.outfit_id, candidateId: candidate.id })"
-                    >
-                      {{ isPortraitBusy(item, outfit.outfit_id, candidate.id) ? '认证中…' : (isCandidatePortraitFailed(candidate) || isCandidatePortraitPending(candidate) ? '重新认证' : '认证人像') }}
-                    </button>
-                    <template v-else>
-                      <button
-                        type="button"
-                        class="btn btn-sm asset-outfit-set-default"
-                        :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id)"
-                        @click="recertifyPortrait(item, outfit.outfit_id, candidate.id)"
-                      >
-                        {{ isPortraitBusy(item, outfit.outfit_id, candidate.id) ? '认证中…' : '更新认证' }}
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-ghost asset-outfit-set-default"
-                        :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id)"
-                        @click="cancelPortrait(item, outfit.outfit_id, candidate.id)"
-                      >
-                        取消认证
-                      </button>
-                    </template>
-                    <button
-                      v-if="candidatePortraitStatusOf(candidate) === 'processing'"
-                      type="button"
-                      class="btn btn-sm btn-ghost asset-outfit-set-default"
-                      @click="refreshPortraitStatus(item, outfit.outfit_id, candidate.id)"
-                    >
-                      刷新状态
-                    </button>
+                    <div class="asset-portrait-channels">
+                      <div class="asset-portrait-channel">
+                        <span class="asset-portrait-channel-label">通道2</span>
+                        <button
+                          v-if="!isCandidateProviderActive(candidate, 'volcengine')"
+                          type="button"
+                          class="btn btn-sm btn-primary asset-outfit-set-default"
+                          :disabled="!candidate.url || isPortraitBusy(item, outfit.outfit_id, candidate.id, 'volcengine')"
+                          @click="certifyPortrait(item, { outfitId: outfit.outfit_id, candidateId: candidate.id, provider: 'volcengine' })"
+                        >
+                          {{ isPortraitBusy(item, outfit.outfit_id, candidate.id, 'volcengine') ? '认证中…' : (isCandidateProviderFailed(candidate, 'volcengine') || isCandidateProviderPending(candidate, 'volcengine') ? '重新·2' : '认证·2') }}
+                        </button>
+                        <template v-else>
+                          <button type="button" class="btn btn-sm asset-outfit-set-default" :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id, 'volcengine')" @click="recertifyPortrait(item, outfit.outfit_id, candidate.id, 'volcengine')">更新·2</button>
+                          <button type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id, 'volcengine')" @click="cancelPortrait(item, outfit.outfit_id, candidate.id, 'volcengine')">取消·2</button>
+                        </template>
+                        <button v-if="candidateProviderStatusOf(candidate, 'volcengine') === 'processing'" type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" @click="refreshPortraitStatus(item, outfit.outfit_id, candidate.id, 'volcengine')">刷新·2</button>
+                      </div>
+                      <div class="asset-portrait-channel">
+                        <span class="asset-portrait-channel-label">通道10</span>
+                        <button
+                          v-if="!isCandidateProviderActive(candidate, 'spark_hub')"
+                          type="button"
+                          class="btn btn-sm btn-primary asset-outfit-set-default"
+                          :disabled="!candidate.url || isPortraitBusy(item, outfit.outfit_id, candidate.id, 'spark_hub')"
+                          @click="certifyPortrait(item, { outfitId: outfit.outfit_id, candidateId: candidate.id, provider: 'spark_hub' })"
+                        >
+                          {{ isPortraitBusy(item, outfit.outfit_id, candidate.id, 'spark_hub') ? '认证中…' : (isCandidateProviderFailed(candidate, 'spark_hub') || isCandidateProviderPending(candidate, 'spark_hub') ? '重新·10' : '认证·10') }}
+                        </button>
+                        <template v-else>
+                          <button type="button" class="btn btn-sm asset-outfit-set-default" :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id, 'spark_hub')" @click="recertifyPortrait(item, outfit.outfit_id, candidate.id, 'spark_hub')">更新·10</button>
+                          <button type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" :disabled="isPortraitBusy(item, outfit.outfit_id, candidate.id, 'spark_hub')" @click="cancelPortrait(item, outfit.outfit_id, candidate.id, 'spark_hub')">取消·10</button>
+                        </template>
+                        <button v-if="candidateProviderStatusOf(candidate, 'spark_hub') === 'processing'" type="button" class="btn btn-sm btn-ghost asset-outfit-set-default" @click="refreshPortraitStatus(item, outfit.outfit_id, candidate.id, 'spark_hub')">刷新·10</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -353,11 +362,13 @@
         </div>
         <div class="asset-foot">
           <button v-if="activeType !== 'voice'" type="button" class="btn btn-sm" @click="openAssetPreview(item)">预览</button>
-          <button type="button" class="btn btn-sm" @click="openEdit(item)">编辑</button>
-          <button type="button" class="btn btn-sm danger ml-auto" @click="removeAsset(item)">删除</button>
+          <button v-if="!item.is_showcase" type="button" class="btn btn-sm" @click="openEdit(item)">编辑</button>
+          <button v-if="!item.is_showcase" type="button" class="btn btn-sm danger ml-auto" @click="removeAsset(item)">删除</button>
+          <span v-else class="dim asset-showcase-hint ml-auto">平台示例</span>
         </div>
       </div>
     </div>
+    </template>
 
     <div v-if="!initialLoading && hasMoreAssets" class="library-more">
       <button type="button" class="btn btn-sm" @click="loadMoreAssets">
@@ -384,7 +395,7 @@
     </div>
 
     <div v-if="openEditModal" class="modal-overlay" @click.self="closeEdit">
-      <div class="card modal-card">
+      <div class="card modal-card modal-card-wide">
         <h3 class="modal-title">编辑资产</h3>
         <label class="modal-field">
           <span>名称</span>
@@ -395,16 +406,37 @@
           <span>描述</span>
           <textarea v-model="editForm.description" class="textarea" rows="2" />
         </label>
+        <div v-if="editForm.type !== 'voice'" class="modal-field">
+          <span>当前图片</span>
+          <div v-if="editForm.currentCover" class="asset-upload-preview-grid">
+            <div class="asset-upload-preview-item">
+              <img :src="editForm.currentCover" alt="当前图片" />
+              <span class="asset-upload-preview-label">主图</span>
+            </div>
+          </div>
+          <p v-else class="dim asset-create-hint">暂无图片</p>
+        </div>
         <label class="modal-field">
-          <span>{{ editForm.type === 'voice' ? '重新上传 MP3' : '重新上传图片' }}</span>
+          <span>{{ editForm.type === 'voice' ? '重新上传 MP3' : '更换 / 追加图片（可多选）' }}</span>
           <input
             type="file"
             :accept="editForm.type === 'voice' ? '.mp3,audio/mpeg,audio/mp3' : 'image/*'"
+            :multiple="editForm.type !== 'voice'"
             @change="onEditFile"
           />
           <span v-if="editForm.type === 'voice'" class="dim" style="font-size:11px;margin-top:4px;display:block">时长须 3~10 秒；不选文件则保留原音频</span>
-          <span v-else class="dim" style="font-size:11px;margin-top:4px;display:block">不选文件则保留原图片</span>
+          <span v-else class="dim" style="font-size:11px;margin-top:4px;display:block">第一张替换主图；其余按同名新建资产。不选则保留原图</span>
         </label>
+        <div v-if="editPendingFiles.length" class="modal-field">
+          <span>待上传预览（{{ editPendingFiles.length }}）</span>
+          <div class="asset-upload-preview-grid">
+            <div v-for="(entry, idx) in editPendingFiles" :key="entry.id" class="asset-upload-preview-item">
+              <img :src="entry.preview" :alt="entry.file?.name || 'preview'" />
+              <span class="asset-upload-preview-label">{{ idx === 0 ? '替换主图' : '追加' }}</span>
+              <button type="button" class="asset-upload-preview-remove" @click="removeEditPending(entry.id)">×</button>
+            </div>
+          </div>
+        </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-sm" @click="closeEdit">取消</button>
           <button type="button" class="btn btn-primary btn-sm" :disabled="savingEdit" @click="submitEdit">
@@ -414,24 +446,30 @@
       </div>
     </div>
 
-    <div v-if="openCreate" class="modal-overlay" @click.self="openCreate = false">
-      <div class="card modal-card">
+    <div v-if="openCreate" class="modal-overlay" @click.self="closeCreate">
+      <div class="card modal-card modal-card-wide">
         <h3 class="modal-title">添加资产</h3>
         <label class="modal-field">
           <span>分类</span>
-          <select v-model="createForm.type" class="input">
+          <select v-model="createForm.type" class="input" @change="onCreateTypeChange">
             <option v-for="tab in ASSET_CATEGORIES" :key="tab.id" :value="tab.id">{{ tab.label }}</option>
           </select>
         </label>
         <label class="modal-field">
           <span>名称</span>
-          <input v-model="createForm.name" class="input" placeholder="资产名称" />
+          <input
+            v-model="createForm.name"
+            class="input"
+            :placeholder="createForm.type === 'voice' ? '资产名称' : '资产名称（多图时自动加序号）'"
+          />
         </label>
         <label class="modal-field">
           <span>所属项目{{ createForm.type === 'character' ? '' : '（可选）' }}</span>
           <select v-model="createForm.drama_id" class="input">
             <option :value="null">不绑定项目</option>
-            <option v-for="d in dramas" :key="d.id" :value="d.id">{{ d.title }}</option>
+            <option v-for="d in dramas" :key="d.id" :value="d.id">
+              {{ d.title }}{{ d.is_shared_project ? '（共享）' : '' }}
+            </option>
           </select>
           <span v-if="createForm.type === 'character'" class="dim asset-create-hint">视频/图片页「选择角色」只显示已绑定项目的角色，建议必选项目</span>
         </label>
@@ -440,14 +478,34 @@
           <textarea v-model="createForm.description" class="textarea" rows="2" />
         </label>
         <label class="modal-field">
-          <span>{{ createForm.type === 'voice' ? 'MP3 文件' : '图片' }}</span>
-          <input type="file" :accept="createForm.type === 'voice' ? '.mp3,audio/mpeg,audio/mp3' : 'image/*'" @change="onCreateFile" />
+          <span>{{ createForm.type === 'voice' ? 'MP3 文件' : '图片（可多选）' }}</span>
+          <input
+            type="file"
+            :accept="createForm.type === 'voice' ? '.mp3,audio/mpeg,audio/mp3' : 'image/*'"
+            :multiple="createForm.type !== 'voice'"
+            @change="onCreateFile"
+          />
           <span v-if="createForm.type === 'voice'" class="dim" style="font-size:11px;margin-top:4px;display:block">时长须 3~10 秒</span>
+          <span v-else class="dim" style="font-size:11px;margin-top:4px;display:block">可一次选择多张，上传前可预览并移除</span>
         </label>
+        <div v-if="createPendingFiles.length" class="modal-field">
+          <span>预览（{{ createPendingFiles.length }}）</span>
+          <div class="asset-upload-preview-grid">
+            <div v-for="entry in createPendingFiles" :key="entry.id" class="asset-upload-preview-item">
+              <img :src="entry.preview" :alt="entry.file?.name || 'preview'" />
+              <span class="asset-upload-preview-label truncate">{{ entry.file?.name || '图片' }}</span>
+              <button type="button" class="asset-upload-preview-remove" @click="removeCreatePending(entry.id)">×</button>
+            </div>
+          </div>
+        </div>
         <div class="modal-actions">
-          <button type="button" class="btn btn-sm" @click="openCreate = false">取消</button>
+          <button type="button" class="btn btn-sm" @click="closeCreate">取消</button>
           <button type="button" class="btn btn-primary btn-sm" :disabled="creating" @click="submitCreate">
-            {{ creating ? '保存中' : '保存' }}
+            {{ creating
+              ? '保存中'
+              : (createForm.type !== 'voice' && createPendingFiles.length > 1
+                ? `上传 ${createPendingFiles.length} 张`
+                : '保存') }}
           </button>
         </div>
       </div>
@@ -488,13 +546,21 @@ import { toast } from 'vue-sonner'
 
 const { isAdmin } = useAuth()
 
+import { dramaPickerCacheKey } from '~/utils/drama-picker-cache.js'
+
 const GRID_PAGE_SIZE = 48
 const ASSETS_CACHE_PREFIX = 'assets-library-v1'
-const DRAMA_CACHE_KEY = 'assets-library-dramas-lite-v1'
+const DRAMA_CACHE_PREFIX = 'assets-library-dramas-lite-v1'
+const { activeTeamId } = useTeam()
+
+function dramaCacheKey() {
+  return dramaPickerCacheKey(DRAMA_CACHE_PREFIX, activeTeamId.value)
+}
 
 const dramas = ref([])
 const assets = ref([])
 const assetTypeCounts = ref({})
+const showingShowcase = ref(false)
 const initialLoading = ref(true)
 const refreshing = ref(false)
 const syncing = ref(false)
@@ -513,12 +579,15 @@ const createForm = ref({
   drama_id: null,
   file: null,
 })
+const createPendingFiles = ref([])
+const editPendingFiles = ref([])
 const editForm = ref({
   id: null,
   type: 'character',
   name: '',
   description: '',
   file: null,
+  currentCover: '',
 })
 const imageViewer = ref({
   open: false,
@@ -549,7 +618,7 @@ const outfitImageModal = ref({
 function assetsCacheKey() {
   const dramaId = parseDramaFilter(selectedDramaId.value) || 'all'
   const q = keyword.value.trim() || ''
-  return `${ASSETS_CACHE_PREFIX}:${activeType.value}:${dramaId}:${q}`
+  return `${ASSETS_CACHE_PREFIX}:team:${activeTeamId.value ?? 'none'}:${activeType.value}:${dramaId}:${q}`
 }
 
 function restoreAssetsCache() {
@@ -580,7 +649,7 @@ function persistAssetsCache() {
 
 function restoreDramaCache() {
   try {
-    const raw = sessionStorage.getItem(DRAMA_CACHE_KEY)
+    const raw = sessionStorage.getItem(dramaCacheKey())
     if (!raw) return false
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed.items) || !parsed.items.length) return false
@@ -593,7 +662,7 @@ function restoreDramaCache() {
 
 function persistDramaCache() {
   try {
-    sessionStorage.setItem(DRAMA_CACHE_KEY, JSON.stringify({
+    sessionStorage.setItem(dramaCacheKey(), JSON.stringify({
       items: dramas.value,
       savedAt: Date.now(),
     }))
@@ -645,7 +714,8 @@ function normalizePath(raw) {
   return String(raw || '').replace(/^\/+/, '')
 }
 
-function dramaTitle(id) {
+function dramaTitle(id, item = null) {
+  if (item?.drama_title || item?.dramaTitle) return item.drama_title || item.dramaTitle
   if (!id) return '跨项目资产'
   return dramas.value.find(d => d.id === id)?.title || `项目 #${id}`
 }
@@ -679,44 +749,141 @@ function resolveLinkedCharacterId(item) {
   return null
 }
 
-function portraitStatusOf(item) {
+
+function normalizePortraitProvider(provider) {
+  const raw = String(provider || 'volcengine').trim().toLowerCase()
+  if (raw === 'spark_hub' || raw === 'spark-hub' || raw === 'shanghaiopc' || raw === '10' || raw === 'channel10') return 'spark_hub'
+  return 'volcengine'
+}
+
+function providerChannelLabel(provider) {
+  return normalizePortraitProvider(provider) === 'spark_hub' ? '通道10星火' : '通道2方舟'
+}
+
+function portraitStatusOf(item, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  if (p === 'spark_hub') return String(item?.spark_hub_asset_status ?? item?.sparkHubAssetStatus ?? '').toLowerCase()
   return String(item?.seedance_asset_status ?? item?.seedanceAssetStatus ?? '').toLowerCase()
 }
 
-function hasPortraitAsset(item) {
+function hasPortraitAsset(item, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  if (p === 'spark_hub') return !!(item?.spark_hub_asset_id || item?.sparkHubAssetId)
   return !!(item?.seedance_asset_id || item?.seedanceAssetId)
 }
 
+function isProviderPortraitActive(item, provider = 'volcengine') {
+  return portraitStatusOf(item, provider) === 'active' && hasPortraitAsset(item, provider)
+}
+
+function isProviderPortraitProcessing(item, provider = 'volcengine') {
+  return portraitStatusOf(item, provider) === 'processing'
+}
+
+function isProviderPortraitFailed(item, provider = 'volcengine') {
+  return portraitStatusOf(item, provider) === 'failed'
+}
+
+function isProviderPortraitPending(item, provider = 'volcengine') {
+  const st = portraitStatusOf(item, provider)
+  return st === 'pending' || (hasPortraitAsset(item, provider) && !st)
+}
+
+function providerPortraitStatusLabel(item, provider = 'volcengine') {
+  if (isPortraitBusy(item, null, null, provider) && isProviderPortraitProcessing(item, provider)) return '认证中'
+  if (isProviderPortraitActive(item, provider)) return '已认证'
+  if (isProviderPortraitProcessing(item, provider)) return '审核中'
+  if (isProviderPortraitFailed(item, provider)) return '失败'
+  if (isProviderPortraitPending(item, provider)) return '需重认'
+  return '未认证'
+}
+
+function providerPortraitStatusClass(item, provider = 'volcengine') {
+  if (isProviderPortraitActive(item, provider)) return 'tag-success'
+  if (isProviderPortraitProcessing(item, provider) || isPortraitBusy(item, null, null, provider)) return 'tag-accent'
+  if (isProviderPortraitFailed(item, provider)) return 'tag-error'
+  return ''
+}
+
+function dualCertBadge(item) {
+  const a = isProviderPortraitActive(item, 'volcengine')
+  const b = isProviderPortraitActive(item, 'spark_hub')
+  if (a && b) return '2+10已认证'
+  if (a) return '通2已认证'
+  if (b) return '通10已认证'
+  return '已认证'
+}
+
+function dualCandidateBadge(candidate) {
+  const a = isCandidateProviderActive(candidate, 'volcengine')
+  const b = isCandidateProviderActive(candidate, 'spark_hub')
+  if (a && b) return '2+10已认证'
+  if (a) return '通2已认证'
+  if (b) return '通10已认证'
+  return '已认证'
+}
+
+function candidateProviderStatusOf(candidate, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  if (p === 'spark_hub') return String(candidate?.spark_hub_asset_status ?? candidate?.sparkHubAssetStatus ?? '').toLowerCase()
+  return String(candidate?.seedance_asset_status ?? candidate?.seedanceAssetStatus ?? '').toLowerCase()
+}
+
+function isCandidateProviderActive(candidate, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  const status = candidateProviderStatusOf(candidate, p)
+  const assetId = p === 'spark_hub'
+    ? (candidate?.spark_hub_asset_id || candidate?.sparkHubAssetId)
+    : (candidate?.seedance_asset_id || candidate?.seedanceAssetId)
+  return status === 'active' && !!assetId
+}
+
+function isCandidateProviderFailed(candidate, provider = 'volcengine') {
+  return candidateProviderStatusOf(candidate, provider) === 'failed'
+}
+
+function isCandidateProviderPending(candidate, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  const st = candidateProviderStatusOf(candidate, p)
+  const assetId = p === 'spark_hub'
+    ? (candidate?.spark_hub_asset_id || candidate?.sparkHubAssetId)
+    : (candidate?.seedance_asset_id || candidate?.seedanceAssetId)
+  return st === 'pending' || (!!assetId && !st)
+}
+
+
 function isPortraitActive(item) {
-  return portraitStatusOf(item) === 'active' && hasPortraitAsset(item)
+  return isProviderPortraitActive(item, 'volcengine') || isProviderPortraitActive(item, 'spark_hub')
 }
 
 function isPortraitProcessing(item) {
-  return portraitStatusOf(item) === 'processing'
+  return isProviderPortraitProcessing(item, 'volcengine') || isProviderPortraitProcessing(item, 'spark_hub')
 }
 
 function isPortraitFailed(item) {
-  return portraitStatusOf(item) === 'failed'
+  return isProviderPortraitFailed(item, 'volcengine') || isProviderPortraitFailed(item, 'spark_hub')
 }
 
 function isPortraitPending(item) {
-  const s = portraitStatusOf(item)
-  return s === 'pending' || (hasPortraitAsset(item) && !s)
+  return isProviderPortraitPending(item, 'volcengine') || isProviderPortraitPending(item, 'spark_hub')
 }
 
 function primaryPortraitStatusLabel(item) {
-  if (isPortraitBusy(item) && isPortraitProcessing(item)) return '认证中'
-  if (isPortraitActive(item)) return '已认证'
-  if (isPortraitProcessing(item)) return '审核中'
-  if (isPortraitFailed(item)) return '认证失败'
-  if (isPortraitPending(item)) return '需重新认证'
+  const a = isProviderPortraitActive(item, 'volcengine')
+  const b = isProviderPortraitActive(item, 'spark_hub')
+  if (a && b) return '2+10已认证'
+  if (a) return '通2已认证'
+  if (b) return '通10已认证'
+  if (isProviderPortraitProcessing(item, 'volcengine') || isProviderPortraitProcessing(item, 'spark_hub')) return '审核中'
+  if (isProviderPortraitFailed(item, 'volcengine') || isProviderPortraitFailed(item, 'spark_hub')) return '认证失败'
+  if (isProviderPortraitPending(item, 'volcengine') || isProviderPortraitPending(item, 'spark_hub')) return '需重新认证'
   return '未认证'
 }
 
 function primaryPortraitStatusClass(item) {
-  if (isPortraitActive(item)) return 'tag-success'
-  if (isPortraitProcessing(item) || isPortraitBusy(item)) return 'tag-accent'
-  if (isPortraitFailed(item)) return 'tag-error'
+  if (isProviderPortraitActive(item, 'volcengine') || isProviderPortraitActive(item, 'spark_hub')) return 'tag-success'
+  if (isProviderPortraitProcessing(item, 'volcengine') || isProviderPortraitProcessing(item, 'spark_hub') || isPortraitBusy(item)) return 'tag-accent'
+  if (isProviderPortraitFailed(item, 'volcengine') || isProviderPortraitFailed(item, 'spark_hub')) return 'tag-error'
   return ''
 }
 
@@ -749,7 +916,7 @@ function portraitStatusTitle(item) {
   const id = item?.seedance_asset_id || item?.seedanceAssetId
   if (isPortraitActive(item) && id) return `角色主图已认证：asset://${id}`
   if (isPortraitPending(item)) return '主图已变更，请重新认证或取消以腾出配额'
-  return '对造型分组内每张图独立认证；通道2选用已认证图时走 asset://'
+  return '对造型分组内每张图分别认证通道2/10；对应通道生视频选用已认证图时走 asset://'
 }
 
 function outfitCandidates(outfit) {
@@ -784,17 +951,18 @@ function openPrimaryImagePreview(item) {
   })
 }
 
-function isPortraitBusy(item, outfitId = null, candidateId = null) {
+function isPortraitBusy(item, outfitId = null, candidateId = null, provider = 'volcengine') {
   const charId = resolveLinkedCharacterId(item)
   if (!charId) return false
-  const key = portraitPendingKey(charId, outfitId, candidateId)
+  const key = portraitPendingKey(charId, outfitId, candidateId, provider)
   return pendingPortraitIds.value.includes(key)
 }
 
-function portraitPendingKey(charId, outfitId = null, candidateId = null) {
-  if (outfitId && candidateId) return `${charId}:outfit:${outfitId}:cand:${candidateId}`
-  if (outfitId) return `${charId}:outfit:${outfitId}`
-  return String(charId)
+function portraitPendingKey(charId, outfitId = null, candidateId = null, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  if (outfitId && candidateId) return `${charId}:${p}:outfit:${outfitId}:cand:${candidateId}`
+  if (outfitId) return `${charId}:${p}:outfit:${outfitId}`
+  return `${charId}:${p}`
 }
 
 function portraitCharFromAsset(item) {
@@ -810,6 +978,10 @@ function portraitCharFromAsset(item) {
     seedance_asset_status: item?.seedance_asset_status || item?.seedanceAssetStatus,
     seedanceAssetId: item?.seedance_asset_id || item?.seedanceAssetId,
     seedanceAssetStatus: item?.seedance_asset_status || item?.seedanceAssetStatus,
+    spark_hub_asset_id: item?.spark_hub_asset_id || item?.sparkHubAssetId,
+    spark_hub_asset_status: item?.spark_hub_asset_status || item?.sparkHubAssetStatus,
+    sparkHubAssetId: item?.spark_hub_asset_id || item?.sparkHubAssetId,
+    sparkHubAssetStatus: item?.spark_hub_asset_status || item?.sparkHubAssetStatus,
     character_media: media,
     characterMedia: media,
   }
@@ -890,6 +1062,14 @@ function patchAssetPortraitFields(item, patch, outfitId = null, candidateId = nu
     if (patch.seedance_asset_id !== undefined) item.seedanceAssetId = patch.seedance_asset_id
     if (patch.seedance_asset_group_id !== undefined) item.seedanceAssetGroupId = patch.seedance_asset_group_id
     if (patch.seedance_asset_status !== undefined) item.seedanceAssetStatus = patch.seedance_asset_status
+    if (patch.spark_hub_asset_id !== undefined) {
+      item.spark_hub_asset_id = patch.spark_hub_asset_id
+      item.sparkHubAssetId = patch.spark_hub_asset_id
+    }
+    if (patch.spark_hub_asset_status !== undefined) {
+      item.spark_hub_asset_status = patch.spark_hub_asset_status
+      item.sparkHubAssetStatus = patch.spark_hub_asset_status
+    }
     return
   }
   const media = item.character_media || item.characterMedia
@@ -912,6 +1092,17 @@ function patchAssetPortraitFields(item, patch, outfitId = null, candidateId = nu
       if (patch.seedance_certified_url !== undefined) {
         cand.seedance_certified_url = patch.seedance_certified_url
       }
+      if (patch.spark_hub_asset_id !== undefined) {
+        cand.spark_hub_asset_id = patch.spark_hub_asset_id
+        cand.sparkHubAssetId = patch.spark_hub_asset_id
+      }
+      if (patch.spark_hub_asset_status !== undefined) {
+        cand.spark_hub_asset_status = patch.spark_hub_asset_status
+        cand.sparkHubAssetStatus = patch.spark_hub_asset_status
+      }
+      if (patch.spark_hub_certified_url !== undefined) {
+        cand.spark_hub_certified_url = patch.spark_hub_certified_url
+      }
     }
   }
   if (patch.seedance_asset_id !== undefined) {
@@ -921,6 +1112,14 @@ function patchAssetPortraitFields(item, patch, outfitId = null, candidateId = nu
   if (patch.seedance_asset_status !== undefined) {
     target.seedance_asset_status = patch.seedance_asset_status
     target.seedanceAssetStatus = patch.seedance_asset_status
+  }
+  if (patch.spark_hub_asset_id !== undefined) {
+    target.spark_hub_asset_id = patch.spark_hub_asset_id
+    target.sparkHubAssetId = patch.spark_hub_asset_id
+  }
+  if (patch.spark_hub_asset_status !== undefined) {
+    target.spark_hub_asset_status = patch.spark_hub_asset_status
+    target.sparkHubAssetStatus = patch.spark_hub_asset_status
   }
   if (patch.seedance_asset_group_id !== undefined) {
     item.seedance_asset_group_id = patch.seedance_asset_group_id
@@ -940,6 +1139,9 @@ function applyOutfitListFromResponse(item, outfits) {
     seedance_asset_id: o.seedance_asset_id ?? o.seedanceAssetId ?? null,
     seedance_asset_status: o.seedance_asset_status ?? o.seedanceAssetStatus ?? null,
     seedance_certified_url: o.seedance_certified_url ?? o.seedanceCertifiedUrl ?? null,
+    spark_hub_asset_id: o.spark_hub_asset_id ?? o.sparkHubAssetId ?? null,
+    spark_hub_asset_status: o.spark_hub_asset_status ?? o.sparkHubAssetStatus ?? null,
+    spark_hub_certified_url: o.spark_hub_certified_url ?? o.sparkHubCertifiedUrl ?? null,
     candidates: (o.candidates || []).map(c => ({
       id: c.id,
       url: c.url,
@@ -949,6 +1151,9 @@ function applyOutfitListFromResponse(item, outfits) {
       seedance_asset_id: c.seedance_asset_id ?? c.seedanceAssetId ?? null,
       seedance_asset_status: c.seedance_asset_status ?? c.seedanceAssetStatus ?? null,
       seedance_certified_url: c.seedance_certified_url ?? c.seedanceCertifiedUrl ?? null,
+      spark_hub_asset_id: c.spark_hub_asset_id ?? c.sparkHubAssetId ?? null,
+      spark_hub_asset_status: c.spark_hub_asset_status ?? c.sparkHubAssetStatus ?? null,
+      spark_hub_certified_url: c.spark_hub_certified_url ?? c.sparkHubCertifiedUrl ?? null,
     })),
   }))
   media.outfit_previews = mapped
@@ -960,11 +1165,14 @@ async function certifyPortrait(item, {
   outfitId = null,
   candidateId = null,
   skipConfirm = false,
+  provider = 'volcengine',
 } = {}) {
+  const p = normalizePortraitProvider(provider)
+  const channel = providerChannelLabel(p)
   if (!skipConfirm) {
     const tip = outfitId
-      ? '将提交该图到方舟虚拟人像审核，占用素材资产配额。确认？'
-      : '将提交角色主图到方舟审核，占用素材资产配额。确认？'
+      ? `将提交该图到${channel}人像审核。确认？`
+      : `将提交角色主图到${channel}审核。确认？`
     if (!confirm(tip)) return
   }
   const charId = resolveLinkedCharacterId(item)
@@ -990,62 +1198,90 @@ async function certifyPortrait(item, {
       return
     }
   }
-  const busyKey = portraitPendingKey(charId, outfitId, candidateId)
+  const busyKey = portraitPendingKey(charId, outfitId, candidateId, p)
   if (pendingPortraitIds.value.includes(busyKey)) return
   pendingPortraitIds.value = [...pendingPortraitIds.value, busyKey]
-  patchAssetPortraitFields(item, { seedance_asset_status: 'processing' }, outfitId, candidateId)
+  const processingPatch = p === 'spark_hub'
+    ? { spark_hub_asset_status: 'processing' }
+    : { seedance_asset_status: 'processing' }
+  patchAssetPortraitFields(item, processingPatch, outfitId, candidateId)
   try {
     const res = await portraitAPI.syncAsset(charId, {
       force,
+      provider: p,
       ...(outfitId ? { outfit_id: outfitId } : {}),
       ...(candidateId ? { candidate_id: candidateId } : {}),
     })
-    patchAssetPortraitFields(item, {
-      seedance_asset_id: res?.seedance_asset_id || null,
-      seedance_asset_group_id: res?.seedance_asset_group_id || null,
-      seedance_asset_status: res?.seedance_asset_status || 'processing',
-    }, outfitId, candidateId || res?.candidate_id)
-    applyOutfitListFromResponse(item, res?.outfits)
-    if (res?.skipped) {
-      toast.success('已在方舟素材库（跳过重复提交）')
-    } else if (res?.seedance_asset_status === 'active') {
-      toast.success('人像认证成功')
+    if (p === 'spark_hub') {
+      patchAssetPortraitFields(item, {
+        spark_hub_asset_id: res?.spark_hub_asset_id || null,
+        spark_hub_asset_status: res?.spark_hub_asset_status || 'processing',
+      }, outfitId, candidateId || res?.candidate_id)
     } else {
-      toast.success('已提交认证，审核中…')
-      startPortraitPoll(item, charId, outfitId, candidateId || res?.candidate_id)
+      patchAssetPortraitFields(item, {
+        seedance_asset_id: res?.seedance_asset_id || null,
+        seedance_asset_group_id: res?.seedance_asset_group_id || null,
+        seedance_asset_status: res?.seedance_asset_status || 'processing',
+      }, outfitId, candidateId || res?.candidate_id)
+    }
+    applyOutfitListFromResponse(item, res?.outfits)
+    const status = p === 'spark_hub' ? res?.spark_hub_asset_status : res?.seedance_asset_status
+    if (res?.skipped) {
+      toast.success(`已在${channel}（跳过重复提交）`)
+    } else if (status === 'active') {
+      toast.success(`${channel}人像认证成功`)
+    } else {
+      toast.success(`已提交${channel}认证，审核中…`)
+      startPortraitPoll(item, charId, outfitId, candidateId || res?.candidate_id, p)
     }
   } catch (e) {
-    patchAssetPortraitFields(item, { seedance_asset_status: 'failed' }, outfitId, candidateId)
+    const failPatch = p === 'spark_hub'
+      ? { spark_hub_asset_status: 'failed' }
+      : { seedance_asset_status: 'failed' }
+    patchAssetPortraitFields(item, failPatch, outfitId, candidateId)
     toast.error(e?.message || '认证失败')
   } finally {
     pendingPortraitIds.value = pendingPortraitIds.value.filter(id => id !== busyKey)
   }
 }
 
-async function recertifyPortrait(item, outfitId = null, candidateId = null) {
-  if (!confirm('将重新提交该图到方舟素材库（可能占用新的素材资产配额）。继续？')) return
-  await certifyPortrait(item, { force: true, outfitId, candidateId, skipConfirm: true })
+async function recertifyPortrait(item, outfitId = null, candidateId = null, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  if (!confirm(`将重新提交该图到${providerChannelLabel(p)}（通道2可能占用新的素材资产配额）。继续？`)) return
+  await certifyPortrait(item, { force: true, outfitId, candidateId, skipConfirm: true, provider: p })
 }
 
-async function cancelPortrait(item, outfitId = null, candidateId = null) {
+async function cancelPortrait(item, outfitId = null, candidateId = null, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
   const charId = resolveLinkedCharacterId(item)
   if (!charId) return
-  if (!confirm('取消认证会删除方舟侧素材并腾出权益包配额。确定？')) return
-  const busyKey = portraitPendingKey(charId, outfitId, candidateId)
+  const tip = p === 'spark_hub'
+    ? '取消通道10认证会清空本站星火资产绑定（上游无删除接口）。确定？'
+    : '取消认证会删除方舟侧素材并腾出权益包配额。确定？'
+  if (!confirm(tip)) return
+  const busyKey = portraitPendingKey(charId, outfitId, candidateId, p)
   if (pendingPortraitIds.value.includes(busyKey)) return
   pendingPortraitIds.value = [...pendingPortraitIds.value, busyKey]
   try {
     const res = await portraitAPI.cancelAsset(charId, {
+      provider: p,
       ...(outfitId ? { outfit_id: outfitId } : {}),
       ...(candidateId ? { candidate_id: candidateId } : {}),
     })
-    patchAssetPortraitFields(item, {
-      seedance_asset_id: null,
-      seedance_asset_group_id: res?.seedance_asset_group_id ?? null,
-      seedance_asset_status: null,
-    }, outfitId, candidateId)
+    if (p === 'spark_hub') {
+      patchAssetPortraitFields(item, {
+        spark_hub_asset_id: null,
+        spark_hub_asset_status: null,
+      }, outfitId, candidateId)
+    } else {
+      patchAssetPortraitFields(item, {
+        seedance_asset_id: null,
+        seedance_asset_group_id: res?.seedance_asset_group_id ?? null,
+        seedance_asset_status: null,
+      }, outfitId, candidateId)
+    }
     applyOutfitListFromResponse(item, res?.outfits)
-    toast.success('已取消认证并释放配额')
+    toast.success(p === 'spark_hub' ? '已取消通道10认证' : '已取消认证并释放配额')
   } catch (e) {
     toast.error(e?.message || '取消失败')
   } finally {
@@ -1053,51 +1289,71 @@ async function cancelPortrait(item, outfitId = null, candidateId = null) {
   }
 }
 
-async function refreshPortraitStatus(item, outfitId = null, candidateId = null) {
+async function refreshPortraitStatus(item, outfitId = null, candidateId = null, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
   const charId = resolveLinkedCharacterId(item)
   if (!charId) return
   try {
     const res = await portraitAPI.assetStatus(charId, {
+      provider: p,
       ...(outfitId ? { outfit_id: outfitId } : {}),
       ...(candidateId ? { candidate_id: candidateId } : {}),
     })
-    patchAssetPortraitFields(item, {
-      seedance_asset_id: res?.seedance_asset_id || null,
-      seedance_asset_status: res?.seedance_asset_status || null,
-    }, outfitId, candidateId)
+    if (p === 'spark_hub') {
+      patchAssetPortraitFields(item, {
+        spark_hub_asset_id: res?.spark_hub_asset_id || null,
+        spark_hub_asset_status: res?.spark_hub_asset_status || null,
+      }, outfitId, candidateId)
+    } else {
+      patchAssetPortraitFields(item, {
+        seedance_asset_id: res?.seedance_asset_id || null,
+        seedance_asset_status: res?.seedance_asset_status || null,
+      }, outfitId, candidateId)
+    }
     applyOutfitListFromResponse(item, res?.outfits)
-    if (res?.seedance_asset_status === 'active') toast.success('认证已通过')
-    else if (res?.seedance_asset_status === 'failed') toast.error(res?.failed_reason || '认证未通过')
+    const status = p === 'spark_hub' ? res?.spark_hub_asset_status : res?.seedance_asset_status
+    if (status === 'active') toast.success('认证已通过')
+    else if (status === 'failed') toast.error(res?.failed_reason || '认证未通过')
     else toast.message('仍在审核中')
   } catch (e) {
     toast.error(e?.message || '刷新失败')
   }
 }
 
-function startPortraitPoll(item, charId, outfitId = null, candidateId = null) {
-  const key = portraitPendingKey(charId, outfitId, candidateId)
+function startPortraitPoll(item, charId, outfitId = null, candidateId = null, provider = 'volcengine') {
+  const p = normalizePortraitProvider(provider)
+  const key = portraitPendingKey(charId, outfitId, candidateId, p)
   if (portraitPollTimers.has(key)) return
   let tries = 0
   const timer = setInterval(async () => {
     tries += 1
     try {
       const res = await portraitAPI.assetStatus(charId, {
+        provider: p,
         ...(outfitId ? { outfit_id: outfitId } : {}),
         ...(candidateId ? { candidate_id: candidateId } : {}),
       })
-      patchAssetPortraitFields(item, {
-        seedance_asset_id: res?.seedance_asset_id || null,
-        seedance_asset_status: res?.seedance_asset_status || null,
-      }, outfitId, candidateId)
+      if (p === 'spark_hub') {
+        patchAssetPortraitFields(item, {
+          spark_hub_asset_id: res?.spark_hub_asset_id || null,
+          spark_hub_asset_status: res?.spark_hub_asset_status || null,
+        }, outfitId, candidateId)
+      } else {
+        patchAssetPortraitFields(item, {
+          seedance_asset_id: res?.seedance_asset_id || null,
+          seedance_asset_status: res?.seedance_asset_status || null,
+        }, outfitId, candidateId)
+      }
       applyOutfitListFromResponse(item, res?.outfits)
-      if (res?.seedance_asset_status === 'active') {
+      const status = p === 'spark_hub' ? res?.spark_hub_asset_status : res?.seedance_asset_status
+      if (status === 'active') {
         clearInterval(timer)
         portraitPollTimers.delete(key)
-        toast.success('人像认证成功')
-      } else if (res?.seedance_asset_status === 'failed' || tries >= 40) {
+        toast.success(`${providerChannelLabel(p)}人像认证成功`)
+      } else if (status === 'failed' || tries >= 40) {
         clearInterval(timer)
         portraitPollTimers.delete(key)
-        if (res?.seedance_asset_status === 'failed') {
+        if (status === 'failed') {
           toast.error(res?.failed_reason || '人像认证失败')
         }
       }
@@ -1420,15 +1676,38 @@ async function loadAssets({ silent = false } = {}) {
   refreshing.value = true
   try {
     const dramaId = parseDramaFilter(selectedDramaId.value)
+    const q = keyword.value.trim() || undefined
     const { items, counts } = await assetAPI.listWithCounts({
       drama_id: dramaId || undefined,
       type: activeType.value,
-      q: keyword.value.trim() || undefined,
+      q,
     })
-    assets.value = items || []
-    assetTypeCounts.value = counts || {}
+    let nextItems = items || []
+    let nextCounts = counts || {}
+    let fromShowcase = false
+
+    if (!nextItems.length && !dramaId && !q) {
+      const showcase = await assetAPI.showcase({
+        type: activeType.value,
+        limit: 48,
+        offset: 0,
+      })
+      const showcaseItems = (showcase?.items || []).map((row) => ({
+        ...row,
+        is_showcase: true,
+      }))
+      if (showcaseItems.length) {
+        nextItems = showcaseItems
+        nextCounts = showcase?.counts || nextCounts
+        fromShowcase = true
+      }
+    }
+
+    showingShowcase.value = fromShowcase
+    assets.value = nextItems
+    assetTypeCounts.value = nextCounts
     resetVisibleCount()
-    persistAssetsCache()
+    if (!fromShowcase) persistAssetsCache()
     prefetchVisibleAssetMedia()
   } catch (e) {
     if (!assets.value.length) toast.error(e?.message || '加载资产失败')
@@ -1456,28 +1735,117 @@ async function syncDrama() {
   }
 }
 
+function clearPendingList(listRef) {
+  for (const entry of listRef.value || []) {
+    if (entry?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(entry.preview)
+  }
+  listRef.value = []
+}
+
+function makePendingEntries(fileList) {
+  return Array.from(fileList || [])
+    .filter((f) => f && String(f.type || '').startsWith('image/'))
+    .map((file) => ({
+      id: `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      file,
+      preview: URL.createObjectURL(file),
+    }))
+}
+
+function onCreateTypeChange() {
+  clearPendingList(createPendingFiles)
+  createForm.value.file = null
+}
+
 function onCreateFile(event) {
-  createForm.value.file = event?.target?.files?.[0] || null
+  const input = event?.target
+  const files = input?.files
+  if (createForm.value.type === 'voice') {
+    clearPendingList(createPendingFiles)
+    createForm.value.file = files?.[0] || null
+    return
+  }
+  clearPendingList(createPendingFiles)
+  createPendingFiles.value = makePendingEntries(files)
+  createForm.value.file = createPendingFiles.value[0]?.file || null
+  if (input) input.value = ''
+}
+
+function removeCreatePending(id) {
+  const idx = createPendingFiles.value.findIndex((item) => item.id === id)
+  if (idx < 0) return
+  const [entry] = createPendingFiles.value.splice(idx, 1)
+  if (entry?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(entry.preview)
+  createForm.value.file = createPendingFiles.value[0]?.file || null
 }
 
 function onEditFile(event) {
-  editForm.value.file = event?.target?.files?.[0] || null
+  const input = event?.target
+  const files = input?.files
+  if (editForm.value.type === 'voice') {
+    clearPendingList(editPendingFiles)
+    editForm.value.file = files?.[0] || null
+    return
+  }
+  clearPendingList(editPendingFiles)
+  editPendingFiles.value = makePendingEntries(files)
+  editForm.value.file = editPendingFiles.value[0]?.file || null
+  if (input) input.value = ''
+}
+
+function removeEditPending(id) {
+  const idx = editPendingFiles.value.findIndex((item) => item.id === id)
+  if (idx < 0) return
+  const [entry] = editPendingFiles.value.splice(idx, 1)
+  if (entry?.preview?.startsWith?.('blob:')) URL.revokeObjectURL(entry.preview)
+  editForm.value.file = editPendingFiles.value[0]?.file || null
+}
+
+function resolveEditCoverDisplay(item) {
+  const path = resolveAssetCoverPath(item)
+  if (!path) return ''
+  try {
+    return mediaDisplayUrl(path) || ('/' + normalizePath(path))
+  } catch {
+    return '/' + normalizePath(path)
+  }
 }
 
 function openEdit(item) {
+  clearPendingList(editPendingFiles)
   editForm.value = {
     id: item.id,
     type: item.type,
     name: item.name || '',
     description: item.description || '',
     file: null,
+    currentCover: item.type === 'voice' ? '' : resolveEditCoverDisplay(item),
   }
   openEditModal.value = true
 }
 
 function closeEdit() {
   openEditModal.value = false
-  editForm.value = { id: null, type: 'character', name: '', description: '', file: null }
+  clearPendingList(editPendingFiles)
+  editForm.value = { id: null, type: 'character', name: '', description: '', file: null, currentCover: '' }
+}
+
+function closeCreate() {
+  openCreate.value = false
+  clearPendingList(createPendingFiles)
+  createForm.value = {
+    type: activeType.value,
+    name: '',
+    description: '',
+    drama_id: selectedDramaId.value || null,
+    file: null,
+  }
+}
+
+function numberedAssetName(base, index, total) {
+  const name = String(base || '').trim() || '未命名资产'
+  if (total <= 1) return name
+  return `${name}-${index + 1}`
 }
 
 async function submitEdit() {
@@ -1499,14 +1867,41 @@ async function submitEdit() {
       })
       if (updated?.id) assetId = updated.id
     }
-    if (editForm.value.file) {
-      const form = new FormData()
-      form.append('file', editForm.value.file)
-      const res = await assetAPI.uploadToAsset(assetId, form)
-      if (res?.oss_warning) {
-        toast.warning(`图片已保存，云端同步失败：${res.oss_warning}`)
+
+    if (editForm.value.type === 'voice') {
+      if (editForm.value.file) {
+        const form = new FormData()
+        form.append('file', editForm.value.file)
+        const res = await assetAPI.uploadToAsset(assetId, form)
+        if (res?.oss_warning) toast.warning(`音频已保存，云端同步失败：${res.oss_warning}`)
       }
+    } else if (editPendingFiles.value.length) {
+      const primary = editPendingFiles.value[0]
+      const form = new FormData()
+      form.append('file', primary.file)
+      const res = await assetAPI.uploadToAsset(assetId, form)
+      if (res?.oss_warning) toast.warning(`图片已保存，云端同步失败：${res.oss_warning}`)
+
+      const extras = editPendingFiles.value.slice(1)
+      let extraOk = 0
+      for (let i = 0; i < extras.length; i++) {
+        const entry = extras[i]
+        const formExtra = new FormData()
+        formExtra.append('file', entry.file)
+        formExtra.append('type', editForm.value.type)
+        formExtra.append('name', numberedAssetName(editForm.value.name, i + 1, extras.length + 1))
+        if (editForm.value.description) formExtra.append('description', editForm.value.description.trim())
+        const dramaId = original?.drama_id ?? original?.dramaId
+        if (dramaId) formExtra.append('drama_id', String(dramaId))
+        await assetAPI.upload(formExtra)
+        extraOk += 1
+      }
+      toast.success(extraOk > 0 ? `主图已更新，并追加 ${extraOk} 张` : '资产已更新')
+      closeEdit()
+      await loadAssets()
+      return
     }
+
     toast.success('资产已更新')
     closeEdit()
     await loadAssets()
@@ -1526,9 +1921,12 @@ async function submitCreate() {
     toast.warning('请上传 MP3 文件')
     return
   }
+  if (createForm.value.type !== 'voice' && !createPendingFiles.value.length && !createForm.value.file) {
+    // allow metadata-only create
+  }
   creating.value = true
   try {
-    if (createForm.value.file) {
+    if (createForm.value.type === 'voice') {
       const form = new FormData()
       form.append('file', createForm.value.file)
       form.append('type', createForm.value.type)
@@ -1536,6 +1934,25 @@ async function submitCreate() {
       if (createForm.value.description) form.append('description', createForm.value.description.trim())
       if (createForm.value.drama_id) form.append('drama_id', String(createForm.value.drama_id))
       await assetAPI.upload(form)
+      toast.success('资产已添加')
+    } else if (createPendingFiles.value.length) {
+      let ok = 0
+      let lastWarn = ''
+      const total = createPendingFiles.value.length
+      for (let i = 0; i < total; i++) {
+        const entry = createPendingFiles.value[i]
+        const form = new FormData()
+        form.append('file', entry.file)
+        form.append('type', createForm.value.type)
+        form.append('name', numberedAssetName(createForm.value.name, i, total))
+        if (createForm.value.description) form.append('description', createForm.value.description.trim())
+        if (createForm.value.drama_id) form.append('drama_id', String(createForm.value.drama_id))
+        const res = await assetAPI.upload(form)
+        if (res?.oss_warning) lastWarn = res.oss_warning
+        ok += 1
+      }
+      toast.success(ok > 1 ? `已上传 ${ok} 张资产图` : '资产已添加')
+      if (lastWarn) toast.warning(`部分图片云端同步失败：${lastWarn}`)
     } else {
       await assetAPI.create({
         type: createForm.value.type,
@@ -1543,10 +1960,9 @@ async function submitCreate() {
         description: createForm.value.description.trim() || undefined,
         drama_id: createForm.value.drama_id || undefined,
       })
+      toast.success('资产已添加')
     }
-    toast.success('资产已添加')
-    openCreate.value = false
-    createForm.value = { type: activeType.value, name: '', description: '', drama_id: selectedDramaId.value, file: null }
+    closeCreate()
     await loadAssets()
   } catch (e) {
     toast.error(e?.message || '添加失败')
@@ -1645,6 +2061,21 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
 }
+.library-showcase-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--accent, #5b8cff) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, #5b8cff) 28%, transparent);
+}
+
+.asset-showcase-hint {
+  font-size: 12px;
+  align-self: center;
+}
+
 .library-empty { padding: 40px; text-align: center; }
 .library-more {
   display: flex;
@@ -1754,6 +2185,54 @@ onBeforeUnmount(() => {
 }
 .asset-outfit-label { font-size: 11px; font-weight: 600; color: var(--text-dim); }
 .asset-outfit-hint,
+.modal-card-wide { width: min(720px, 94vw); }
+.asset-upload-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.asset-upload-preview-item {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-elevated, #111);
+  aspect-ratio: 1;
+}
+.asset-upload-preview-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.asset-upload-preview-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 4px 6px;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(0,0,0,0.55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asset-upload-preview-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.65);
+  color: #fff;
+  cursor: pointer;
+  line-height: 1;
+  font-size: 14px;
+}
 .asset-create-hint {
   font-size: 11px;
   margin: 0;
@@ -1835,6 +2314,23 @@ onBeforeUnmount(() => {
   color: #fff;
   font-size: 10px;
   line-height: 1.3;
+}
+.asset-portrait-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.asset-portrait-channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.asset-portrait-channel-label {
+  font-size: 11px;
+  opacity: 0.7;
+  min-width: 42px;
 }
 .asset-outfit-set-default {
   width: 100%;

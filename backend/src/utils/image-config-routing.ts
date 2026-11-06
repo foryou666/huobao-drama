@@ -24,8 +24,9 @@ function inferModelForRouting(options: {
 
 /**
  * 按模型选择图片上游：
- * - nano-banana-2 → 启灵泽（不走 APIMart，上游更便宜）
- * - gpt-image-2 → 优先 APIMart（无剧集 config_id 时）
+ * - nano-banana-2 → 启灵泽
+ * - 即梦 Dream 5.0 Pro → 即梦 Web
+ * - 其余（含 gpt-image-2）→ 固定 APIMart，失败不切换其它图片通道
  */
 export function resolveImageGenerationConfig(options: {
   configId?: number | null
@@ -45,15 +46,12 @@ export function resolveImageGenerationConfig(options: {
     return buildJimengImageVirtualConfig(effectiveModel) as AIConfig
   }
 
+  const apimart = getApimartImageConfig()
+  if (apimart) return apimart
+
   if (options.configId != null) {
     const explicit = getConfigById(options.configId)
     if (explicit) return explicit
-  }
-
-  const normalized = String(effectiveModel || '').trim().toLowerCase()
-  if (!normalized || normalized === 'gpt-image-2') {
-    const apimart = getApimartImageConfig()
-    if (apimart) return apimart
   }
 
   const active = getActiveConfig('image')

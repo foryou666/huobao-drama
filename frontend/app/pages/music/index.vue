@@ -3,9 +3,9 @@
     <section class="bgm-hero">
       <div class="bgm-hero-glow" aria-hidden="true" />
       <div class="bgm-hero-inner">
-        <p class="bgm-brand">影光工场 · BGM</p>
+        <p class="bgm-brand">影光工场 · Flow Music</p>
         <h1 class="bgm-title">背景音乐生成</h1>
-        <p class="bgm-lead">用一句话描述情绪与场景，生成可试听的短剧配乐；每次生成附带订单编号与授权证书。</p>
+        <p class="bgm-lead">对接 APIMart Flow Music。用一句话描述情绪与场景，生成可试听的短剧配乐；每次生成附带订单编号与授权证书。</p>
 
         <div class="bgm-member">
           <div class="bgm-member-item">
@@ -34,8 +34,27 @@
           />
           <div class="bgm-prompt-meta">
             <span>{{ prompt.length }}/{{ promptMaxLength }}</span>
-            <span v-if="serverState === 'unconfigured'" class="bgm-warn">MiniMax 未配置</span>
+            <span v-if="serverState === 'unconfigured'" class="bgm-warn">APIMart 未配置</span>
             <span v-else-if="serverState === 'checking'">检查配置…</span>
+          </div>
+
+          <div class="bgm-project-row">
+            <label class="bgm-field">
+              <span class="bgm-field-label">项目名称</span>
+              <select v-model="dramaId" class="bgm-select bgm-project-select">
+                <option value="">不关联项目</option>
+                <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+              </select>
+            </label>
+            <label class="bgm-field">
+              <span class="bgm-field-label">备注</span>
+              <input
+                v-model="sceneNote"
+                class="bgm-input"
+                type="text"
+                placeholder="备注集数场景，如8-1"
+              />
+            </label>
           </div>
 
           <div class="bgm-styles" :class="{ 'is-open': stylesOpen }">
@@ -100,7 +119,7 @@
               <input v-model="customMode" type="checkbox" />
               <span>自定义歌词</span>
             </label>
-            <select v-model="version" class="bgm-select" title="MiniMax 模型">
+            <select v-model="version" class="bgm-select" title="Flow Music 版本">
               <option v-for="v in versions" :key="v" :value="v">{{ versionLabel(v) }}</option>
             </select>
           </div>
@@ -166,6 +185,10 @@
           <div class="bgm-card-body">
             <div class="bgm-card-top">
               <h3>{{ item.title || `配乐 #${item.id}` }}</h3>
+              <p v-if="item.drama_title || item.scene_note" class="bgm-card-project">
+                <span v-if="item.drama_title" class="bgm-project-name">{{ item.drama_title }}</span>
+                <span v-if="item.scene_note" class="bgm-scene-note">{{ item.scene_note }}</span>
+              </p>
               <div class="bgm-card-tags">
                 <span v-if="item.order_no" class="bgm-mini bgm-order">{{ item.order_no }}</span>
                 <span v-if="item.version" class="bgm-mini">{{ item.version }}</span>
@@ -269,9 +292,10 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { musicSunoAPI } from '~/composables/useApi'
+import { musicSunoAPI, dramaAPI } from '~/composables/useApi'
 import { useAuth } from '~/composables/useAuth'
 import { mediaDisplayUrl } from '~/utils/media-url.js'
+import { resolveStudioDramaId, setLastStudioDramaId } from '~/utils/studio-drama-preference.js'
 import {
   MUSIC_STYLE_CATALOG,
   flattenMusicStyleChips,
@@ -291,6 +315,7 @@ const certLoadingId = ref(null)
 const certificate = ref(null)
 const agreeTerms = ref(false)
 const agreementLinks = MUSIC_AGREEMENT_LINKS
+const MUSIC_DRAMA_SCOPE = 'music'
 
 const memberProfile = computed(() => {
   const username = user.value?.display_name || user.value?.username || '未登录'
@@ -320,15 +345,16 @@ const loading = ref(false)
 const generating = ref(false)
 const items = ref([])
 const prompt = ref('')
+const dramaId = ref('')
+const sceneNote = ref('')
+const dramas = ref([])
 const title = ref('')
 const style = ref('')
-const version = ref('music-3.0')
-const versions = ref(['music-3.0', 'music-2.6', 'music-3.0-free', 'music-2.6-free'])
+const version = ref('flowmusic')
+const versions = ref(['flowmusic', 'lyria-3.5'])
 const versionLabels = ref({
-  'music-3.0': 'Music 3.0（推荐）',
-  'music-2.6': 'Music 2.6',
-  'music-3.0-free': 'Music 3.0 限免',
-  'music-2.6-free': 'Music 2.6 限免',
+  flowmusic: 'Flow Music（推荐）',
+  'lyria-3.5': 'Lyria 3.5',
 })
 const instrumental = ref(true)
 const customMode = ref(false)
@@ -497,6 +523,8 @@ async function generate() {
     }
     const res = await musicSunoAPI.generate({
       prompt: prompt.value.trim(),
+      drama_id: dramaId.value ? Number(dramaId.value) : undefined,
+      scene_note: sceneNote.value.trim() || undefined,
       title: title.value.trim() || undefined,
       style: style.value.trim() || undefined,
       version: version.value,
@@ -554,6 +582,11 @@ async function changeVisibility(item, visibility) {
 
 onMounted(async () => {
   try {
+    const dramaRes = await dramaAPI.listLite({ pageSize: 200 })
+    dramas.value = dramaRes?.items || []
+    dramaId.value = resolveStudioDramaId({ scope: MUSIC_DRAMA_SCOPE, dramas: dramas.value })
+  } catch { /* ignore */ }
+  try {
     const meta = await musicSunoAPI.meta()
     if (Array.isArray(meta?.versions) && meta.versions.length) {
       versions.value = meta.versions
@@ -565,6 +598,10 @@ onMounted(async () => {
   } catch { /* ignore */ }
   await checkStatus()
   await reload()
+})
+
+watch(dramaId, (id) => {
+  setLastStudioDramaId(MUSIC_DRAMA_SCOPE, id)
 })
 
 onUnmounted(() => {
@@ -981,6 +1018,46 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
+.bgm-project-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr);
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+
+.bgm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bgm-field-label {
+  font-size: 12px;
+  color: var(--bgm-muted);
+}
+
+.bgm-project-select {
+  width: 100%;
+}
+
+.bgm-card-project {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--bgm-muted);
+}
+
+.bgm-project-name {
+  color: var(--bgm-accent-deep);
+  font-weight: 600;
+}
+
+.bgm-scene-note {
+  margin-left: 8px;
+  color: var(--bgm-ink);
+  font-weight: 500;
+}
+
 .bgm-custom {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1306,6 +1383,7 @@ onUnmounted(() => {
   .bgm-card { grid-template-columns: 1fr; }
   .bgm-card-cover { min-height: 120px; }
   .bgm-custom { grid-template-columns: 1fr; }
+  .bgm-project-row { grid-template-columns: 1fr; }
   .bgm-actions { flex-direction: column-reverse; align-items: stretch; }
   .bgm-generate { justify-content: center; }
 }

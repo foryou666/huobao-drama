@@ -212,7 +212,7 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
               />
             </div>

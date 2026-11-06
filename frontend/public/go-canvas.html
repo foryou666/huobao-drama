@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>正在打开无限画布…</title>
+    <script>
+      (function () {
+        try {
+          sessionStorage.removeItem('__ic_soft_bounce')
+        } catch (e) {}
+
+        // 禁止 meta-refresh：与 location.replace 竞态会在部分浏览器形成整页刷新环
+        var qs = new URLSearchParams(location.search)
+        var ep = qs.get('import_episode') || qs.get('importEpisode')
+        var hashPath = '#/canvas'
+        if (ep) {
+          hashPath += '?import_episode=' + encodeURIComponent(ep) + '&_t=' + Date.now()
+        }
+        // 使用目录入口 + hash（勿带 index.html?_= 再拼 hash，易被剥 hash / 触发二次导航）
+        var dest = '/infinite-canvas/' + hashPath
+        location.replace(dest)
+      })()
+    </script>
+  </head>
+  <body style="font-family: system-ui, sans-serif; padding: 48px; text-align: center; color: #888">
+    <p>正在打开无限画布…</p>
+    <p><a id="fallback" href="/infinite-canvas/#/canvas">如果没有自动跳转，请点这里</a></p>
+    <script>
+      (function () {
+        var qs = new URLSearchParams(location.search)
+        var ep = qs.get('import_episode') || qs.get('importEpisode')
+        if (!ep) return
+        var a = document.getElementById('fallback')
+        if (a) a.href = '/infinite-canvas/#/canvas?import_episode=' + encodeURIComponent(ep)
+      })()
+    </script>
+  </body>
+</html>

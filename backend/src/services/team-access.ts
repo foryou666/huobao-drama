@@ -6,7 +6,7 @@ import { getAuthUser, type AuthUser, type AuthVariables } from '../middleware/au
 import {
   getUserTeams,
   userHasTeamAccess,
-  ensureUserInDefaultTeam,
+  ensureUserPersonalTeam,
 } from './teams.js'
 import {
   userCanAccessDrama,
@@ -26,7 +26,7 @@ export function resolveActiveTeamId(c: Context, user: AuthUser): number | null {
 
   const teams = getUserTeams(user.id)
   if (teams.length) return teams[0].id
-  return ensureUserInDefaultTeam(user.id)
+  return ensureUserPersonalTeam(user.id, user.displayName)
 }
 
 export function assertDramaTeamAccess(

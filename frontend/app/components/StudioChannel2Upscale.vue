@@ -4,12 +4,13 @@
       <!-- 已完成：下载超分 → 效果对比 → 再次超分 -->
       <template v-if="isCompleted">
         <button
+          v-if="!hideDownload"
           type="button"
           class="btn btn-sm btn-primary"
           :disabled="downloading"
           @click="downloadUpscaled"
         >
-          {{ downloading ? '下载中…' : '下载超分' }}
+          {{ downloading ? '下载中…' : downloadActionLabel }}
         </button>
         <button
           type="button"
@@ -24,14 +25,14 @@
           :disabled="submitting"
           @click="onUpscaleClick"
         >
-          {{ submitting ? '提交中…' : '再次超分' }}
+          {{ submitting ? '提交中…' : `再次${actionName}` }}
         </button>
       </template>
       <button
         v-else-if="showUpscaleEntry"
         type="button"
         class="btn btn-sm btn-primary"
-        :disabled="submitting"
+        :disabled="submitting || isActive"
         @click="onUpscaleClick"
       >
         {{ submitting ? '提交中…' : upscaleButtonLabel }}
@@ -50,7 +51,7 @@
     </div>
 
     <p v-else-if="job?.status === 'failed'" class="c2-upscale-error">
-      {{ job.error_msg || '超分失败' }}
+      {{ job.error_msg || `${actionName}失败` }}
     </p>
 
     <!-- 对比浮层：挂到 body，避免卡片重绘带动闪烁 -->
@@ -89,7 +90,7 @@
               <div class="c2-compare-handle"><span>‹</span><span>›</span></div>
             </div>
             <span class="c2-compare-tag is-before">原片</span>
-            <span class="c2-compare-tag is-after">超分</span>
+            <span class="c2-compare-tag is-after">{{ compareAfterLabel }}</span>
           </div>
           <footer class="c2-compare-footer">
             <button type="button" class="btn btn-sm" @click="toggleComparePlay">
@@ -141,6 +142,17 @@ const props = defineProps({
   sourceUrl: { type: String, default: '' },
   /** 外部注入的最新超分任务（可选） */
   initialJob: { type: Object, default: null },
+  /** 按钮/文案名，如通道2「超分」、通道4「跑高清」 */
+  actionName: { type: String, default: '超分' },
+  /** seedvr2（默认）| volc_enhance（火山高清） */
+  engine: { type: String, default: 'seedvr2' },
+  /**
+   * 可选：优先基于该去字幕任务成品跑高清（先去字幕再高清）。
+   * 传入已完成 erase job 的 id。
+   */
+  sourceEraseJobId: { type: Number, default: 0 },
+  /** 预览栏已统一下载入口时隐藏本组件下载按钮 */
+  hideDownload: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['updated'])
@@ -184,12 +196,24 @@ const showUpscaleEntry = computed(() => {
   return canSubmit.value || isActive.value
 })
 
+const actionName = computed(() => String(props.actionName || '超分').trim() || '超分')
+const engineKey = computed(() => (
+  String(props.engine || '').trim().toLowerCase() === 'volc_enhance' ? 'volc_enhance' : 'seedvr2'
+))
+const downloadFileSuffix = computed(() => (
+  engineKey.value === 'volc_enhance' ? 'volc-enhance' : 'upscale'
+))
+
+const downloadActionLabel = computed(() => `下载${actionName.value}`)
+
+const compareAfterLabel = computed(() => actionName.value)
+
 const upscaleButtonLabel = computed(() => {
-  if (job.value?.status === 'failed') return '重新超分'
-  if (job.value?.status === 'completed') return '再次超分'
+  if (job.value?.status === 'failed') return `重新${actionName.value}`
+  if (job.value?.status === 'completed') return `再次${actionName.value}`
   if (job.value?.status === 'queued') return '排队中'
-  if (isActive.value) return '超分中'
-  return '超分'
+  if (isActive.value) return `${actionName.value}中`
+  return actionName.value
 })
 
 const queueHint = computed(() => formatUpscaleQueueHint(job.value))
@@ -198,8 +222,8 @@ const progressTitle = computed(() => {
   const st = job.value?.status
   if (st === 'queued') return '排队中'
   if (st === 'uploading') return '上传中'
-  if (st === 'processing') return '超分中'
-  return '超分中'
+  if (st === 'processing') return `${actionName.value}中`
+  return `${actionName.value}中`
 })
 
 const progressRight = computed(() => {
@@ -268,9 +292,9 @@ async function pollJob() {
     if (!ACTIVE.has(res.status)) {
       stopPolling()
       if (res.status === 'completed') {
-        toast.success(`视频 #${props.videoId} 超分完成`)
+        toast.success(`视频 #${props.videoId} ${actionName.value}完成`)
       } else if (res.status === 'failed') {
-        toast.error(res.error_msg || '超分失败')
+        toast.error(res.error_msg || `${actionName.value}失败`)
       }
     }
   } catch {
@@ -285,7 +309,7 @@ async function loadInitial() {
     return
   }
   try {
-    const res = await videoUpscaleAPI.forGenerations([props.videoId])
+    const res = await videoUpscaleAPI.forGenerations([props.videoId], 'upscale', engineKey.value)
     const found = res?.items?.[String(props.videoId)] || null
     if (found) {
       job.value = found
@@ -298,7 +322,7 @@ async function loadInitial() {
 
 function onUpscaleClick() {
   if (isActive.value) {
-    toast.info(formatUpscaleQueueHint(job.value) || '超分进行中，请稍候')
+    toast.info(formatUpscaleQueueHint(job.value) || `${actionName.value}进行中，请稍候`)
     return
   }
   void confirmAndSubmit()
@@ -307,29 +331,36 @@ function onUpscaleClick() {
 async function confirmAndSubmit() {
   if (submitting.value || !props.videoId) return
   if (isActive.value) {
-    toast.info(formatUpscaleQueueHint(job.value) || '超分进行中，请稍候')
+    toast.info(formatUpscaleQueueHint(job.value) || `${actionName.value}进行中，请稍候`)
     return
   }
   const again = job.value?.status === 'completed'
+  const eraseJobId = Number(props.sourceEraseJobId) > 0 ? Number(props.sourceEraseJobId) : 0
+  const fromEraseHint = eraseJobId
+    ? '\n\n将基于已完成的去字幕成品继续处理（建议流程：先去字幕 → 再高清）。'
+    : '\n\n提示：若视频带字幕，建议先去做字幕，再跑高清。'
   const ok = window.confirm(
     again
-      ? `确认对视频 #${props.videoId} 再次超分？\n\n将重新扣费；完成后可在详情页下载对比。`
-      : `确认对视频 #${props.videoId} 提交超分？\n\n完成后可在详情页下载与对比。`,
+      ? `确认对视频 #${props.videoId} 再次${actionName.value}？\n\n将重新扣费；完成后可下载对比。${fromEraseHint}`
+      : `确认对视频 #${props.videoId} 提交${actionName.value}？\n\n完成后可下载与对比。${fromEraseHint}`,
   )
   if (!ok) return
   submitting.value = true
   try {
-    const res = await videoUpscaleAPI.fromGeneration(props.videoId)
+    const res = await videoUpscaleAPI.fromGeneration(props.videoId, {
+      engine: engineKey.value,
+      ...(eraseJobId ? { sourceJobId: eraseJobId } : {}),
+    })
     job.value = res?.item || res
     emit('updated', job.value)
     if (res?.reused) {
-      toast.info(formatUpscaleQueueHint(job.value) || '已有进行中的超分任务，继续跟踪')
+      toast.info(formatUpscaleQueueHint(job.value) || `已有进行中的${actionName.value}任务，继续跟踪`)
     } else {
       toast.success(formatUpscaleSubmitToast(job.value))
     }
     ensurePolling()
   } catch (err) {
-    toast.error(err?.message || '提交超分失败')
+    toast.error(err?.message || `提交${actionName.value}失败`)
   } finally {
     submitting.value = false
   }
@@ -341,10 +372,10 @@ async function downloadUpscaled() {
   try {
     const path = job.value.output_video_path || job.value.output_video_url || ''
     const play = mediaDisplayUrl(path) || upscaledPlayUrl.value || ''
-    await downloadMediaFile(path, `video-${props.videoId}-upscale.mp4`, {
+    await downloadMediaFile(path, `video-${props.videoId}-${downloadFileSuffix.value}.mp4`, {
       playUrl: play,
     })
-    toast.success('开始下载超分视频')
+    toast.success(`开始下载${downloadActionLabel.value}`)
   } catch (err) {
     toast.error(err?.message || '下载失败')
   } finally {

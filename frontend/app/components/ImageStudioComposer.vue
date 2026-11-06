@@ -149,7 +149,9 @@
               <span class="composer-option-label">项目</span>
               <select v-model="dramaId" class="composer-select" @focus="emit('need-dramas')" @change="onDramaChange">
                 <option value="">不关联项目</option>
-                <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+                <option v-for="d in dramas" :key="d.id" :value="String(d.id)">
+                  {{ d.title }}{{ d.is_shared_project ? '（共享）' : '' }}
+                </option>
               </select>
             </label>
 
@@ -166,7 +168,7 @@
               </button>
             </div>
 
-            <div class="composer-pills composer-pills-models">
+            <div v-if="modelOptions.length > 1" class="composer-pills composer-pills-models">
               <button
                 v-for="modelId in modelOptions"
                 :key="modelId"
@@ -388,7 +390,7 @@ function applyModelMeta(modelId) {
     resolutionOptions.value = ['1k', '2k', '4k'].map(id => ({
       id,
       label: id === '1k' ? '标清 1K' : id === '4k' ? '超清 4K' : '高清 2K',
-      credit_cost: id === '4k' ? 20 : id === '1k' ? 8 : 12,
+      credit_cost: STUDIO_IMAGE_RESOLUTION_CREDIT_FALLBACK[id] ?? 15,
     }))
   } else {
     resolutionOptions.value = STUDIO_IMAGE_RESOLUTION_OPTIONS.map(id => ({
@@ -448,7 +450,7 @@ function selectQuantity(n) {
 }
 
 function modelSupportsReference(model) {
-  return /gpt-image|chatgpt-image|^image-2|dream5\.0/i.test(String(model || ''))
+  return /gpt-image|chatgpt-image|^image-2|dream5\.0|qwen-image/i.test(String(model || ''))
 }
 
 function isModelDisabled(modelId) {
@@ -594,7 +596,7 @@ async function loadCapabilities() {
         credit_cost: STUDIO_IMAGE_RESOLUTION_CREDIT_FALLBACK[id],
       })),
     })
-    // 默认始终 Image 2；用户可再手动切换到 dream5.0 pro
+    // 默认始终 Image 2
     selectedModel.value = STUDIO_IMAGE_MODEL_DEFAULT
     setLastStudioImageModel(STUDIO_IMAGE_MODEL_DEFAULT)
     applyModelMeta(selectedModel.value)

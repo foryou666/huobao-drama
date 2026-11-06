@@ -23,6 +23,8 @@ import { FunshionWebVideoAdapter } from './funshion-web-video'
 import { XingyuemengWebVideoAdapter } from './xingyuemeng-web-video'
 import { AistarslabVideoAdapter } from './aistarslab-video'
 import { AigcccVideoAdapter } from './aigccc-video'
+import { SparkHubVideoAdapter } from './spark-hub-video'
+import { BlobdrawVideoAdapter } from './blobdraw-video'
 import type { ImageProviderAdapter, VideoProviderAdapter, TTSProviderAdapter } from './types'
 
 // 图片 Adapter 注册表
@@ -57,6 +59,8 @@ export const videoAdapters: Record<string, VideoProviderAdapter> = {
   xingyuemeng_web: new XingyuemengWebVideoAdapter(),
   aistarslab: new AistarslabVideoAdapter(),
   aigccc: new AigcccVideoAdapter(),
+  spark_hub: new SparkHubVideoAdapter(),
+  blobdraw: new BlobdrawVideoAdapter(),
 }
 
 // TTS Adapter 注册表

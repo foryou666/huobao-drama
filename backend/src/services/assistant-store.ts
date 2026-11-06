@@ -163,6 +163,69 @@ export function getThreadForUser(userId: number, episodeId: number, stepKey: str
     .all()[0] ?? null
 }
 
+export function getThreadByIdForUser(userId: number, threadId: number) {
+  const id = Number(threadId)
+  if (!Number.isFinite(id) || id <= 0) return null
+  const [row] = db.select().from(schema.assistantThreads)
+    .where(and(
+      eq(schema.assistantThreads.id, id),
+      eq(schema.assistantThreads.userId, userId),
+    ))
+    .all()
+  return row ?? null
+}
+
+export function createThread(
+  userId: number,
+  episodeId: number,
+  stepKey: string,
+  agentType: string,
+) {
+  const ts = now()
+  db.insert(schema.assistantThreads).values({
+    userId,
+    episodeId,
+    stepKey,
+    agentType,
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  return getThreadForUser(userId, episodeId, stepKey)!
+}
+
+export function listThreadsForUserByAgent(userId: number, agentType: string, limit = 50) {
+  return db.select().from(schema.assistantThreads)
+    .where(and(
+      eq(schema.assistantThreads.userId, userId),
+      eq(schema.assistantThreads.agentType, agentType),
+    ))
+    .orderBy(desc(schema.assistantThreads.updatedAt), desc(schema.assistantThreads.id))
+    .all()
+    .slice(0, Math.max(1, Math.min(200, limit)))
+}
+
+export function deleteThreadForUser(userId: number, threadId: number) {
+  const thread = getThreadByIdForUser(userId, threadId)
+  if (!thread) return false
+  db.delete(schema.assistantMessages)
+    .where(eq(schema.assistantMessages.threadId, thread.id))
+    .run()
+  db.delete(schema.assistantThreads)
+    .where(eq(schema.assistantThreads.id, thread.id))
+    .run()
+  return true
+}
+
+export function clearThreadMessages(threadId: number) {
+  db.delete(schema.assistantMessages)
+    .where(eq(schema.assistantMessages.threadId, threadId))
+    .run()
+  db.update(schema.assistantThreads)
+    .set({ updatedAt: now() })
+    .where(eq(schema.assistantThreads.id, threadId))
+    .run()
+}
+
 export function buildHistoryFromThread(
   threadId: number,
   latestUserPlainText: string,

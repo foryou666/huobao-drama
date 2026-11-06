@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>生成视频(新) · 全宽预览</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --panel: #1a1d26;
+      --line: #2a2f3a;
+      --text: #e8eaed;
+      --muted: #9aa3b2;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page {
+      width: 100%;
+      min-height: 100vh;
+      padding: 16px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    h1 { font-size: 18px; margin: 0; }
+    .sub { color: var(--muted); font-size: 13px; margin: 0; line-height: 1.5; }
+    .frame {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--panel);
+      display: grid;
+      grid-template-columns: 44% 56%;
+    }
+    .left {
+      border-right: 1px solid var(--line);
+      background: rgba(0,0,0,.18);
+      padding: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .right {
+      width: 100%;
+      min-width: 0;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .meta { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .player {
+      width: 100%;
+      flex: 1;
+      min-height: 280px;
+      background: #0b0d12;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--muted);
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .note { color: var(--muted); font-size: 12px; margin: 0; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1>全宽预览：整页占浏览器 100% 宽度</h1>
+    <p class="sub">
+      不再用 1200px 居中容器。左右仍约 44% / 56%，右侧预览块拉满右栏宽度。
+    </p>
+    <div class="frame">
+      <div class="left">左侧输入区（不变）</div>
+      <div class="right">
+        <div class="meta">
+          <span class="tag">#4821</span>
+          <span class="tag">通道10</span>
+          <span class="tag">第17集</span>
+        </div>
+        <div class="player">右侧预览区 · 占满右栏 100% 宽度</div>
+      </div>
+    </div>
+    <p class="note">docs/previews/studio-preview-fullwidth.html · 确认后部署</p>
+  </div>
+</body>
+</html>

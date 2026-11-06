@@ -231,7 +231,7 @@ export function findRecentUserVideoSubmit(userId: number): { id: number; created
       eq(schema.videoGenerations.userId, userId),
       isNull(schema.videoGenerations.deletedAt),
     ))
-    .orderBy(desc(schema.videoGenerations.id))
+    .orderBy(desc(schema.videoGenerations.createdAt), desc(schema.videoGenerations.id))
     .limit(1)
     .all()
 

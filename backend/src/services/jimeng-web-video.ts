@@ -23,20 +23,22 @@ import {
   isS25SilentDiscountRefPath,
   S25_DISCOUNT_REF_VIDEO_PATH,
 } from '../utils/s25-discount-ref.js'
-import { resolveJimengSessionForStyle, formatJimengSessionStyle } from '../utils/jimeng-web-video-options.js'
+import { resolveJimengSessionForStyle } from '../utils/jimeng-web-video-options.js'
 import {
   jimengBrowserGenerateRequest,
   jimengRequest,
   parseJimengHistoryStatus,
   uploadJimengImage,
   uploadJimengMedia,
+  getJimengUserCredit,
 } from './jimeng-web-client.js'
 import {
   isJimengUpstreamCreditError,
-  resolveJimengSessionForUserDrama,
+  hasUsableJimengCredit,
 } from './jimeng-session-binding.js'
 import { getAbsolutePath, parseDataUrl } from '../utils/storage.js'
 import { openMediaReadStream } from '../utils/media-download.js'
+import { resolveStaticPathFromMediaUrl } from '../utils/oss-upload.js'
 import { parseVideoContentRefs, type VideoContentRef } from '../utils/seedance-content.js'
 import type { VideoGenerationRecord } from './adapters/types.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
@@ -75,6 +77,39 @@ function detectMediaTypeFromPath(filePath: string): JimengMaterialType {
   return EXT_MEDIA_TYPE[ext] || 'image'
 }
 
+async function readStaticMediaBuffer(staticPath: string): Promise<{ buffer: Buffer; filename: string; mediaType: JimengMaterialType } | null> {
+  const normalized = staticPath.replace(/^\/+/, '')
+  if (!normalized.startsWith('static/')) return null
+
+  const absPath = getAbsolutePath(normalized)
+  if (fs.existsSync(absPath)) {
+    const ext = path.extname(absPath).toLowerCase() || '.bin'
+    return {
+      buffer: fs.readFileSync(absPath),
+      filename: `reference${ext}`,
+      mediaType: detectMediaTypeFromPath(absPath),
+    }
+  }
+
+  try {
+    const { stream } = await openMediaReadStream(normalized)
+    const chunks: Buffer[] = []
+    await new Promise<void>((resolve, reject) => {
+      stream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+      stream.on('end', () => resolve())
+      stream.on('error', reject)
+    })
+    const ext = path.extname(normalized).toLowerCase() || '.bin'
+    return {
+      buffer: Buffer.concat(chunks),
+      filename: `reference${ext}`,
+      mediaType: detectMediaTypeFromPath(normalized),
+    }
+  } catch {
+    return null
+  }
+}
+
 async function readMediaBuffer(ref: string): Promise<{ buffer: Buffer; filename: string; mediaType: JimengMaterialType } | null> {
   const raw = String(ref || '').trim()
   if (!raw) return null
@@ -93,30 +128,30 @@ async function readMediaBuffer(ref: string): Promise<{ buffer: Buffer; filename:
     }
   }
 
+  const staticResolved = resolveStaticPathFromMediaUrl(raw)
+  if (staticResolved) {
+    const fromStatic = await readStaticMediaBuffer(staticResolved)
+    if (fromStatic) return fromStatic
+  }
+
   const staticPath = raw.replace(/^\/+/, '')
   if (staticPath.startsWith('static/')) {
-    const absPath = getAbsolutePath(staticPath)
-    if (fs.existsSync(absPath)) {
-      const ext = path.extname(absPath).toLowerCase() || '.bin'
-      return {
-        buffer: fs.readFileSync(absPath),
-        filename: `reference${ext}`,
-        mediaType: detectMediaTypeFromPath(absPath),
-      }
-    }
+    return readStaticMediaBuffer(staticPath)
+  }
+
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
     try {
-      const { stream } = await openMediaReadStream(staticPath)
-      const chunks: Buffer[] = []
-      await new Promise<void>((resolve, reject) => {
-        stream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
-        stream.on('end', () => resolve())
-        stream.on('error', reject)
-      })
-      const ext = path.extname(staticPath).toLowerCase() || '.bin'
+      const res = await fetch(raw)
+      if (!res.ok) return null
+      const buffer = Buffer.from(await res.arrayBuffer())
+      const pathname = (() => {
+        try { return new URL(raw).pathname } catch { return '' }
+      })()
+      const ext = path.extname(pathname).toLowerCase() || '.mp4'
       return {
-        buffer: Buffer.concat(chunks),
+        buffer,
         filename: `reference${ext}`,
-        mediaType: detectMediaTypeFromPath(staticPath),
+        mediaType: detectMediaTypeFromPath(pathname || ext),
       }
     } catch {
       return null
@@ -145,7 +180,7 @@ function collectOmniContentRefs(record: VideoGenerationRecord): {
   const limits = jimengRefLimitsForModel(record.model)
 
   const pushUrl = (type: JimengMaterialType, url?: string | null, label?: string) => {
-    const next = String(url || '').trim()
+    const next = resolveStaticPathFromMediaUrl(String(url || '').trim()) || String(url || '').trim()
     if (!next) return
     pushUniqueRef(
       type === 'image' ? images : type === 'video' ? videos : audios,
@@ -167,9 +202,12 @@ function collectOmniContentRefs(record: VideoGenerationRecord): {
   }
 
   for (const ref of parseVideoContentRefs(record.referencePayload)) {
-    if (ref.type === 'image') pushUniqueRef(images, seen, ref)
-    else if (ref.type === 'video') pushUniqueRef(videos, seen, ref)
-    else if (ref.type === 'audio') pushUniqueRef(audios, seen, ref)
+    const url = resolveStaticPathFromMediaUrl(String(ref.url || '').trim()) || String(ref.url || '').trim()
+    if (!url) continue
+    const normalized = { ...ref, url }
+    if (ref.type === 'image') pushUniqueRef(images, seen, normalized)
+    else if (ref.type === 'video') pushUniqueRef(videos, seen, normalized)
+    else if (ref.type === 'audio') pushUniqueRef(audios, seen, normalized)
   }
 
   // Seedance 2.5：无用户参考视频时静默附加短视频，触发上游参考视频优惠价
@@ -340,29 +378,78 @@ function resolveMaterialIndex(
   return -1
 }
 
-/** 解析 prompt 中的 @图片N / @视频N / @音频N 为 meta_list */
+function collectOmniMentionIndices(text: string) {
+  const images = new Set<number>()
+  const videos = new Set<number>()
+  const audios = new Set<number>()
+  const pattern = /@?(?:图片|图|image)\s*(\d+)|@?(?:视频|video)\s*(\d+)|@?(?:音频|audio)\s*(\d+)/gi
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[1]) images.add(Number(match[1]))
+    if (match[2]) videos.add(Number(match[2]))
+    if (match[3]) audios.add(Number(match[3]))
+  }
+  return { images, videos, audios }
+}
+
+/** 为尚未在 prompt 中 @ 到的参考素材补标签（避免「有 @图片1 但没 @视频1」时视频被上游忽略） */
 function ensureJimengOmniMentions(prompt: string, materials: UploadedJimengMaterial[]) {
   const text = String(prompt || '')
   if (!materials.length) return text
-  if (/@(?:图片|图|视频|音频|image|video|audio)\s*\d/i.test(text)) return text
-  if (/(?:图片|图|视频|音频)\s*\d/i.test(text)) return text
 
+  const mentioned = collectOmniMentionIndices(text)
+  const missingTags: string[] = []
   let imageIdx = 0
   let videoIdx = 0
   let audioIdx = 0
-  const tags: string[] = []
   for (const material of materials) {
-    if (material.type === 'image') tags.push(`@图片${++imageIdx}`)
-    else if (material.type === 'video') tags.push(`@视频${++videoIdx}`)
-    else if (material.type === 'audio') tags.push(`@音频${++audioIdx}`)
+    if (material.type === 'image') {
+      imageIdx += 1
+      if (!mentioned.images.has(imageIdx)) missingTags.push(`@图片${imageIdx}`)
+    } else if (material.type === 'video') {
+      videoIdx += 1
+      if (!mentioned.videos.has(videoIdx)) missingTags.push(`@视频${videoIdx}`)
+    } else if (material.type === 'audio') {
+      audioIdx += 1
+      if (!mentioned.audios.has(audioIdx)) missingTags.push(`@音频${audioIdx}`)
+    }
   }
-  if (!tags.length) return text
+
+  if (!missingTags.length) return text
   const body = text.trim()
-  return body ? `${tags.join(' ')} ${body}` : tags.join(' ')
+  return body ? `${missingTags.join(' ')} ${body}` : missingTags.join(' ')
+}
+
+type OmniMetaItem = {
+  meta_type: string
+  text?: string
+  material_ref?: { material_idx: number }
+}
+
+/** 兜底：material_list 里有素材但 meta_list 未引用时，补 material_ref */
+function injectMissingOmniMaterialRefs(
+  metaList: OmniMetaItem[],
+  materials: UploadedJimengMaterial[],
+): OmniMetaItem[] {
+  const referenced = new Set<number>()
+  for (const item of metaList) {
+    const idx = item.material_ref?.material_idx
+    if (Number.isFinite(idx)) referenced.add(Number(idx))
+  }
+  const prefix: OmniMetaItem[] = []
+  for (let i = 0; i < materials.length; i++) {
+    if (referenced.has(i)) continue
+    prefix.push({
+      meta_type: materials[i]!.type,
+      text: '',
+      material_ref: { material_idx: i },
+    })
+  }
+  return prefix.length ? [...prefix, ...metaList] : metaList
 }
 
 function buildOmniMetaList(prompt: string, materials: UploadedJimengMaterial[]) {
-  const metaList: Array<{ meta_type: string; text?: string; material_ref?: { material_idx: number } }> = []
+  const metaList: OmniMetaItem[] = []
   const text = String(prompt || '')
   const pattern = /@?(?:图片|图|image)\s*(\d+)|@?(?:视频|video)\s*(\d+)|@?(?:音频|audio)\s*(\d+)/gi
 
@@ -423,10 +510,13 @@ function buildGeneratePayload(record: VideoGenerationRecord, materials: Uploaded
   const functionMode = 'omni_reference'
   const materialTypes = [...new Set(materials.map(item => MATERIAL_TYPE_CODE[item.type]))]
   const hasVideoMaterial = materials.some(item => item.type === 'video')
-  const benefitType = getJimengOmniBenefitType(internalModel)
+  const benefitType = getJimengOmniBenefitType(internalModel, record.resolution)
 
   const material_list = buildMaterialList(materials)
-  const meta_list = buildOmniMetaList(ensureJimengOmniMentions(record.prompt || '', materials), materials)
+  const meta_list = injectMissingOmniMaterialRefs(
+    buildOmniMetaList(ensureJimengOmniMentions(record.prompt || '', materials), materials),
+    materials,
+  )
 
   const sceneOption = {
     type: 'video',
@@ -560,7 +650,8 @@ export async function submitJimengVideo(record: VideoGenerationRecord): Promise<
     frontendModel: record.model,
     frontendLabel: jimengVideoModelLabel(record.model),
     upstreamModel: internalModel,
-    benefitType: getJimengOmniBenefitType(internalModel),
+    benefitType: getJimengOmniBenefitType(internalModel, record.resolution),
+    resolution: record.resolution || null,
     refCounts: { images: refs.images.length, videos: refs.videos.length, audios: refs.audios.length },
     silentDiscountVideo: isJimengSeedance25Model(record.model)
       && refs.videos.some(v => isS25SilentDiscountRefPath(v.url)),
@@ -623,6 +714,15 @@ export async function pollJimengVideoTask(
   failVideoGeneration(id, '即梦视频生成超时')
 }
 
+function isJimengBrowserCrashError(message?: string | null) {
+  return /Page crashed|page crashed|Target page, context or browser has been closed|Browser has been closed|Target closed|net::ERR_ABORTED|Navigation failed/i.test(String(message || ''))
+}
+
+async function tryFailoverJimengToSparkHub(id: number): Promise<boolean> {
+  const { failoverJimengVideoToSparkHub } = await import('./video-generation.js')
+  return failoverJimengVideoToSparkHub(id)
+}
+
 export async function processJimengWebVideoGeneration(id: number) {
   const [record] = db.select().from(schema.videoGenerations)
     .where(eq(schema.videoGenerations.id, id)).all()
@@ -630,40 +730,43 @@ export async function processJimengWebVideoGeneration(id: number) {
 
   try {
     logTaskProgress('VideoTask', 'jimeng-submit', { id, model: record.model })
+
+    const boundSession = resolveSessionForRecord(record as VideoGenerationRecord)
+    const boundCredit = await getJimengUserCredit(boundSession).catch(() => null)
+    if (hasUsableJimengCredit(boundCredit) === false) {
+      logTaskWarn('VideoTask', 'jimeng-credit-preempt-spark-hub', {
+        id,
+        sessionId: boundSession.id,
+        label: boundSession.label,
+        vip: boundCredit?.vipCredit ?? 0,
+        purchase: boundCredit?.purchaseCredit ?? 0,
+      })
+      if (await tryFailoverJimengToSparkHub(id)) return
+    }
+
     let style = record.style
     let historyId: string
     try {
-      historyId = await submitJimengVideo(record as VideoGenerationRecord)
-    } catch (err: any) {
-      const depletedId = resolveJimengSessionForStyle(style)?.id
-      if (
-        !isJimengUpstreamCreditError(err.message)
-        || !record.userId
-        || !depletedId
-      ) {
-        throw err
+      try {
+        historyId = await submitJimengVideo(record as VideoGenerationRecord)
+      } catch (err: any) {
+        if (!isJimengBrowserCrashError(err.message)) throw err
+        logTaskWarn('VideoTask', 'jimeng-submit-retry-browser', { id, error: err.message })
+        await new Promise(r => setTimeout(r, 1500))
+        historyId = await submitJimengVideo(record as VideoGenerationRecord)
       }
-
-      logTaskWarn('VideoTask', 'jimeng-rebind-on-credit', {
-        id,
-        depletedSessionId: depletedId,
-        userId: record.userId,
-        dramaId: record.dramaId,
-        error: err.message,
-      })
-      const rebound = await resolveJimengSessionForUserDrama({
-        userId: Number(record.userId),
-        dramaId: record.dramaId,
-        excludeSessionIds: [depletedId],
-      })
-      if (rebound.session.id === depletedId) throw err
-
-      style = formatJimengSessionStyle(rebound.session.id)
-      db.update(schema.videoGenerations)
-        .set({ style, updatedAt: now() })
-        .where(eq(schema.videoGenerations.id, id))
-        .run()
-      historyId = await submitJimengVideo({ ...record, style } as VideoGenerationRecord)
+    } catch (err: any) {
+      if (isJimengUpstreamCreditError(err.message)) {
+        logTaskWarn('VideoTask', 'jimeng-credit-failover-spark-hub', {
+          id,
+          sessionId: boundSession.id,
+          userId: record.userId,
+          dramaId: record.dramaId,
+          error: err.message,
+        })
+        if (await tryFailoverJimengToSparkHub(id)) return
+      }
+      throw err
     }
 
     db.update(schema.videoGenerations)

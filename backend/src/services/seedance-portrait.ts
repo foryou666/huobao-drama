@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import {
   ASSET_URI_PREFIX,
@@ -17,19 +17,21 @@ export function getPortraitGuide() {
     virtual_doc_url: SEEDANCE_VIRTUAL_PORTRAIT_DOC_URL,
     experience_url: SEEDANCE_EXPERIENCE_URL,
     steps: [
-      '在资产库打开角色资产，对造型分组里的任意一张图点击「认证人像」',
-      '每张图可独立提交方舟素材入库（约 1–3 分钟审核）',
-      '状态变为「已认证」后，通道2 Seedance 视频生成在选用该图时自动改为 asset:// 传输',
-      '不用时可对单张图「取消认证」删除方舟素材，腾出高级权益包素材资产配额',
-      '若需真实演员，另在体验中心完成真人认证并绑定 Asset ID',
+      '在资产库打开角色资产，对造型分组里的任意一张图分别点「认证·通道2」或「认证·通道10」',
+      '通道2 / 通道10 资产 ID 互不通用，同一张脸需各认证一次',
+      '每张图可独立提交审核（约 1–3 分钟）',
+      '状态变为「已认证」后：通道2 生视频选用该图自动走方舟 asset://；通道10 生视频选用该图自动走星火 asset://',
+      '不用时可对对应通道「取消认证」（通道2 会删方舟素材腾配额；通道10 清本站记录）',
+      '若需真实演员，另在体验中心完成真人认证并绑定 Asset ID（通道2）',
     ],
     notes: [
       '通道2 生视频用 ark- API Key；虚拟人像入库用同一火山账号的 Access Key / Secret Key（管控面）',
       '请在设置 → 通道2 Key 填写 AK/SK（与查余额相同），或配置 VOLCENGINE_ACCESS_KEY_ID / VOLCENGINE_SECRET_ACCESS_KEY',
+      '通道10 人像提审与视频共用 SHANGHAIOPC_AK / 星火 API Key（X-API-Key）',
       'AK/SK 在火山引擎控制台 → 访问控制 → 密钥管理 创建；需与已开通「虚拟人像/素材资产」权益包的账号一致',
-      '也可在体验中心手动入库后，将 Asset ID 粘贴绑定（与真人肖像相同）',
+      '也可在体验中心手动入库后，将 Asset ID 粘贴绑定（与真人肖像相同，仅通道2）',
       '写实正脸立绘可能在审核阶段被拒，可改插画风格后重新提交',
-      '通道2 提交时：已认证图走 asset://；未认证图仍走公网/OSS URL',
+      '提交视频时：已认证图走对应通道的 asset://；未认证图仍走公网/OSS URL',
     ],
     env: {
       asset_mode: (process.env.SEEDANCE_ASSET_BASE_URL || '').trim()
@@ -42,6 +44,7 @@ export function getPortraitGuide() {
         (process.env.VOLCENGINE_ACCESS_KEY_ID || process.env.VOLC_ACCESS_KEY || process.env.SEEDANCE_ASSET_ACCESS_KEY || '').trim()
         && (process.env.VOLCENGINE_SECRET_ACCESS_KEY || process.env.VOLC_SECRET_KEY || process.env.SEEDANCE_ASSET_SECRET_KEY || '').trim()
       ),
+      has_spark_hub_key: !!(process.env.SHANGHAIOPC_AK || process.env.shanghaiopc_ak || '').trim(),
     },
   }
 }
@@ -299,6 +302,201 @@ export function rewriteUrlsToSeedanceAssets(
     }
     return url
   }).filter(Boolean)
+}
+
+function isSparkCandidateActive(candidate: {
+  spark_hub_asset_id?: string | null
+  spark_hub_asset_status?: string | null
+  spark_hub_certified_url?: string | null
+  url?: string | null
+}): boolean {
+  const assetId = normalizeAssetId(candidate.spark_hub_asset_id)
+  if (!assetId) return false
+  const status = String(candidate.spark_hub_asset_status || '').toLowerCase()
+  if (status && status !== 'active') return false
+  const certified = normalizeLocalImagePath(candidate.spark_hub_certified_url || candidate.url)
+  const current = normalizeLocalImagePath(candidate.url)
+  if (certified && current && !pathsLikelySame(certified, current)) return false
+  return true
+}
+
+function isSparkOutfitActive(outfit: {
+  spark_hub_asset_id?: string | null
+  spark_hub_asset_status?: string | null
+  spark_hub_certified_url?: string | null
+  url?: string | null
+  candidates?: Array<{
+    spark_hub_asset_id?: string | null
+    spark_hub_asset_status?: string | null
+    spark_hub_certified_url?: string | null
+    url?: string | null
+  }>
+}): boolean {
+  if ((outfit.candidates || []).some(isSparkCandidateActive)) return true
+  const assetId = normalizeAssetId(outfit.spark_hub_asset_id)
+  if (!assetId) return false
+  const status = String(outfit.spark_hub_asset_status || '').toLowerCase()
+  if (status && status !== 'active') return false
+  const certified = normalizeLocalImagePath(outfit.spark_hub_certified_url || outfit.url)
+  const current = normalizeLocalImagePath(outfit.url)
+  if (certified && current && !pathsLikelySame(certified, current)) return false
+  return true
+}
+
+/** 通道10：角色下已激活的 path → asset:// */
+export function collectCharacterActiveSparkHubAssetBindings(char: {
+  id: number
+  sparkHubAssetId?: string | null
+  sparkHubAssetStatus?: string | null
+  imageUrl?: string | null
+  localPath?: string | null
+  referenceImages?: string | null
+}): Array<{ path: string; assetUri: string; scope: 'primary' | 'outfit'; outfitId?: string; candidateId?: string }> {
+  const bindings: Array<{ path: string; assetUri: string; scope: 'primary' | 'outfit'; outfitId?: string; candidateId?: string }> = []
+  const primaryId = normalizeAssetId(char.sparkHubAssetId)
+  const primaryStatus = String(char.sparkHubAssetStatus || '').toLowerCase()
+  const primaryPath = normalizeLocalImagePath(char.imageUrl || char.localPath)
+  if (primaryId && (!primaryStatus || primaryStatus === 'active')) {
+    const assetUri = toAssetUri(primaryId) || `${ASSET_URI_PREFIX}${primaryId}`
+    if (primaryPath) bindings.push({ path: primaryPath, assetUri, scope: 'primary' })
+    else bindings.push({ path: '', assetUri, scope: 'primary' })
+  }
+
+  for (const outfit of listCharacterOutfits(char.referenceImages)) {
+    const candidates = outfit.candidates || []
+    let anyCandidateBound = false
+    for (const candidate of candidates) {
+      if (!isSparkCandidateActive(candidate as any)) continue
+      const assetUri = toAssetUri((candidate as any).spark_hub_asset_id)
+      const path = normalizeLocalImagePath(candidate.url)
+      if (!assetUri || !path) continue
+      bindings.push({
+        path,
+        assetUri,
+        scope: 'outfit',
+        outfitId: outfit.outfit_id,
+        candidateId: candidate.id,
+      })
+      anyCandidateBound = true
+    }
+    if (!anyCandidateBound && isSparkOutfitActive(outfit as any)) {
+      const assetUri = toAssetUri((outfit as any).spark_hub_asset_id)
+      const path = normalizeLocalImagePath((outfit as any).spark_hub_certified_url || outfit.url)
+      if (assetUri && path) {
+        bindings.push({
+          path,
+          assetUri,
+          scope: 'outfit',
+          outfitId: outfit.outfit_id,
+        })
+      }
+    }
+  }
+  return bindings
+}
+
+/** 通道10：把参考图 URL 中已认证角色图改写为 asset:// */
+export function rewriteUrlsToSparkHubAssets(
+  urls: Array<string | null | undefined>,
+  dramaId?: number | null,
+): string[] {
+  const chars = dramaId
+    ? db.select().from(schema.characters).where(eq(schema.characters.dramaId, dramaId)).all()
+    : db.select().from(schema.characters).all()
+
+  const allBindings = chars.flatMap(c => collectCharacterActiveSparkHubAssetBindings(c))
+  if (!allBindings.length) {
+    return urls.map(u => String(u || '').trim()).filter(Boolean)
+  }
+
+  return urls.map((raw) => {
+    const url = String(raw || '').trim()
+    if (!url || url.startsWith(ASSET_URI_PREFIX)) return url
+    for (const binding of allBindings) {
+      if (binding.path && pathsLikelySame(url, binding.path)) {
+        return binding.assetUri
+      }
+    }
+    return url
+  }).filter(Boolean)
+}
+
+function isLocalStaticMediaPath(raw?: string | null): boolean {
+  const path = normalizeLocalImagePath(raw)
+  return path.startsWith('static/') && !path.startsWith(ASSET_URI_PREFIX)
+}
+
+function rememberAssetLocalPath(
+  out: Map<string, string>,
+  assetIdOrUri: string | null | undefined,
+  localPath: string | null | undefined,
+) {
+  const uri = toAssetUri(assetIdOrUri)
+  const path = normalizeLocalImagePath(localPath)
+  if (!uri || !isLocalStaticMediaPath(path)) return
+  if (!out.has(uri)) out.set(uri, path)
+}
+
+/** 角色已认证 asset:// → 本地 static 图（含历史造型，供台账缩略图回显） */
+export function collectCharacterCertifiedAssetLocalPathMap(chars: Array<{
+  sparkHubAssetId?: string | null
+  seedanceAssetId?: string | null
+  imageUrl?: string | null
+  localPath?: string | null
+  referenceImages?: string | null
+}>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const char of chars) {
+    const primary = normalizeLocalImagePath(char.imageUrl || char.localPath)
+    rememberAssetLocalPath(out, char.sparkHubAssetId, primary)
+    rememberAssetLocalPath(out, char.seedanceAssetId, primary)
+    for (const outfit of listCharacterOutfits(char.referenceImages)) {
+      rememberAssetLocalPath(out, (outfit as any).spark_hub_asset_id, outfit.url)
+      rememberAssetLocalPath(out, outfit.seedance_asset_id, outfit.url)
+      for (const candidate of outfit.candidates || []) {
+        rememberAssetLocalPath(out, (candidate as any).spark_hub_asset_id, candidate.url)
+        rememberAssetLocalPath(out, candidate.seedance_asset_id, candidate.url)
+      }
+    }
+  }
+  return out
+}
+
+export function buildDramaCertifiedAssetLocalPathMap(dramaIds: Array<number | null | undefined>): Map<string, string> {
+  const ids = [...new Set(
+    dramaIds
+      .map(id => Number(id))
+      .filter(id => Number.isFinite(id) && id > 0),
+  )]
+  if (!ids.length) return new Map()
+  const chars = db.select().from(schema.characters).where(inArray(schema.characters.dramaId, ids)).all()
+  return collectCharacterCertifiedAssetLocalPathMap(chars)
+}
+
+export function localImagePathFromCertifiedAssetUri(
+  raw: string | null | undefined,
+  assetLocalMap?: Map<string, string> | null,
+): string | null {
+  const url = String(raw || '').trim()
+  if (!url.startsWith(ASSET_URI_PREFIX)) return null
+  const local = assetLocalMap?.get(url) || ''
+  return isLocalStaticMediaPath(local) ? local : null
+}
+
+/** 入库时把认证 URI 写回本地路径，提交上游仍由 rewriteUrlsTo* 改写 */
+export function localizeCertifiedAssetContentRefs<T extends { type?: string; url?: string }>(
+  refs: T[] | null | undefined,
+  dramaId?: number | null,
+): T[] {
+  const list = Array.isArray(refs) ? refs : []
+  if (!list.length) return list
+  const map = buildDramaCertifiedAssetLocalPathMap([dramaId])
+  if (!map.size) return list
+  return list.map((ref) => {
+    if (ref?.type && ref.type !== 'image') return ref
+    const local = localImagePathFromCertifiedAssetUri(ref.url, map)
+    return local ? { ...ref, url: local } : ref
+  })
 }
 
 /** @deprecated 使用 getCharacterSeedanceAssetRef */

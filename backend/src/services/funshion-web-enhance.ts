@@ -13,10 +13,8 @@ import { downloadFile } from '../utils/storage.js'
 import { tryRefundCharge } from '../utils/credit-charge.js'
 import { logTaskError, logTaskProgress, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import {
-  extractFunshionVideoResId,
-  getFunshionEnhanceInput,
-  listFunshionProjectResources,
   pollFunshionEnhanceTask,
+  resolveFunshionProjectVideoResId,
   submitFunshionEnhanceTask,
 } from './funshion-web-client.js'
 import { getFunshionWebSession } from './funshion-web-session.js'
@@ -28,7 +26,7 @@ const activeJobs = new Set<number>()
 
 export function isFunshionEnhanceInstance(instanceType?: string | null): boolean {
   const raw = String(instanceType || '').trim().toLowerCase()
-  return raw === FUNSHION_ENHANCE_INSTANCE_TYPE || raw.startsWith('funshion_')
+  return raw === FUNSHION_ENHANCE_INSTANCE_TYPE
 }
 
 function parseStylePart(style: string | null | undefined, key: string): string | null {
@@ -63,32 +61,7 @@ async function resolveVideoResId(opts: {
   tab: string
   video: typeof schema.videoGenerations.$inferSelect
 }): Promise<string> {
-  const fromUrl = extractFunshionVideoResId(opts.video.videoUrl, opts.video.localPath)
-  if (fromUrl) {
-    try {
-      await getFunshionEnhanceInput(opts.session, fromUrl)
-      return fromUrl
-    } catch {
-      /* fall through to list match */
-    }
-  }
-
-  const taskId = String(opts.video.taskId || '').trim()
-  if (taskId) {
-    const list = await listFunshionProjectResources(opts.session, opts.projectId, opts.tab)
-    const hit = list.find((item) => {
-      const okTask = String(item?.taskId || '') === taskId
-      const st = String(item?.taskStatus || '').toUpperCase()
-      return okTask && (st === 'SUCCESS' || st === 'COMPLETED' || st === '1')
-    })
-    if (hit?.id) {
-      const id = String(hit.id)
-      await getFunshionEnhanceInput(opts.session, id)
-      return id
-    }
-  }
-
-  throw new Error('找不到橙星视频资源，请使用通道8生成的原片做超分')
+  return resolveFunshionProjectVideoResId(opts.session, opts.projectId, opts.tab, opts.video)
 }
 
 export async function processFunshionEnhanceJob(jobId: number) {

@@ -21,6 +21,7 @@ import { failVideoGeneration } from '../utils/generation-failure.js'
 import { getAbsolutePath, parseDataUrl } from '../utils/storage.js'
 import { openMediaReadStream } from '../utils/media-download.js'
 import { parseVideoContentRefs, type VideoContentRef } from '../utils/seedance-content.js'
+import { prepareXyqVideoPrompt } from '../utils/xyq-video-prompt.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
 import {
   ensureS25DiscountRefVideo,
@@ -37,6 +38,7 @@ import {
 } from './xyq-web-client.js'
 import { resolveXyqSessionForStyle } from '../utils/xyq-web-video-options.js'
 import { getXyqWebSession } from './xyq-web-session.js'
+import { ensureApiTrimmedAudioPath } from '../utils/audio-trim.js'
 
 function resolveSessionForRecord(record: VideoGenerationRecord) {
   const session = resolveXyqSessionForStyle(record.style) || getXyqWebSession()
@@ -216,7 +218,11 @@ async function uploadRefs(
   const audios: XyqVideoPartAsset[] = []
 
   for (const ref of refs) {
-    const media = await readMediaBuffer(ref.url)
+    let url = ref.url
+    if (ref.type === 'audio') {
+      url = await ensureApiTrimmedAudioPath(ref.url)
+    }
+    const media = await readMediaBuffer(url)
     if (!media) continue
     const assetId = await uploadXyqAsset(session, {
       buffer: media.buffer,
@@ -225,7 +231,7 @@ async function uploadRefs(
     })
     assetIds.push(assetId)
     const item: XyqVideoPartAsset = {
-      asset_id: assetId,
+      pippit_asset_id: assetId,
       name: media.filename,
     }
     if (ref.type === 'video' || media.mediaType === 'video') videos.push(item)
@@ -246,7 +252,7 @@ export async function submitXyqVideo(record: VideoGenerationRecord): Promise<str
   const ratio = normalizeXyqAspectRatio(record.aspectRatio)
   const resolution = normalizeXyqResolution(record.resolution)
   const upstreamModel = resolveXyqUpstreamVideoPartModelId(record.model)
-  const prompt = String(record.prompt || '').trim()
+  const prompt = prepareXyqVideoPrompt(String(record.prompt || '').trim(), duration, refs)
   const message = buildXyqSubmitMessage({
     model: record.model,
     prompt,
@@ -282,9 +288,9 @@ export async function submitXyqVideo(record: VideoGenerationRecord): Promise<str
       && refs.some(r => r.type === 'video' && isS25SilentDiscountRefPath(r.url)),
   })
 
+  // 沉浸式短片直出：参考素材只写入 video_part_tool_param.*.pippit_asset_id（与官方 CLI 一致，不传顶层 asset_ids）
   const result = await submitXyqRun(session, {
     message,
-    assetIds: uploaded.assetIds,
     agentName: XYQ_VIDEO_PART_AGENT,
     videoPartToolParam,
   })

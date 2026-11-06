@@ -37,3 +37,7 @@ ai:
   default_text_provider: "openai"
   default_image_provider: "openai"
   default_video_provider: "doubao"
+
+# 一键复刻爆款：净影短视频解析（密钥写在 backend/.env，勿提交）
+# VIDTIDY_API_KEY=sk_live_xxx
+# VIDTIDY_PARSE_URL=https://api.vidtidy.cn/api/v1/parse

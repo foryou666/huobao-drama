@@ -15,6 +15,14 @@ import {
   getIndexTts2ServerStatus,
 } from '../services/indextts2-config.js'
 import type { IndexTts2EmotionOptions } from '../services/adapters/indextts2-gradio.js'
+import {
+  deleteTtsGenerationRow,
+  estimateTtsBillingSeconds,
+  refundTtsCharges,
+  settleTtsCharges,
+  tryChargeTtsGeneration,
+  tryPreflightTtsCharge,
+} from '../services/tts-credits.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -163,6 +171,37 @@ app.post('/', async (c) => {
 
   const emotion = parseEmotion(body)
   const ts = now()
+  const dramaId = body.drama_id != null ? Number(body.drama_id) || null : null
+  const pre = tryPreflightTtsCharge(c, estimateTtsBillingSeconds(text))
+  if (pre.error) return pre.error
+
+  const pending = db.insert(schema.ttsGenerations).values({
+    userId: user.id,
+    teamId,
+    dramaId,
+    text,
+    voiceAssetId: voiceInput.voice_asset_id,
+    voicePath: voiceInput.voice_path,
+    voicePresetId: null,
+    voiceName: null,
+    emotionMode: emotion?.mode || 'same',
+    emotionText: emotion?.mode === 'text' ? emotion.description || null : null,
+    emotionVector: emotion?.mode === 'vector' ? JSON.stringify(emotion.vector || {}) : null,
+    emotionWeight: emotion?.weight ?? null,
+    audioPath: null,
+    durationSec: null,
+    status: 'pending',
+    errorMsg: null,
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  const id = Number(pending.lastInsertRowid)
+
+  const billed = tryChargeTtsGeneration(c, { ttsId: id, text, dramaId })
+  if (billed.error) {
+    deleteTtsGenerationRow(id)
+    return billed.error
+  }
 
   try {
     const result = await generateStudioTts({
@@ -172,28 +211,26 @@ app.post('/', async (c) => {
       config_id: body.config_id != null ? Number(body.config_id) : null,
     })
 
-    const insert = db.insert(schema.ttsGenerations).values({
-      userId: user.id,
-      teamId,
-      dramaId: body.drama_id != null ? Number(body.drama_id) || null : null,
-      text,
+    db.update(schema.ttsGenerations).set({
       voiceAssetId: result.voiceAssetId,
       voicePath: result.voicePath,
       voicePresetId: result.voicePresetId,
       voiceName: result.voiceName,
-      emotionMode: emotion?.mode || 'same',
-      emotionText: emotion?.mode === 'text' ? emotion.description || null : null,
-      emotionVector: emotion?.mode === 'vector' ? JSON.stringify(emotion.vector || {}) : null,
-      emotionWeight: emotion?.weight ?? null,
       audioPath: result.path,
       durationSec: result.durationSec,
       status: 'completed',
       errorMsg: null,
-      createdAt: ts,
-      updatedAt: ts,
-    }).run()
+      updatedAt: now(),
+    }).where(eq(schema.ttsGenerations.id, id)).run()
 
-    const id = Number(insert.lastInsertRowid)
+    settleTtsCharges({
+      userId: user.id,
+      resourceType: 'tts_generation',
+      resourceId: id,
+      durationSec: result.durationSec,
+      dramaId,
+    })
+
     const [row] = db.select().from(schema.ttsGenerations).where(eq(schema.ttsGenerations.id, id)).all()
 
     logActivity(user, {
@@ -201,7 +238,9 @@ app.post('/', async (c) => {
       summary: '配音生成',
       resourceType: 'tts_studio',
       resourceId: id,
-      dramaId: body.drama_id != null ? Number(body.drama_id) || undefined : undefined,
+      dramaId: dramaId ?? undefined,
+      creditCost: billed.charge?.cost,
+      transactionId: billed.charge?.transactionId,
       metadata: {
         voice_name: result.voiceName,
         duration_sec: result.durationSec,
@@ -211,6 +250,12 @@ app.post('/', async (c) => {
 
     return created(c, formatTtsRow(row!))
   } catch (err: any) {
+    db.update(schema.ttsGenerations).set({
+      status: 'failed',
+      errorMsg: err.message || '配音生成失败',
+      updatedAt: now(),
+    }).where(eq(schema.ttsGenerations.id, id)).run()
+    refundTtsCharges(user.id, 'tts_generation', id, '配音失败退款')
     return badRequest(c, err.message || '配音生成失败')
   }
 })

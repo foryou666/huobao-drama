@@ -3,7 +3,7 @@
     <div class="voice-library-bar">
       <div>
         <p class="voice-library-title">{{ title }}</p>
-        <p class="dim voice-library-desc">上传角色音色参考 MP3，时长须 3~10 秒；生成视频时自动取每段前 3 秒发给接口（最多 3 个）</p>
+        <p class="dim voice-library-desc">含平台共享系统音色；也可上传项目 MP3（3~10 秒）。生成视频时取每段前 3 秒（最多 3 个）</p>
       </div>
       <button type="button" class="btn btn-sm btn-primary" :disabled="uploading" @click="triggerUpload">
         {{ uploading ? '上传中…' : '上传音色' }}
@@ -13,12 +13,15 @@
 
     <div v-if="loading" class="dim voice-library-empty">加载中…</div>
     <div v-else-if="!voices.length" class="voice-library-empty card">
-      <p class="dim">暂无音色，请上传 MP3 参考音频</p>
+      <p class="dim">暂无项目音色；系统共享音色仍可在生视频时直接选用</p>
     </div>
     <div v-else class="voice-grid">
-      <div v-for="item in voices" :key="item.id" class="card voice-card">
+      <div v-for="item in voices" :key="item.id" class="card voice-card" :class="{ system: isSystemVoiceAsset(item) }">
         <div class="voice-card-head">
-          <span class="voice-card-name">{{ item.name }}</span>
+          <span class="voice-card-name">
+            <span v-if="isSystemVoiceAsset(item)" class="voice-system-tag">系统</span>
+            {{ item.name }}
+          </span>
           <span v-if="item.duration" class="voice-card-duration">{{ formatVoiceDuration(item.duration) }}</span>
         </div>
         <audio
@@ -30,7 +33,13 @@
         />
         <div v-if="item.description" class="dim voice-card-desc">{{ item.description }}</div>
         <div class="voice-card-actions">
-          <button type="button" class="btn btn-sm danger ml-auto" @click="removeVoice(item)">删除</button>
+          <button
+            v-if="!isSystemVoiceAsset(item)"
+            type="button"
+            class="btn btn-sm danger ml-auto"
+            @click="removeVoice(item)"
+          >删除</button>
+          <span v-else class="dim ml-auto voice-system-hint">平台共享 · 不可删</span>
         </div>
       </div>
     </div>
@@ -40,7 +49,7 @@
 <script setup>
 import { toast } from 'vue-sonner'
 import { assetAPI } from '~/composables/useApi'
-import { formatVoiceDuration } from '~/utils/voice-refs.js'
+import { formatVoiceDuration, isSystemVoiceAsset, voiceVisibleForDrama } from '~/utils/voice-refs.js'
 import { normalizeMediaPath } from '~/utils/media-url.js'
 
 const props = defineProps({
@@ -71,7 +80,8 @@ async function loadVoices() {
   loading.value = true
   try {
     const rows = await assetAPI.list({ drama_id: dramaId, type: 'voice' })
-    voices.value = Array.isArray(rows) ? rows : []
+    const list = Array.isArray(rows) ? rows : []
+    voices.value = list.filter(row => voiceVisibleForDrama(row, dramaId))
     emit('change', voices.value)
   } catch (err) {
     toast.error(err?.message || '加载音色库失败')
@@ -111,6 +121,10 @@ async function onFileChange(event) {
 }
 
 async function removeVoice(item) {
+  if (isSystemVoiceAsset(item)) {
+    toast.error('系统共享音色不可删除')
+    return
+  }
   if (!window.confirm(`确定删除音色「${item.name}」？`)) return
   try {
     await assetAPI.del(item.id)
@@ -181,6 +195,30 @@ defineExpose({ reload: loadVoices, voices })
 .voice-card-name {
   font-size: 13px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.voice-system-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.voice-card.system {
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+}
+
+.voice-system-hint {
+  font-size: 11px;
 }
 
 .voice-card-duration {

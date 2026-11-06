@@ -6,8 +6,17 @@ export interface StoredUser {
   username: string
   display_name: string
   role: 'admin' | 'user'
+  access_tier?: 'public' | 'full'
+  studio_only?: boolean
+  /** null/缺省=沿用 access_tier；数组=管理员自定义勾选 */
+  enabled_video_channels?: string[] | null
   credits_balance?: number
   can_use_funshion?: boolean
+  can_use_review?: boolean
+  can_use_special_offer?: boolean
+  can_use_special_offer_2?: boolean
+  can_access_camp_course?: boolean
+  created_at?: string
 }
 
 export function getAuthToken(): string | null {

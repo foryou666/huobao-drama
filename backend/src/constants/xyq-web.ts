@@ -9,6 +9,8 @@ export const XYQ_API_PATHS = {
   /** 网页 Cookie 鉴权：查上游账号积分（Access Key 不支持） */
   userCredit: '/commerce/v1/benefits/user_credit',
   userCreditHistory: '/commerce/v1/benefits/user_credit_history',
+  /** 网页每日首次打开自动触发的同款签到领积分 */
+  creditReceive: '/commerce/v1/benefits/credit_receive',
   subscriptionUserInfo: '/commerce/v1/subscription/user_info',
 } as const
 
@@ -26,12 +28,11 @@ export const XYQ_VIDEO_MODELS = {
   VIP: 'xyq-video-seedance-2.0',
 } as const
 
-export const XYQ_DEFAULT_VIDEO_MODEL = XYQ_VIDEO_MODELS.MINI_TRIAL
+export const XYQ_DEFAULT_VIDEO_MODEL = XYQ_VIDEO_MODELS.FAST_VIP
 
+/** 前台可选：已下架 Mini（S2.0A / S2.0B），仅 S 2.5 / Fast VIP / VIP */
 export const XYQ_ENABLED_VIDEO_MODELS = [
   XYQ_VIDEO_MODELS.SEEDANCE_2_5,
-  XYQ_VIDEO_MODELS.MINI_TRIAL,
-  XYQ_VIDEO_MODELS.MINI,
   XYQ_VIDEO_MODELS.FAST_VIP,
   XYQ_VIDEO_MODELS.VIP,
 ] as const
@@ -57,7 +58,10 @@ export const XYQ_UPSTREAM_VIDEO_PART_MODEL_IDS: Record<string, string> = {
   [XYQ_VIDEO_MODELS.VIP]: 'seedance2.0_vision',
 }
 
-/** skill/submit_run 直出 Agent（对应官网工具栏模型生成，不是创意助手） */
+/**
+ * 沉浸式短片 / Seedance 视频直出 Agent（Lark API v1.0.3+、官方 generate-video CLI）。
+ * submit_run 配套字段：video_part_tool_param（无独立 immersive_short_tool_param）。
+ */
 export const XYQ_VIDEO_PART_AGENT = 'pippit_video_part_agent'
 
 export const XYQ_DEFAULT_RESOLUTION = '720p'
@@ -109,7 +113,7 @@ export const XYQ_UPSTREAM_CREDIT_ESTIMATE_BUFFER = 5
 
 export function estimateXyqUpstreamCredits(model?: string | null, duration?: number | null): number {
   const id = String(model || XYQ_DEFAULT_VIDEO_MODEL).trim()
-  const rate = XYQ_UPSTREAM_CREDITS_PER_SECOND[id] ?? 9
+  const rate = XYQ_UPSTREAM_CREDITS_PER_SECOND[id] ?? XYQ_UPSTREAM_CREDITS_PER_SECOND[XYQ_DEFAULT_VIDEO_MODEL] ?? 11
   const sec = normalizeXyqDuration(duration, id)
   return Math.ceil(sec * rate) + XYQ_UPSTREAM_CREDIT_ESTIMATE_BUFFER
 }
@@ -165,11 +169,11 @@ export function isXyqPerSecondBilling(model?: string | null): boolean {
 export function xyqVideoModelLabel(model?: string | null): string {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return 'S 2.5'
-  if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return 'S2.0A'
-  if (id === XYQ_VIDEO_MODELS.MINI) return 'S2.0B'
+  if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return 'S2.0A（已下架）'
+  if (id === XYQ_VIDEO_MODELS.MINI) return 'S2.0B（已下架）'
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return 'S 2.0 Fast VIP'
   if (id === XYQ_VIDEO_MODELS.VIP) return 'S 2.0 VIP'
-  return XYQ_UPSTREAM_MODEL_LABELS[id] || id || 'S2.0A'
+  return XYQ_UPSTREAM_MODEL_LABELS[id] || id || 'S 2.0 Fast VIP'
 }
 
 export function resolveXyqUpstreamModelLabel(model?: string | null): string {
@@ -194,12 +198,20 @@ export function normalizeXyqResolution(resolution?: string | null): string {
 }
 
 export type XyqVideoPartAsset = {
-  asset_id: string
-  url?: string
+  pippit_asset_id: string
   name?: string
 }
 
-/** 构建 skill/submit_run 的 video_part_tool_param（直出，禁止创意助手） */
+function normalizeXyqVideoPartAssets(list?: XyqVideoPartAsset[]): Array<{ pippit_asset_id: string }> {
+  if (!Array.isArray(list)) return []
+  return list
+    .map(item => ({
+      pippit_asset_id: String(item?.pippit_asset_id || '').trim(),
+    }))
+    .filter(item => item.pippit_asset_id)
+}
+
+/** 构建沉浸式短片直出 submit_run 的 video_part_tool_param */
 export function buildXyqVideoPartToolParam(input: {
   model?: string | null
   prompt: string
@@ -209,37 +221,41 @@ export function buildXyqVideoPartToolParam(input: {
   images?: XyqVideoPartAsset[]
   videos?: XyqVideoPartAsset[]
   audios?: XyqVideoPartAsset[]
+  generateType?: number | null
 }): Record<string, unknown> {
-  return {
+  const body: Record<string, unknown> = {
     prompt: String(input.prompt || '').trim(),
     model: resolveXyqUpstreamVideoPartModelId(input.model),
     duration_sec: normalizeXyqDuration(input.duration, input.model),
     ratio: normalizeXyqAspectRatio(input.aspectRatio),
     resolution: normalizeXyqResolution(input.resolution),
-    language: 'zh',
-    images: Array.isArray(input.images) ? input.images : [],
-    videos: Array.isArray(input.videos) ? input.videos : [],
-    audios: Array.isArray(input.audios) ? input.audios : [],
-    imitation_videos: [],
+    images: normalizeXyqVideoPartAssets(input.images),
+    videos: normalizeXyqVideoPartAssets(input.videos),
+    audios: normalizeXyqVideoPartAssets(input.audios),
   }
+  const generateType = Number(input.generateType)
+  if (Number.isFinite(generateType)) body.generate_type = generateType
+  return body
 }
 
 export function resolveXyqVideoCreditAction(model?: string | null): string {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return 'video.generate.xyq.seedance25'
+  if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return 'video.generate.xyq.mini_trial'
   if (id === XYQ_VIDEO_MODELS.MINI) return 'video.generate.xyq.mini'
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return 'video.generate.xyq.seedance2_fast'
   if (id === XYQ_VIDEO_MODELS.VIP) return 'video.generate.xyq.seedance2'
-  return 'video.generate.xyq.mini_trial'
+  return 'video.generate.xyq.seedance2_fast'
 }
 
 export function resolveXyqCreditCostDefault(model?: string | null): number {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return XYQ_SEEDANCE_2_5_CREDITS_PER_SECOND
+  if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return XYQ_MINI_TRIAL_CREDIT_COST
   if (id === XYQ_VIDEO_MODELS.MINI) return XYQ_MINI_CREDIT_COST
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return XYQ_FAST_VIP_CREDIT_COST
   if (id === XYQ_VIDEO_MODELS.VIP) return XYQ_VIP_CREDIT_COST
-  return XYQ_MINI_TRIAL_CREDIT_COST
+  return XYQ_FAST_VIP_CREDIT_COST
 }
 
 export function xyqVideoDurationBounds(model?: string | null) {

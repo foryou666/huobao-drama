@@ -5,7 +5,7 @@
         <h1 class="page-title">画布</h1>
         <p class="page-desc">竖版 3:4 封面 · {{ items.length }} 部短剧</p>
       </div>
-      <NuxtLink to="/" class="btn">前往项目列表</NuxtLink>
+      <NuxtLink to="/projects" class="btn">前往项目列表</NuxtLink>
     </div>
 
     <div v-if="loading" class="poster-grid">
@@ -93,7 +93,7 @@
 
       <div v-if="!items.length" class="empty-block">
         <p class="dim">还没有项目。新建项目后会自动出现在这里。</p>
-        <NuxtLink to="/" class="btn btn-primary" style="margin-top:14px">前往新建项目</NuxtLink>
+        <NuxtLink to="/projects" class="btn btn-primary" style="margin-top:14px">前往新建项目</NuxtLink>
       </div>
     </div>
 
@@ -173,13 +173,15 @@ import { canvasAPI, dramaAPI, teamsAPI } from '~/composables/useApi'
 import { mediaDisplayUrl } from '~/utils/media-url.js'
 import { toast } from 'vue-sonner'
 
+await navigateTo('/', { replace: true })
+
 const router = useRouter()
 const loading = ref(true)
 const items = ref([])
 const coverModalOpen = ref(false)
 const coverDramaId = ref(0)
 const coverDramaTitle = ref('')
-const coverInitialCovers = ref({ '3:4': null, '4:3': null })
+const coverInitialCovers = ref({ '3:4': null, '4:3': null, '2:3': null, '7:10': null })
 
 const shareTarget = ref(null)
 const shareTeams = ref([])
@@ -226,7 +228,9 @@ function coverOf(item, ratio) {
   const covers = item?.covers || {}
   if (ratio === '3:4') return covers['3:4'] || item?.cover_3_4 || item?.cover_url || item?.thumbnail || ''
   if (ratio === '4:3') return covers['4:3'] || item?.cover_4_3 || ''
-  return ''
+  if (ratio === '2:3') return covers['2:3'] || item?.cover_2_3 || ''
+  if (ratio === '7:10') return covers['7:10'] || item?.cover_7_10 || ''
+  return covers[ratio] || ''
 }
 
 function episodeCount(item) {
@@ -273,6 +277,8 @@ function openCoverModal(item) {
   coverInitialCovers.value = {
     '3:4': coverOf(item, '3:4') || null,
     '4:3': coverOf(item, '4:3') || null,
+    '2:3': coverOf(item, '2:3') || null,
+    '7:10': coverOf(item, '7:10') || null,
   }
   coverModalOpen.value = true
 }
@@ -283,11 +289,15 @@ function onCoverApplied(payload) {
   const covers = {
     '3:4': payload?.covers?.['3:4'] || payload?.cover_3_4 || target.covers?.['3:4'] || null,
     '4:3': payload?.covers?.['4:3'] || payload?.cover_4_3 || target.covers?.['4:3'] || null,
+    '2:3': payload?.covers?.['2:3'] || payload?.cover_2_3 || target.covers?.['2:3'] || null,
+    '7:10': payload?.covers?.['7:10'] || payload?.cover_7_10 || target.covers?.['7:10'] || null,
   }
   target.covers = covers
   target.cover_3_4 = covers['3:4']
   target.cover_4_3 = covers['4:3']
-  target.cover_url = payload?.cover_url || covers['3:4'] || covers['4:3']
+  target.cover_2_3 = covers['2:3']
+  target.cover_7_10 = covers['7:10']
+  target.cover_url = payload?.cover_url || covers['3:4'] || covers['2:3'] || covers['7:10'] || covers['4:3']
   target.thumbnail = target.cover_url
   coverInitialCovers.value = { ...covers }
 }

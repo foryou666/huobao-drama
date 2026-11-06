@@ -4,7 +4,7 @@ import { getAbsolutePath } from './storage.js'
 import { logTaskWarn } from './task-logger.js'
 
 /**
- * 通道4/5 Seedance 2.5：无用户参考视频时静默附加的短视频（上游有参考视频会打折）。
+ * 通道4/5/10：无用户参考视频时静默附加的短视频（上游有输入视频会打折）。
  * 相对 data/ 的路径；缺失时从 backend/assets 复制。
  */
 export const S25_DISCOUNT_REF_VIDEO_PATH = 'static/system/jimeng-s25-discount-ref.mp4'

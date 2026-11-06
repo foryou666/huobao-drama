@@ -13,6 +13,17 @@ export interface XyqWebSession {
   cookie?: string | null
   label?: string | null
   updatedAt: string
+  /** 最近一次每日签到（Asia/Shanghai 日历日） */
+  lastCheckIn?: XyqSessionCheckIn | null
+}
+
+export interface XyqSessionCheckIn {
+  /** YYYY-MM-DD（Asia/Shanghai） */
+  date: string
+  /** ISO 时间 */
+  at: string
+  receiveQuota: number | null
+  source?: 'api' | 'history' | string | null
 }
 
 interface XyqSessionStore {
@@ -50,6 +61,21 @@ function loadXyqSessionStore(): XyqSessionStore {
   return { activeId: null, sessions: [] }
 }
 
+function normalizeCheckIn(raw: unknown): XyqSessionCheckIn | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  const date = String(item.date || '').trim()
+  const at = String(item.at || item.checked_in_at || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !at) return null
+  const quota = Number(item.receiveQuota ?? item.receive_quota)
+  return {
+    date,
+    at,
+    receiveQuota: Number.isFinite(quota) && quota >= 0 ? Math.floor(quota) : null,
+    source: item.source != null ? String(item.source) : null,
+  }
+}
+
 function normalizeSessionEntry(raw: unknown): XyqWebSession | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
@@ -64,6 +90,7 @@ function normalizeSessionEntry(raw: unknown): XyqWebSession | null {
     cookie,
     label: item.label ? String(item.label).trim() : null,
     updatedAt: String(item.updatedAt || item.updated_at || new Date().toISOString()),
+    lastCheckIn: normalizeCheckIn(item.lastCheckIn || item.last_check_in),
   }
 }
 
@@ -132,6 +159,7 @@ export function setXyqWebSession(input: {
       ? (String(input.label).trim() || null)
       : (existing?.label ?? null),
     updatedAt: new Date().toISOString(),
+    lastCheckIn: existing?.lastCheckIn ?? null,
   }
 
   if (existingIndex >= 0) store.sessions[existingIndex] = next
@@ -177,7 +205,62 @@ export function maskXyqAccessKey(accessKey: string): string {
   return `${raw.slice(0, 4)}�${raw.slice(-4)}`
 }
 
+export function recordXyqSessionCheckIn(
+  sessionId: string,
+  info: { at?: string | Date | null; receiveQuota?: number | null; source?: string | null; date?: string | null },
+): XyqSessionCheckIn | null {
+  const store = loadXyqSessionStore()
+  const index = store.sessions.findIndex(item => item.id === sessionId)
+  if (index < 0) return null
+  const atDate = info.at ? new Date(info.at) : new Date()
+  const atIso = Number.isNaN(atDate.getTime()) ? new Date().toISOString() : atDate.toISOString()
+  const date = String(info.date || '').trim() || formatShanghaiDateKey(atDate)
+  const quota = Number(info.receiveQuota)
+  const checkIn: XyqSessionCheckIn = {
+    date,
+    at: atIso,
+    receiveQuota: Number.isFinite(quota) && quota >= 0 ? Math.floor(quota) : null,
+    source: info.source != null ? String(info.source) : 'api',
+  }
+  store.sessions[index] = {
+    ...store.sessions[index],
+    lastCheckIn: checkIn,
+    updatedAt: new Date().toISOString(),
+  }
+  saveXyqSessionStore(store)
+  return checkIn
+}
+
+/** Asia/Shanghai 日历日 YYYY-MM-DD */
+export function formatShanghaiDateKey(input?: Date | number | string | null): string {
+  const d = input instanceof Date
+    ? input
+    : (typeof input === 'number'
+      ? new Date(input > 1e12 ? input : input * 1000)
+      : (input ? new Date(input) : new Date()))
+  if (Number.isNaN(d.getTime())) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+  }
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
+export function isXyqCheckInToday(checkIn?: XyqSessionCheckIn | null): boolean {
+  if (!checkIn?.date) return false
+  return checkIn.date === formatShanghaiDateKey()
+}
+
 export function toPublicXyqSession(session: XyqWebSession, activeId: string | null) {
+  const today = isXyqCheckInToday(session.lastCheckIn)
   return {
     id: session.id,
     access_key_masked: maskXyqAccessKey(session.accessKey),
@@ -185,5 +268,9 @@ export function toPublicXyqSession(session: XyqWebSession, activeId: string | nu
     label: session.label || null,
     updated_at: session.updatedAt || null,
     is_active: session.id === activeId,
+    check_in_today: today,
+    check_in_at: today ? (session.lastCheckIn?.at || null) : null,
+    check_in_quota: today ? (session.lastCheckIn?.receiveQuota ?? null) : null,
+    check_in_date: today ? (session.lastCheckIn?.date || null) : null,
   }
 }

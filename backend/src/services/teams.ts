@@ -141,13 +141,82 @@ export function getDefaultTeamId(): number | null {
   return team?.id ?? null
 }
 
-export function ensureUserInDefaultTeam(userId: number) {
+/** 确保用户有且仅自动创建「个人空间」团队，绝不加入历史共享默认团队 */
+export function ensureUserPersonalTeam(userId: number, displayName?: string | null) {
   const teams = getUserTeams(userId)
   if (teams.length) return teams[0].id
-  let teamId = getDefaultTeamId()
-  if (!teamId) teamId = createTeam('默认团队', userId)
-  else addUserToTeam(teamId, userId, 'member')
+
+  const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  const label = String(displayName || user?.displayName || user?.username || '用户').trim() || '用户'
+  return createTeam(`${label}的空间`, userId)
+}
+
+/**
+ * @deprecated 旧名保留兼容；行为已改为 ensureUserPersonalTeam，不再加入共享默认团队
+ */
+export function ensureUserInDefaultTeam(userId: number) {
+  return ensureUserPersonalTeam(userId)
+}
+
+export const OPC_TEAM_META_KEY = 'opc_team_id'
+export const OPC_TEAM_NAME = 'OPC'
+
+/** 确保存在固定「OPC」团队，并将 id 写入 app_meta；返回团队 id */
+export function ensureOpcTeam(): number {
+  const raw = String(getAppMeta(OPC_TEAM_META_KEY) || '').trim()
+  let teamId = Number(raw)
+  if (!(Number.isFinite(teamId) && teamId > 0)) {
+    const [byName] = db.select().from(schema.teams).where(eq(schema.teams.name, OPC_TEAM_NAME)).all()
+    if (byName) {
+      teamId = byName.id
+    } else {
+      const admins = db.select().from(schema.users).where(eq(schema.users.role, 'admin')).all()
+      const ownerId = admins[0]?.id
+        || db.select().from(schema.users).all()[0]?.id
+      if (!ownerId) {
+        const ts = now()
+        const res = db.insert(schema.teams).values({
+          name: OPC_TEAM_NAME,
+          createdAt: ts,
+          updatedAt: ts,
+        }).run()
+        teamId = Number(res.lastInsertRowid)
+      } else {
+        teamId = createTeam(OPC_TEAM_NAME, ownerId)
+      }
+    }
+    setAppMeta(OPC_TEAM_META_KEY, String(teamId))
+  } else {
+    const [team] = db.select().from(schema.teams).where(eq(schema.teams.id, teamId)).all()
+    if (!team) {
+      setAppMeta(OPC_TEAM_META_KEY, '')
+      return ensureOpcTeam()
+    }
+  }
+
+  // 平台管理员始终保持在 OPC 团队，便于运维进审片
+  const admins = db.select().from(schema.users).where(eq(schema.users.role, 'admin')).all()
+  for (const admin of admins) {
+    if (!userHasTeamAccess(admin.id, teamId)) {
+      addUserToTeam(teamId, admin.id, 'admin')
+    }
+  }
   return teamId
+}
+
+export function getOpcTeamId(): number | null {
+  const id = ensureOpcTeam()
+  return id > 0 ? id : null
+}
+
+/** 平台 admin 或 OPC 团队成员可使用审片 */
+export function isOpcReviewUser(userId: number, platformRole?: string | null): boolean {
+  if (platformRole === 'admin') return true
+  const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  if (user?.role === 'admin') return true
+  const teamId = getOpcTeamId()
+  if (!teamId) return false
+  return userHasTeamAccess(userId, teamId)
 }
 
 export function migrateDefaultTeamIfNeeded() {

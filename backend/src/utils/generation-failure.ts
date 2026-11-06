@@ -69,10 +69,10 @@ export function failVideoGeneration(id: number, errorMsg: string) {
   if (!record) return
   if (VIDEO_TERMINAL_STATUSES.has(String(record.status || ''))) return
 
-  const userMessage = sanitizeUserFacingProviderError(errorMsg)
+  const stored = String(errorMsg || '').trim() || '视频生成失败'
 
   db.update(schema.videoGenerations)
-    .set({ status: 'failed', errorMsg: userMessage, updatedAt: now() })
+    .set({ status: 'failed', errorMsg: stored, updatedAt: now() })
     .where(eq(schema.videoGenerations.id, id))
     .run()
 
@@ -80,7 +80,7 @@ export function failVideoGeneration(id: number, errorMsg: string) {
     summary: '视频生成失败退款',
     resourceType: 'video_generation',
     resourceId: id,
-    reason: userMessage,
+    reason: sanitizeUserFacingProviderError(stored),
     dramaId: record.dramaId,
   })
 }
@@ -91,10 +91,10 @@ export function cancelVideoGeneration(id: number, errorMsg = '任务已取消') 
   if (!record) return false
   if (VIDEO_TERMINAL_STATUSES.has(String(record.status || ''))) return false
 
-  const userMessage = sanitizeUserFacingProviderError(errorMsg)
+  const stored = String(errorMsg || '').trim() || '任务已取消'
 
   db.update(schema.videoGenerations)
-    .set({ status: 'cancelled', errorMsg: userMessage, updatedAt: now() })
+    .set({ status: 'cancelled', errorMsg: stored, updatedAt: now() })
     .where(eq(schema.videoGenerations.id, id))
     .run()
 
@@ -102,7 +102,7 @@ export function cancelVideoGeneration(id: number, errorMsg = '任务已取消') 
     summary: '视频生成取消退款',
     resourceType: 'video_generation',
     resourceId: id,
-    reason: userMessage,
+    reason: sanitizeUserFacingProviderError(stored),
     dramaId: record.dramaId,
   })
   return true
@@ -114,10 +114,10 @@ export function expireVideoGeneration(id: number, errorMsg = '任务已过期') 
   if (!record) return
   if (VIDEO_TERMINAL_STATUSES.has(String(record.status || ''))) return
 
-  const userMessage = sanitizeUserFacingProviderError(errorMsg)
+  const stored = String(errorMsg || '').trim() || '任务已过期'
 
   db.update(schema.videoGenerations)
-    .set({ status: 'expired', errorMsg: userMessage, updatedAt: now() })
+    .set({ status: 'expired', errorMsg: stored, updatedAt: now() })
     .where(eq(schema.videoGenerations.id, id))
     .run()
 
@@ -125,7 +125,7 @@ export function expireVideoGeneration(id: number, errorMsg = '任务已过期') 
     summary: '视频生成过期退款',
     resourceType: 'video_generation',
     resourceId: id,
-    reason: userMessage,
+    reason: sanitizeUserFacingProviderError(stored),
     dramaId: record.dramaId,
   })
 }

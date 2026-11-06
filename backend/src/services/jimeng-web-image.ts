@@ -23,6 +23,7 @@ import {
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { failImageGeneration } from '../utils/generation-failure.js'
+import { formatJimengHistoryFailureMessage } from '../utils/jimeng-failure-message.js'
 import { getAbsolutePath, parseDataUrl, downloadFile } from '../utils/storage.js'
 import { ensureThumbnail } from '../utils/thumbnail.js'
 import { openMediaReadStream } from '../utils/media-download.js'
@@ -113,8 +114,10 @@ export function parseJimengImageHistoryStatus(historyData: any): {
   const itemList = Array.isArray(historyData.item_list) ? historyData.item_list : []
 
   if (code === 30) {
-    const raw = String(historyData.fail_starling_message || historyData.fail_msg || '即梦图片生成失败').trim()
-    return { status: 'failed', error: raw || '即梦图片生成失败' }
+    return {
+      status: 'failed',
+      error: formatJimengHistoryFailureMessage(historyData, '即梦图片生成失败'),
+    }
   }
 
   if (itemList.length) {

@@ -4,8 +4,8 @@ export const STUDIO_IMAGE_RESOLUTION_OPTIONS = ['1k', '2k']
 export const STUDIO_IMAGE_RESOLUTION_DEFAULT = '1k'
 
 export const STUDIO_IMAGE_RESOLUTION_CREDIT_FALLBACK = {
-  '1k': 9,
-  '2k': 24,
+  '1k': 15,
+  '2k': 15,
 }
 
 function storageKey() {

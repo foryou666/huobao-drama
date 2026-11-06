@@ -69,7 +69,7 @@ export function canSelectOfficialChannel2Standard(
   return true
 }
 
-/** 默认 Fast；全员可选 2.5 / Mini / 标准版 Seedance 2.0 */
+/** 默认 Fast；全员可选 2.5 / Fast / 标准版 Seedance 2.0（Mini 已下架） */
 export function resolveOfficialChannel2Model(
   requested?: string | null,
   _username?: string | null,
@@ -77,9 +77,10 @@ export function resolveOfficialChannel2Model(
 ): string {
   const value = String(requested || '').trim()
   if (value === OFFICIAL_CHANNEL2_V25_MODEL) return OFFICIAL_CHANNEL2_V25_MODEL
-  if (value === OFFICIAL_CHANNEL2_MINI_MODEL) return OFFICIAL_CHANNEL2_MINI_MODEL
   if (value === OFFICIAL_CHANNEL2_STANDARD_MODEL) return OFFICIAL_CHANNEL2_STANDARD_MODEL
   if (value === OFFICIAL_CHANNEL2_DEFAULT_MODEL) return OFFICIAL_CHANNEL2_DEFAULT_MODEL
+  // 历史 Mini 请求回退到 Fast，不再新建 Mini 任务
+  if (value === OFFICIAL_CHANNEL2_MINI_MODEL) return OFFICIAL_CHANNEL2_DEFAULT_MODEL
   return OFFICIAL_CHANNEL2_DEFAULT_MODEL
 }
 

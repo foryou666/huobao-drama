@@ -9,7 +9,11 @@ import {
   XYQ_WEB_SIGN_VER,
 } from '../constants/xyq-web.js'
 import { hasXyqLoginCookie, normalizeXyqCookie } from '../utils/xyq-cookie.js'
-import type { XyqWebSession } from './xyq-web-session.js'
+import {
+  formatShanghaiDateKey,
+  recordXyqSessionCheckIn,
+  type XyqWebSession,
+} from './xyq-web-session.js'
 
 function authHeaders(session: XyqWebSession, contentType?: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -139,7 +143,7 @@ export async function submitXyqRun(
     message: string
     assetIds?: string[]
     threadId?: string
-    /** 直出：pippit_video_part_agent + video_part_tool_param（禁止创意助手） */
+    /** 沉浸式短片直出：pippit_video_part_agent + video_part_tool_param */
     agentName?: string
     videoPartToolParam?: Record<string, unknown>
   },
@@ -592,6 +596,199 @@ export async function getXyqUserCredit(session: XyqWebSession): Promise<XyqUserC
     }
   } catch {
     return null
+  }
+}
+
+export interface XyqCreditReceiveResult {
+  received: boolean
+  receiveQuota: number | null
+  message: string
+  credit: XyqUserCredit | null
+  /** 今日签到时间 ISO */
+  checkInAt: string | null
+  /** 是否已确认今日已签（含历史流水探测） */
+  alreadyCheckedIn: boolean
+}
+
+export interface XyqTodayCheckIn {
+  checkedIn: boolean
+  checkedInAt: string | null
+  receiveQuota: number | null
+  title: string | null
+  tradeSource: string | null
+}
+
+function isFreemiumDailyReceive(rec: Record<string, unknown>): boolean {
+  const source = String(rec.trade_source || rec.tradeSource || '').trim().toUpperCase()
+  if (source === 'FREEMIUM_RECEIVE') return true
+  const title = String(rec.title || '')
+  // 兼容标题文案变更：含「每日/登录/签到」且为正向入账
+  if (/每日|登录|签到|免费领取|每日登录/.test(title) && Number(rec.amount) > 0) return true
+  return false
+}
+
+/**
+ * 从积分流水探测今日是否已签到（FREEMIUM_RECEIVE = 网页每日领积分）。
+ */
+export async function getXyqTodayCheckIn(session: XyqWebSession): Promise<XyqTodayCheckIn> {
+  const cookie = normalizeXyqCookie(String(session.cookie || ''))
+  if (!hasXyqLoginCookie(cookie)) {
+    return { checkedIn: false, checkedInAt: null, receiveQuota: null, title: null, tradeSource: null }
+  }
+  const today = formatShanghaiDateKey()
+  try {
+    const data = await xyqCommercePost(cookie, XYQ_API_PATHS.userCreditHistory, {
+      count: 30,
+      cursor: '0',
+      history_type: 1,
+    })
+    if (!data) {
+      return { checkedIn: false, checkedInAt: null, receiveQuota: null, title: null, tradeSource: null }
+    }
+    const records = Array.isArray(data.records) ? data.records : []
+    for (const item of records) {
+      const rec = item as Record<string, unknown>
+      if (!isFreemiumDailyReceive(rec)) continue
+      const created = asFiniteUnixSeconds(rec.create_time ?? rec.createTime)
+      if (!created) continue
+      if (formatShanghaiDateKey(created) !== today) continue
+      const amount = Number(rec.amount)
+      return {
+        checkedIn: true,
+        checkedInAt: new Date(created * 1000).toISOString(),
+        receiveQuota: Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : null,
+        title: rec.title != null ? String(rec.title) : null,
+        tradeSource: rec.trade_source != null ? String(rec.trade_source) : null,
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { checkedIn: false, checkedInAt: null, receiveQuota: null, title: null, tradeSource: null }
+}
+
+/**
+ * 领取每日签到积分（小云雀网页每天首次打开首页时会自动触发的同款接口）
+ * POST /commerce/v1/benefits/credit_receive
+ * 需绑定网页 Cookie；Access Key 无法签到。
+ */
+export async function receiveXyqDailyCredit(session: XyqWebSession): Promise<XyqCreditReceiveResult> {
+  const cookie = normalizeXyqCookie(String(session.cookie || ''))
+  if (!hasXyqLoginCookie(cookie)) {
+    throw new Error('该账号未绑定网页 Cookie，无法签到（签到走网页登录态）')
+  }
+
+  let receiveQuota: number | null = null
+  let received = false
+  let message = ''
+  let checkInAt: string | null = null
+  let alreadyCheckedIn = false
+
+  try {
+    const signHeaders = buildXyqWebSignHeaders(XYQ_API_PATHS.creditReceive)
+    const qs = new URLSearchParams({
+      aid: XYQ_WEB_AID,
+      device_platform: 'web',
+      region: 'cn',
+      da_version: XYQ_WEB_APPVR,
+    })
+    const url = `${XYQ_BASE_URL}${XYQ_API_PATHS.creditReceive}?${qs.toString()}`
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/plain, */*',
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        Referer: `${XYQ_HOME_URL}`,
+        Origin: XYQ_BASE_URL,
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+        ...signHeaders,
+      },
+      body: JSON.stringify({ time_zone: 'Asia/Shanghai' }),
+    })
+    const text = await resp.text()
+    let payload: any
+    try {
+      payload = JSON.parse(text)
+    } catch {
+      throw new Error(`签到响应非 JSON（HTTP ${resp.status}）`)
+    }
+
+    const ret = payload?.ret
+    if (ret != null && String(ret) !== '0') {
+      const errmsg = String(payload?.errmsg || payload?.message || `签到失败 ret=${ret}`)
+      if (/already|已领|已签|重复|exceed|limit|无.*可领|今日/i.test(errmsg)) {
+        received = false
+        alreadyCheckedIn = true
+        message = errmsg || '今日已签到'
+      } else {
+        throw new Error(errmsg)
+      }
+    } else {
+      const data = (payload?.data && typeof payload.data === 'object')
+        ? payload.data as Record<string, unknown>
+        : (payload as Record<string, unknown>)
+      const quota = Number(
+        data?.receive_quota
+        ?? data?.receiveQuota
+        ?? data?.quota
+        ?? NaN,
+      )
+      if (Number.isFinite(quota) && quota > 0) {
+        receiveQuota = Math.floor(quota)
+        received = true
+        alreadyCheckedIn = true
+        checkInAt = new Date().toISOString()
+        message = `签到成功，领取 ${receiveQuota} 积分`
+      } else {
+        received = false
+        alreadyCheckedIn = true
+        message = Number.isFinite(quota) && quota === 0
+          ? '今日已签到（无可再领积分）'
+          : '今日可能已签到，或无可领取积分'
+      }
+    }
+  } catch (err: any) {
+    const raw = String(err?.message || err || '')
+    if (/already|已领|已签|重复|exceed|limit|无.*可领/i.test(raw)) {
+      received = false
+      alreadyCheckedIn = true
+      message = raw || '今日已签到'
+    } else {
+      throw err
+    }
+  }
+
+  // 今日已领过时补齐时间与额度（从积分流水）
+  if (alreadyCheckedIn && (receiveQuota == null || !checkInAt)) {
+    const history = await getXyqTodayCheckIn(session)
+    if (history.checkedIn) {
+      if (receiveQuota == null && history.receiveQuota != null) receiveQuota = history.receiveQuota
+      if (!checkInAt && history.checkedInAt) checkInAt = history.checkedInAt
+      if (!received && receiveQuota != null) {
+        message = `今日已签到（赠送 ${receiveQuota} 积分）`
+      } else if (!received) {
+        message = '今日已签到'
+      }
+    }
+  }
+
+  if (alreadyCheckedIn) {
+    recordXyqSessionCheckIn(session.id, {
+      at: checkInAt || new Date().toISOString(),
+      receiveQuota,
+      source: received ? 'api' : 'history',
+    })
+  }
+
+  const credit = await getXyqUserCredit(session)
+  return {
+    received,
+    receiveQuota,
+    message,
+    credit,
+    checkInAt,
+    alreadyCheckedIn,
   }
 }
 

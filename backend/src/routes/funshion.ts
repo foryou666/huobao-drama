@@ -13,6 +13,13 @@ import {
 } from '../services/funshion-web-session.js'
 import { validateFunshionSession } from '../services/funshion-web-client.js'
 import { getFunshionSessionStatus, listFunshionSessionSummaries } from '../utils/funshion-web-video-options.js'
+import {
+  listFunshionPricingPayload,
+  saveFunshionResolutionCreditRates,
+} from '../services/funshion-pricing.js'
+import { DEFAULT_CREDIT_PRICING } from '../constants/credit-actions.js'
+import { updateCreditPricing } from '../services/credits.js'
+import { resolveFunshionVideoCreditAction } from '../constants/funshion-web.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -105,6 +112,21 @@ app.delete('/session/:id', async (c) => {
 app.delete('/session', async (c) => {
   clearFunshionWebSession()
   return success(c, { cleared: true })
+})
+
+app.get('/pricing', (c) => success(c, listFunshionPricingPayload()))
+
+app.put('/pricing', async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const saved = saveFunshionResolutionCreditRates(body?.rates || body)
+  for (const [modelId, row] of Object.entries(saved)) {
+    const action = resolveFunshionVideoCreditAction(modelId)
+    const unit480 = Number(row?.['480p'])
+    if (!Number.isFinite(unit480) || unit480 <= 0) continue
+    const def = DEFAULT_CREDIT_PRICING.find(item => item.action === action)
+    updateCreditPricing(action, unit480, def?.label, def?.description)
+  }
+  return success(c, listFunshionPricingPayload())
 })
 
 export default app

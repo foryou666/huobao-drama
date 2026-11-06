@@ -444,7 +444,7 @@ export function buildOrderedVideoContentRefs(sb, prompt, chars, scenes, helpers)
 
     usedKeys.add(slotKey)
     usedUrls.add(urlKey)
-    items.push({ type: 'image', url, role, label: candidate.label })
+    items.push({ type: 'image', url, role, label: candidate.label, source: candidate.source })
   }
 
   const first = candidates.find(candidate => candidate.source === 'first_frame')
@@ -466,6 +466,7 @@ export function buildOrderedVideoContentRefs(sb, prompt, chars, scenes, helpers)
           key: byIndex.key || `prompt:${index}`,
           url: byIndex.url,
           label: byIndex.promptLabel || byIndex.label || label,
+          source: byIndex.source,
         }, 'reference_image', { promptIndex: index })
         if (byIndex.key) usedCandidateKeys.add(byIndex.key)
         continue
@@ -477,6 +478,7 @@ export function buildOrderedVideoContentRefs(sb, prompt, chars, scenes, helpers)
           key: catalogEntry.key || `prompt:${index}`,
           url: catalogEntry.url,
           label: catalogEntry.promptLabel || catalogEntry.label || label,
+          source: catalogEntry.source,
         }, 'reference_image', { promptIndex: index })
         if (catalogEntry.key) usedCandidateKeys.add(catalogEntry.key)
         continue
@@ -488,6 +490,7 @@ export function buildOrderedVideoContentRefs(sb, prompt, chars, scenes, helpers)
           key: match.key || `prompt:${index}`,
           url: match.url,
           label: match.label || label,
+          source: match.source,
         }, 'reference_image', { promptIndex: index })
         usedCandidateKeys.add(match.key)
       }

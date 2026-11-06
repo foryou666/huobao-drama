@@ -1,8 +1,7 @@
 import { db, schema } from '../db/index.js'
 import { eq } from 'drizzle-orm'
-import { getActiveConfig, getConfigById, getGeeknowImageFallbackConfig, resolveImageTaskConfig } from './ai.js'
+import { resolveImageTaskConfig } from './ai.js'
 import { resolveImageGenerationConfig } from '../utils/image-config-routing.js'
-import { resolveGeeknowImageModel } from '../constants/geeknow-image.js'
 import { now } from '../utils/response.js'
 import { downloadFile, readImageAsCompressedDataUrl, saveBase64Image } from '../utils/storage.js'
 import { ensureThumbnail } from '../utils/thumbnail.js'
@@ -23,6 +22,7 @@ import {
   trySyncStoryboardImageAfterGeneration,
 } from '../utils/oss-entity-sync.js'
 import { isJimengDream50ProModel } from '../constants/jimeng-web-image.js'
+import { buildComfyQwenVirtualConfig, isComfyQwenProvider } from '../constants/comfy-qwen.js'
 
 function resolveOutfitLabel(record: typeof schema.imageGenerations.$inferSelect): string {
   if (record.propId) {
@@ -93,18 +93,27 @@ interface GenerateImageParams {
   variantId?: string
   configId?: number
   creditTransactionId?: number
+  /** 通道14 局域网 Qwen 队列；调用方须已校验 canUseComfyQwen */
+  comfyQwen?: boolean
+  negativePrompt?: string
+  seed?: number
+  /** 显式宽高（仅 comfyQwen 使用，优先于比例） */
+  width?: number
+  height?: number
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<number> {
   const ts = now()
-  const config = resolveImageGenerationConfig({
-    configId: params.configId,
-    model: params.model,
-  })
+  const config = params.comfyQwen
+    ? buildComfyQwenVirtualConfig() as AIConfig
+    : resolveImageGenerationConfig({
+      configId: params.configId,
+      model: params.model,
+    })
 
   const dreamModel = isJimengDream50ProModel(params.model || config.model)
-  // 即梦尺寸含非 16 对齐值（如 4K 3:4=3520x4693），不可走通用 normalize
-  const size = dreamModel && params.size
+  // 即梦 / Qwen 原生尺寸含非 16 对齐值（如 4K 3:4=3520x4693、Qwen 4:3=1472x1140），不可走通用 normalize
+  const size = (dreamModel || params.comfyQwen) && params.size
     ? String(params.size).trim()
     : await resolveGenerationImageSize({
       explicitSize: params.size,
@@ -129,6 +138,10 @@ export async function generateImage(params: GenerateImageParams): Promise<number
     style: params.variantId,
     referenceImages: params.referenceImages ? JSON.stringify(params.referenceImages) : null,
     creditTransactionId: params.creditTransactionId ?? null,
+    negativePrompt: params.negativePrompt || null,
+    seed: params.seed ?? null,
+    width: params.width ?? null,
+    height: params.height ?? null,
     status: 'processing',
     createdAt: ts,
     updatedAt: ts,
@@ -160,76 +173,34 @@ export async function generateImage(params: GenerateImageParams): Promise<number
   return lastId
 }
 
-type ImageGenerationOptions = {
-  allowGeeknowFallback?: boolean
-}
-
 const activeImagePolls = new Set<number>()
 
 function startImagePoll(
   id: number,
   config: AIConfig,
   taskId: string,
-  options?: ImageGenerationOptions,
 ) {
   if (activeImagePolls.has(id)) {
     logTaskWarn('ImageTask', 'poll-skipped', { id, taskId, reason: 'poll already active' })
     return
   }
   activeImagePolls.add(id)
-  pollImageTask(id, config, taskId, options)
+  pollImageTask(id, config, taskId)
     .catch(err => logTaskError('ImageTask', 'poll', { id, taskId, error: err.message }))
     .finally(() => activeImagePolls.delete(id))
 }
 
-async function tryGeeknowImageFallback(
-  id: number,
-  config: AIConfig,
-  error: string,
-  options?: ImageGenerationOptions,
-): Promise<boolean> {
-  if (options?.allowGeeknowFallback === false) return false
-  if (config.provider.toLowerCase() === 'geeknow') return false
-
-  const fallback = getGeeknowImageFallbackConfig(config.provider)
-  if (!fallback) return false
-
-  const [record] = db.select().from(schema.imageGenerations).where(eq(schema.imageGenerations.id, id)).all()
-  if (!record || record.status === 'completed' || record.status === 'failed') return false
-
-  const fallbackModel = resolveGeeknowImageModel(fallback)
-  logTaskWarn('ImageTask', 'geeknow-fallback', {
-    id,
-    fromProvider: config.provider,
-    fromModel: record.model,
-    toProvider: fallback.provider,
-    toModel: fallbackModel,
-    error,
-  })
-
-  db.update(schema.imageGenerations)
-    .set({
-      provider: fallback.provider,
-      model: fallbackModel,
-      status: 'processing',
-      taskId: null,
-      errorMsg: '',
-      updatedAt: now(),
-    })
-    .where(eq(schema.imageGenerations.id, id))
-    .run()
-
-  processImageGeneration(id, fallback, { allowGeeknowFallback: false }).catch(err => {
-    logTaskError('ImageTask', 'geeknow-fallback-process', { id, error: err.message })
-  })
-  return true
-}
-
-async function processImageGeneration(id: number, config: AIConfig, options?: ImageGenerationOptions) {
+async function processImageGeneration(id: number, config: AIConfig) {
   try {
     const rows = db.select().from(schema.imageGenerations).where(eq(schema.imageGenerations.id, id)).all()
     const record = rows[0]
     if (!record) return
+
+    if (isComfyQwenProvider(config.provider)) {
+      const { enqueueComfyQwenImageGeneration } = await import('./comfy-qwen-queue.js')
+      enqueueComfyQwenImageGeneration(id)
+      return
+    }
 
     if (String(config.provider || '').toLowerCase() === 'jimeng_web') {
       const { processJimengWebImageGeneration } = await import('./jimeng-web-image.js')
@@ -312,10 +283,9 @@ async function processImageGeneration(id: number, config: AIConfig, options?: Im
       .where(eq(schema.imageGenerations.id, id))
       .run()
     logTaskProgress('ImageTask', 'poll-start', { id, taskId, provider: config.provider })
-    startImagePoll(id, activeConfig, taskId!, options)
+    startImagePoll(id, activeConfig, taskId!)
   } catch (err: any) {
     const message = formatProviderError(err.message)
-    if (await tryGeeknowImageFallback(id, config, message, options)) return
     logTaskError('ImageTask', 'process', { id, provider: config.provider, error: message })
     failImageGeneration(id, message)
   }
@@ -359,7 +329,7 @@ async function normalizeReferenceImages(raw: string | null | undefined, maxCount
   return normalized.filter((item): item is string => !!item).slice(0, Math.max(0, maxCount))
 }
 
-async function pollImageTask(id: number, config: AIConfig, taskId: string, options?: ImageGenerationOptions) {
+async function pollImageTask(id: number, config: AIConfig, taskId: string) {
   const adapter = getImageAdapter(config.provider)
   const startedAt = Date.now()
   const maxDurationMs = 600_000
@@ -368,7 +338,6 @@ async function pollImageTask(id: number, config: AIConfig, taskId: string, optio
     if (Date.now() - startedAt >= maxDurationMs) {
       const message = 'Timeout: Polling exceeded 10 minutes'
       logTaskError('ImageTask', 'poll-timeout', { id, taskId, error: message })
-      if (await tryGeeknowImageFallback(id, config, message, options)) return
       failImageGeneration(id, message)
       return
     }
@@ -376,7 +345,6 @@ async function pollImageTask(id: number, config: AIConfig, taskId: string, optio
     if (Date.now() - startedAt >= maxDurationMs) {
       const message = 'Timeout: Polling exceeded 10 minutes'
       logTaskError('ImageTask', 'poll-timeout', { id, taskId, error: message })
-      if (await tryGeeknowImageFallback(id, config, message, options)) return
       failImageGeneration(id, message)
       return
     }
@@ -428,7 +396,6 @@ async function pollImageTask(id: number, config: AIConfig, taskId: string, optio
       if (pollResp.status === 'failed') {
         const errMsg = pollResp.error || 'Generation failed'
         logTaskError('ImageTask', 'poll-failed', { id, taskId, error: errMsg })
-        if (await tryGeeknowImageFallback(id, config, errMsg, options)) return
         failImageGeneration(id, errMsg)
         return
       }
@@ -436,7 +403,6 @@ async function pollImageTask(id: number, config: AIConfig, taskId: string, optio
       if (i === 119 || Date.now() - startedAt >= maxDurationMs) {
         const message = `Timeout: ${err.message}`
         logTaskError('ImageTask', 'poll-timeout', { id, taskId, error: err.message })
-        if (await tryGeeknowImageFallback(id, config, message, options)) return
         failImageGeneration(id, message)
         return
       }
@@ -525,6 +491,13 @@ async function handleImageCompleteBase64(id: number, provider: string, base64Dat
   }
 }
 
+/** 局域网 worker 回传的图片：落盘并走与上游 base64 相同的关联更新 */
+export async function completeImageGenerationFromBuffer(id: number, provider: string, data: ArrayBuffer, mimeType: string) {
+  await handleImageCompleteBase64(id, provider, Buffer.from(data).toString('base64'), mimeType)
+  const [row] = db.select().from(schema.imageGenerations).where(eq(schema.imageGenerations.id, id)).all()
+  return row?.localPath || null
+}
+
 /** 服务重启后恢复 processing 任务的轮询（绝不重新 POST 创建） */
 export function resumeProcessingImageTasks() {
   const rows = db.select()
@@ -533,6 +506,8 @@ export function resumeProcessingImageTasks() {
     .all()
 
   for (const row of rows) {
+    // 局域网队列任务由 worker 拉取，不轮询上游
+    if (isComfyQwenProvider(row.provider)) continue
     if (!row.taskId) {
       logTaskWarn('ImageTask', 'resume-skipped', {
         id: row.id,

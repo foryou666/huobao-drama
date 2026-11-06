@@ -13,11 +13,16 @@ import {
   getActiveXyqSessionId,
   getXyqWebSession,
   hasXyqWebSession,
+  isXyqCheckInToday,
   listXyqWebSessions,
   maskXyqAccessKey,
+  recordXyqSessionCheckIn,
   toPublicXyqSession,
 } from '../services/xyq-web-session.js'
-import { getXyqUserCredit, validateXyqSession } from '../services/xyq-web-client.js'
+import { getXyqTodayCheckIn, getXyqUserCredit, validateXyqSession } from '../services/xyq-web-client.js'
+import { createTtlPromiseCache } from './ttl-promise-cache.js'
+
+const xyqSessionSummaryCache = createTtlPromiseCache(20_000)
 
 export const XYQ_SESSION_STYLE_PREFIX = 'xyq_key:'
 
@@ -38,11 +43,40 @@ export function resolveXyqSessionForStyle(style?: string | null) {
 }
 
 export async function listXyqSessionSummaries() {
+  return xyqSessionSummaryCache.get(loadXyqSessionSummaries)
+}
+
+async function loadXyqSessionSummaries() {
   const store = listXyqWebSessions()
   const activeId = getActiveXyqSessionId()
   return Promise.all(store.map(async (session) => {
     const valid = await validateXyqSession(session)
     const credits = valid ? await getXyqUserCredit(session) : null
+    let checkInToday = isXyqCheckInToday(session.lastCheckIn)
+    let checkInAt = checkInToday ? (session.lastCheckIn?.at || null) : null
+    let checkInQuota = checkInToday ? (session.lastCheckIn?.receiveQuota ?? null) : null
+    let checkInDate = checkInToday ? (session.lastCheckIn?.date || null) : null
+
+    // 本地无今日记录时，从积分流水探测（含真人打开网页自动签到）
+    if (valid && session.cookie && !checkInToday) {
+      try {
+        const history = await getXyqTodayCheckIn(session)
+        if (history.checkedIn) {
+          const saved = recordXyqSessionCheckIn(session.id, {
+            at: history.checkedInAt,
+            receiveQuota: history.receiveQuota,
+            source: 'history',
+          })
+          checkInToday = true
+          checkInAt = saved?.at || history.checkedInAt
+          checkInQuota = saved?.receiveQuota ?? history.receiveQuota
+          checkInDate = saved?.date || null
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     return {
       ...toPublicXyqSession(session, activeId),
       valid,
@@ -53,6 +87,10 @@ export async function listXyqSessionSummaries() {
       total_credit: credits?.totalCredit ?? null,
       credit_expire_at: credits?.creditExpireAt ?? null,
       credit_expire_at_iso: credits?.creditExpireAtIso ?? null,
+      check_in_today: checkInToday,
+      check_in_at: checkInAt,
+      check_in_quota: checkInQuota,
+      check_in_date: checkInDate,
     }
   }))
 }

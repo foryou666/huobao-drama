@@ -1,5 +1,6 @@
 <template>
-  <div v-if="open" class="entity-picker-overlay" @click.self="close">
+  <Teleport to="body">
+    <div v-if="open" class="entity-picker-overlay" @click.self="close">
     <div class="entity-picker-dialog card">
       <div class="entity-picker-head">
         <div>
@@ -67,6 +68,7 @@
               :char="char"
               layout="outfits"
               compact
+              thumb-only
               :show-summary="false"
               :max-visible="12"
               expandable
@@ -92,6 +94,7 @@
               :media="getSceneMedia(scene)"
               theme="scene"
               compact
+              thumb-only
               :show-summary="false"
               :max-visible="12"
               clickable
@@ -112,6 +115,7 @@
               :media="getPropMedia(prop)"
               theme="prop"
               compact
+              thumb-only
               :show-summary="false"
               :max-visible="12"
               clickable
@@ -131,6 +135,7 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script setup>
@@ -138,7 +143,7 @@ import { resolveCharacterImageUrl, listCharacterOutfitPreviews, normalizeCharact
 import { listSceneImages } from '~/utils/scene-image-variants.js'
 import { listPropImages } from '~/utils/prop-image-variants.js'
 import { buildSceneMediaFromImages, summarizePropMedia } from '~/utils/entity-view-media.js'
-import { normalizeMediaPath } from '~/utils/media-url.js'
+import { normalizeMediaPath, collectMediaPrefetchPaths, prefetchMediaUrlsInBackground } from '~/utils/media-url.js'
 import { portraitStatusLabel, characterHasAnyCertifiedPortrait } from '~/utils/portrait-status.js'
 import GridMediaImage from '~/components/GridMediaImage.vue'
 import CharacterMediaStrip from '~/components/CharacterMediaStrip.vue'
@@ -297,8 +302,49 @@ watch(
         : (props.selectedSceneId ? [Number(props.selectedSceneId)] : [])
       pendingPropIds.value = [...(props.selectedPropIds || [])]
     }
+    prefetchPickerThumbs()
   },
 )
+
+function collectPickerMediaPaths() {
+  const paths = items.value.map(item => item.thumb).filter(Boolean)
+  if (props.mode === 'character') {
+    for (const char of props.characters || []) {
+      paths.push(resolveCharacterImageUrl(char, {}))
+      for (const outfit of listCharacterOutfitPreviews(char)) {
+        if (outfit.url) paths.push(outfit.url)
+        for (const candidate of outfit.candidates || []) {
+          if (candidate.url) paths.push(candidate.url)
+        }
+      }
+    }
+  }
+  if (props.mode === 'prop') {
+    for (const prop of selectedProps.value) {
+      for (const img of listPropImages(prop)) {
+        if (img.url) paths.push(img.url)
+      }
+    }
+  } else if (props.mode === 'scene') {
+    for (const scene of selectedScenes.value) {
+      for (const img of listSceneImages(scene)) {
+        if (img.url) paths.push(img.url)
+      }
+    }
+  }
+  return collectMediaPrefetchPaths(...paths)
+}
+
+function prefetchPickerThumbs() {
+  const paths = collectPickerMediaPaths()
+  if (!paths.length) return
+  prefetchMediaUrlsInBackground(paths)
+}
+
+watch([pendingPropIds, pendingSceneIds, pendingCharIds], () => {
+  if (!props.open) return
+  prefetchPickerThumbs()
+})
 
 function isSelected(id) {
   if (props.mode === 'scene') return pendingSceneIds.value.includes(id)
@@ -336,13 +382,22 @@ function onCharImagePick(charId, url) {
   const primary = normalizeMediaPath(resolveCharacterImageUrl(char, {}))
   const next = { ...pendingCharImageRefs.value }
   let list = normalizeCharacterImageRefList(next[charId])
-  // 尚未显式选图时，当前默认视为已选原图；再点其他形态则追加，保留原图
-  if (!list.length && primary) list = [primary]
 
   const idx = list.indexOf(normalized)
   if (idx >= 0) {
-    if (list.length <= 1) return
+    if (list.length <= 1) {
+      delete next[charId]
+      pendingCharImageRefs.value = next
+      return
+    }
     list.splice(idx, 1)
+  } else if (normalized === primary) {
+    if (!list.length) {
+      delete next[charId]
+      pendingCharImageRefs.value = next
+      return
+    }
+    list.push(normalized)
   } else {
     list.push(normalized)
   }

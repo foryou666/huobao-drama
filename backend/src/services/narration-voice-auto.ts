@@ -112,37 +112,60 @@ export function ensureAnalysisVoiceProfiles(analysis: NarrationAnalysis) {
   return analysis
 }
 
+function isSystemVoiceRow(row: { sourceType?: string | null; dramaId?: number | null }) {
+  return String(row.sourceType || '').toLowerCase() === 'system'
+    && (row.dramaId == null || row.dramaId === 0)
+}
+
 function listVoiceAssets(opts?: { dramaId?: number | null }) {
   const rows = db.select().from(schema.assets)
     .where(and(eq(schema.assets.type, 'voice'), isNull(schema.assets.deletedAt)))
     .all()
+  const dramaId = opts?.dramaId && Number.isFinite(opts.dramaId) && opts.dramaId > 0
+    ? opts.dramaId
+    : null
   const list = rows
     .map((row) => {
       const path = String(row.localPath || row.url || '').trim().replace(/^\/+/, '')
       if (!path) return null
+      const system = isSystemVoiceRow(row)
+      // 仅同项目 + 系统内置，避免串用其他剧本角色音色
+      if (dramaId) {
+        if (row.dramaId !== dramaId && !system) return null
+      } else if (!system) {
+        return null
+      }
       return {
         id: row.id,
         name: String(row.name || `音色#${row.id}`),
         description: String(row.description || ''),
         dramaId: row.dramaId ?? null,
         path,
+        system,
       }
     })
-    .filter((x): x is { id: number; name: string; description: string; dramaId: number | null; path: string } => !!x)
+    .filter((x): x is {
+      id: number
+      name: string
+      description: string
+      dramaId: number | null
+      path: string
+      system: boolean
+    } => !!x)
 
   return list.sort((a, b) => {
-    const dramaId = opts?.dramaId
     if (dramaId) {
       const ad = a.dramaId === dramaId ? 0 : 1
       const bd = b.dramaId === dramaId ? 0 : 1
       if (ad !== bd) return ad - bd
     }
+    if (a.system !== b.system) return a.system ? 1 : -1
     return b.id - a.id
   })
 }
 
 function scoreAsset(
-  asset: { id: number; name: string; description: string; dramaId: number | null },
+  asset: { id: number; name: string; description: string; dramaId: number | null; system?: boolean },
   profile: NarrationVoiceProfile,
   opts: { dramaId?: number | null; preferName?: string; role?: 'narrator' | 'character' },
 ): VoiceAssetCandidate {
@@ -153,6 +176,10 @@ function scoreAsset(
   if (opts.dramaId && asset.dramaId === opts.dramaId) {
     score += 30
     reasons.push('同项目音色库')
+  }
+  if (asset.system) {
+    score += 20
+    reasons.push('系统内置音色')
   }
   if (opts.preferName && (asset.name.includes(opts.preferName) || opts.preferName.includes(asset.name.replace(/音频|音色|说话的|的参考/g, '')))) {
     score += 80
@@ -225,9 +252,10 @@ export function matchVoiceAssetForProfile(
 
   const best = ranked[0]
   if (!best || best.score < 8) {
-    // 兜底：旁白优先叫「旁白」的；否则取同项目最新一条，再否则全局最新
+    // 兜底：旁白优先 → 同项目 → 系统内置
     const fallback = assets.find(a => /旁白|解说/.test(a.name))
       || assets.find(a => opts.dramaId && a.dramaId === opts.dramaId)
+      || assets.find(a => a.system)
       || assets[0]
     if (!fallback) return null
     return {

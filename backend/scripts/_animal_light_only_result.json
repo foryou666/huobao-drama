@@ -1,0 +1,194 @@
+{
+  "ok": true,
+  "admin": "admin",
+  "submitted": [
+    {
+      "source": "light-src-01.png",
+      "source_path": "static/uploads/5ca5388d-4283-4e3b-a13c-aed7662b1aa1.png",
+      "http_status": 201,
+      "ids": [
+        3855
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-02.png",
+      "source_path": "static/uploads/1f207a03-c300-434a-832e-70183eba6f29.png",
+      "http_status": 201,
+      "ids": [
+        3856
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-03.png",
+      "source_path": "static/uploads/5e3b27f9-96c9-42ff-951f-e186e22cabef.png",
+      "http_status": 201,
+      "ids": [
+        3857
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-04.png",
+      "source_path": "static/uploads/be2bbc8f-4233-4a57-b9b4-7ac5c17d91f6.png",
+      "http_status": 201,
+      "ids": [
+        3858
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-05.png",
+      "source_path": "static/uploads/59357c12-f166-4a32-a7c4-7c4d018c5406.png",
+      "http_status": 201,
+      "ids": [
+        3859
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-06.png",
+      "source_path": "static/uploads/af72c0e0-368c-4060-b4dd-1196da46b493.png",
+      "http_status": 201,
+      "ids": [
+        3860
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-07.png",
+      "source_path": "static/uploads/4b4377e7-f3fa-410e-a41a-adb0e187e057.png",
+      "http_status": 201,
+      "ids": [
+        3861
+      ],
+      "ok": true,
+      "error": "created"
+    },
+    {
+      "source": "light-src-08.png",
+      "source_path": "static/uploads/ae92294a-7d30-4d96-8482-9ac934ea5aa6.png",
+      "http_status": 201,
+      "ids": [
+        3862
+      ],
+      "ok": true,
+      "error": "created"
+    }
+  ],
+  "finals": {
+    "3855": {
+      "id": 3855,
+      "status": "completed",
+      "local_path": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png",
+      "image_url": "https://getapib.org/f/image/9520653258294057-3ba36324-0689-4a42-85e0-4cffd8ea1d8c-image_3S4JAHVWX9B7C4K4B0DH4D83BW_0.png",
+      "error": null
+    },
+    "3856": {
+      "id": 3856,
+      "status": "completed",
+      "local_path": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png",
+      "image_url": "https://getapib.org/f/image/9659875631957347-1513d754-7032-4c56-8c01-ed9edc44070d-image_2K3GH79JJJ29D6YD8NY4XG2VVG_0.png",
+      "error": null
+    },
+    "3857": {
+      "id": 3857,
+      "status": "completed",
+      "local_path": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png",
+      "image_url": "https://getapib.org/f/image/8110400834385492-0169ea9d-0bc6-462d-96e0-4c1e6a36d3ca-image_5TYBK0ZNZHQSBBCAH835WBVD7D_0.png",
+      "error": null
+    },
+    "3858": {
+      "id": 3858,
+      "status": "completed",
+      "local_path": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png",
+      "image_url": "https://getapib.org/f/image/9004770438567575-6f6536a2-8a97-4562-889f-8ec519b2fa0b-image_5HNWTH9QY2BXPR7S9RWJ8HE7KR_0.png",
+      "error": null
+    },
+    "3859": {
+      "id": 3859,
+      "status": "completed",
+      "local_path": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png",
+      "image_url": "https://getapib.org/f/image/9349704671870800-cab329ea-1c3d-4f1c-bb55-a6fe6186ef81-image_1EHEFSY1BNS4AM7Z910X02PR9D_0.png",
+      "error": null
+    },
+    "3860": {
+      "id": 3860,
+      "status": "completed",
+      "local_path": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png",
+      "image_url": "https://getapib.org/f/image/8730224052206840-acb94111-58fc-43dc-b4d5-65bd965cc952-image_01B0W5A5ZW4HZ4JXRTYXFKZ3CZ_0.png",
+      "error": null
+    },
+    "3861": {
+      "id": 3861,
+      "status": "completed",
+      "local_path": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png",
+      "image_url": "https://getapib.org/f/image/7378364202124480-628cde46-efc1-4915-ba55-d3bfd16b4299-image_6CNCRZSXZ9Y2HH2FFEJ5EN5GQ7_0.png",
+      "error": null
+    },
+    "3862": {
+      "id": 3862,
+      "status": "completed",
+      "local_path": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png",
+      "image_url": "https://getapib.org/f/image/6303703753839648-41ab6246-2ca6-4f7a-bf76-a0479ddc76c3-image_590WQDDZRRV7MM5ZBSPBJJYBGT_0.png",
+      "error": null
+    }
+  },
+  "assets": [
+    {
+      "asset_id": 10711,
+      "name": "光影参考·纯光效-light-src-01",
+      "path": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png",
+      "image_id": 3855
+    },
+    {
+      "asset_id": 10712,
+      "name": "光影参考·纯光效-light-src-02",
+      "path": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png",
+      "image_id": 3856
+    },
+    {
+      "asset_id": 10713,
+      "name": "光影参考·纯光效-light-src-03",
+      "path": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png",
+      "image_id": 3857
+    },
+    {
+      "asset_id": 10714,
+      "name": "光影参考·纯光效-light-src-04",
+      "path": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png",
+      "image_id": 3858
+    },
+    {
+      "asset_id": 10715,
+      "name": "光影参考·纯光效-light-src-05",
+      "path": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png",
+      "image_id": 3859
+    },
+    {
+      "asset_id": 10716,
+      "name": "光影参考·纯光效-light-src-06",
+      "path": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png",
+      "image_id": 3860
+    },
+    {
+      "asset_id": 10717,
+      "name": "光影参考·纯光效-light-src-07",
+      "path": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png",
+      "image_id": 3861
+    },
+    {
+      "asset_id": 10718,
+      "name": "光影参考·纯光效-light-src-08",
+      "path": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png",
+      "image_id": 3862
+    }
+  ]
+}

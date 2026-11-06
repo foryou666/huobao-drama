@@ -6,6 +6,7 @@ import { generateImage } from '../services/image-generation.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import { getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
+import { assertDramaAccess } from '../services/team-access.js'
 import { resolveSceneImagePrompt } from '../utils/scene-image-prompt.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncScenePrimaryImage } from '../utils/oss-entity-sync.js'
@@ -45,6 +46,23 @@ function resolveSceneAngleContext(sceneId: number, episodeId: number) {
 
 const app = new Hono()
 
+async function loadSceneWithAccess(c: any, id: number) {
+  const [scene] = db.select().from(schema.scenes).where(eq(schema.scenes.id, id)).all()
+  if (!scene || scene.deletedAt) return { error: badRequest(c, 'Scene not found') as any }
+  const { error } = assertDramaAccess(c, scene.dramaId, getAuthUser(c))
+  if (error) return { error }
+  return { scene }
+}
+
+const guardSceneAccess = async (c: any, next: () => Promise<void>) => {
+  const raw = c.req.param('id')
+  const id = Number(raw)
+  if (!Number.isFinite(id) || id <= 0 || String(raw) !== String(id)) return next()
+  const loaded = await loadSceneWithAccess(c, id)
+  if (loaded.error) return loaded.error
+  await next()
+}
+
 // POST /scenes
 app.post('/', async (c) => {
   const body = await c.req.json()
@@ -55,6 +73,8 @@ app.post('/', async (c) => {
   const location = String(body.location).trim()
   const time = String(body.time || '').trim()
   const dramaId = Number(body.drama_id)
+  const { error: accessErr } = assertDramaAccess(c, dramaId, getAuthUser(c))
+  if (accessErr) return accessErr
 
   const existing = db.select().from(schema.scenes)
     .where(eq(schema.scenes.dramaId, dramaId))
@@ -90,6 +110,14 @@ app.post('/', async (c) => {
   })
   return created(c, result)
 })
+
+// angle presets must be before /:id guard
+app.get('/angle-presets/list', (c) => {
+  return success(c, { items: listSceneAnglePresets() })
+})
+
+app.use('/:id', guardSceneAccess)
+app.use('/:id/*', guardSceneAccess)
 
 // PUT /scenes/:id
 app.put('/:id', async (c) => {
@@ -136,11 +164,6 @@ app.post('/:id/upload-image', async (c) => {
   } catch (err: any) {
     return badRequest(c, err.message || '上传失败')
   }
-})
-
-// GET /scenes/angle-presets
-app.get('/angle-presets/list', (c) => {
-  return success(c, { items: listSceneAnglePresets() })
 })
 
 // POST /scenes/:id/generate-angle — 基于主场景图生成多角度

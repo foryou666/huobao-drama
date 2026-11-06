@@ -25,6 +25,8 @@ export interface VideoContentRef {
   url: string
   role?: VideoMediaRole | 'voice_reference'
   label?: string
+  /** 工作室来源：character / scene / prop / reference 等，供通道按类目上报 */
+  source?: string
 }
 
 export function parseVideoContentRefs(raw: string | null | undefined): VideoContentRef[] {
@@ -38,6 +40,7 @@ export function parseVideoContentRefs(raw: string | null | undefined): VideoCont
         url: String(item.url || '').trim(),
         role: item.role,
         label: item.label,
+        source: item.source || item.category,
       }))
       .filter(item => item.url && ['image', 'video', 'audio'].includes(item.type))
   } catch {
@@ -138,12 +141,25 @@ export function buildSeedance2GenerateRequest(
   refs: VideoContentRef[],
 ): ProviderRequest {
   const model = record.model || config.model || ''
+  const hasReferenceVideo = refs.some(ref => ref.type === 'video')
+  /**
+   * 上游 Seedance：提示词被判为「视频编辑」时，必须 ratio=adaptive 且 duration=-1，
+   * 输出画幅/时长跟随所选编辑源视频（参考视频需 4–30 秒）。
+   * 有参考视频时按此约束下发，避免固定比例/时长被拒。
+   */
+  const ratioFields = hasReferenceVideo
+    ? seedanceRatioRequestFields('adaptive', model, true, config.baseUrl)
+    : seedanceRatioRequestFields(record.aspectRatio, model, true, config.baseUrl)
+  const duration = hasReferenceVideo
+    ? -1
+    : normalizeSeedanceDuration(record.duration, model)
+
   const body: any = {
     model,
     content: buildSeedance2Content(record.prompt || '', refs),
     generate_audio: true,
-    ...seedanceRatioRequestFields(record.aspectRatio, model, true, config.baseUrl),
-    duration: normalizeSeedanceDuration(record.duration, model),
+    ...ratioFields,
+    duration,
     resolution: normalizeSeedanceResolution(record.resolution, model),
     watermark: false,
   }

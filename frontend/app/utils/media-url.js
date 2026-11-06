@@ -12,12 +12,32 @@ export function normalizeMediaPath(raw) {
   return String(raw || '').trim().replace(/^\/+/, '')
 }
 
+/** CDN/OSS 参考视频 URL → static/uploads/{文件名}，便于提交与重试 */
+export function resolveStaticPathFromOssUrl(raw) {
+  const trimmed = normalizeMediaPath(raw)
+  if (!trimmed || trimmed.startsWith('static/')) return trimmed
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return trimmed
+  try {
+    const pathname = new URL(trimmed).pathname.replace(/^\/+/, '')
+    const refMatch = pathname.match(/(?:^|\/)reference\/([^/?#]+)$/i)
+    if (refMatch?.[1]) return `static/uploads/${refMatch[1]}`
+    const subMatch = pathname.match(/(?:^|\/)tool\/subtitle-removed\/([^/?#]+)$/i)
+    if (subMatch?.[1]) return `static/videos/subtitle-removed/${subMatch[1]}`
+  } catch { /* ignore */ }
+  return trimmed
+}
+
 function bumpCache() {
   cacheVersion.value += 1
 }
 
+function isOssSignedUrl(path) {
+  return /(?:OSSAccessKeyId|Signature|Expires)=/.test(path)
+}
+
 function scheduleResolve(path) {
-  if (!path.startsWith('static/') || urlCache.value[path] || missingCache.value[path]) return
+  const canResolve = path.startsWith('static/') || isOssSignedUrl(path)
+  if (!canResolve || urlCache.value[path] || missingCache.value[path]) return
   pending.add(path)
   clearTimeout(flushTimer)
   flushTimer = setTimeout(() => { flushResolve().catch(() => {}) }, 30)
@@ -145,7 +165,14 @@ export function mediaDisplayUrl(raw) {
   void cacheVersion.value
   const path = normalizeMediaPath(raw)
   if (!path) return ''
-  if (path.startsWith('http://') || path.startsWith('https://')) return path
+  if (/^asset:\/\//i.test(path)) return ''
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    if (isOssSignedUrl(path)) {
+      if (urlCache.value[path]) return urlCache.value[path]
+      scheduleResolve(path)
+    }
+    return urlCache.value[path] || path
+  }
   if (urlCache.value[path]) return urlCache.value[path]
   if (missingCache.value[path]) return ''
   if (path.startsWith('static/')) {
@@ -158,7 +185,7 @@ export function mediaDisplayUrl(raw) {
 /** 批量预取 OSS 展示地址（页面 refresh 后调用，force 可刷新域名变更） */
 export async function prefetchMediaUrls(paths, { force = false } = {}) {
   const normalized = [...new Set(
-    (paths || []).map(normalizeMediaPath).filter(p => p.startsWith('static/')),
+    (paths || []).map(normalizeMediaPath).filter(p => p.startsWith('static/') || isOssSignedUrl(p)),
   )]
   if (force) {
     for (const path of normalized) delete missingCache.value[path]
@@ -276,7 +303,7 @@ export function prefetchLedgerMedia(items, { force = false } = {}) {
       item.thumb_path || item.thumbPath,
       item.video_url || item.videoUrl,
       item.poster_path || item.posterPath,
-      ...(item.reference_images || []).map(ref => ref.path),
+      ...(item.reference_images || []).flatMap(ref => [ref.path, ref.display_url, ref.displayUrl]),
     ]),
   )
   if (!paths.length) return

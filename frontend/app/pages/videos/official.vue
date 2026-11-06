@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
@@ -7,6 +7,9 @@
           title="官方通道使用说明"
           text="关联项目后选择角色/场景并用 @ 写入提示词。直连火山方舟官方 API（通道2 · 按秒计费）。Seedance 2.5：4–30 秒、130 积分/秒、参考图≤30/音视频各≤10（合计≤50）；2.0 Fast：4–15 秒、51 积分/秒。排队中可取消并退款，生成中不可取消。"
         />
+        <p v-if="officialChannelSuspended" class="studio-channel-suspend-banner" role="status">
+          {{ OFFICIAL_CHANNEL2_SUSPEND.banner }}
+        </p>
       </div>
       <div class="studio-header-actions">
         <div class="studio-scope-toggle">
@@ -179,6 +182,8 @@
       <VideoStudioComposer
         ref="composerRef"
         official-mode
+        :submit-disabled="officialChannelSuspended"
+        :submit-disabled-message="OFFICIAL_CHANNEL2_SUSPEND.message"
         :generating="generating"
         :dramas="dramas"
         :default-drama-id="filterDramaId"
@@ -249,7 +254,7 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
               />
             </div>
@@ -315,7 +320,12 @@ import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
 import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
-import { VIDEO_CHANNEL_REF_LIMITS, OFFICIAL_SEEDANCE_25_REF_LIMITS, isSeedance25ModelId } from '~/constants/video-channels.js'
+import {
+  VIDEO_CHANNEL_REF_LIMITS,
+  OFFICIAL_SEEDANCE_25_REF_LIMITS,
+  OFFICIAL_CHANNEL2_SUSPEND,
+  isSeedance25ModelId,
+} from '~/constants/video-channels.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -330,7 +340,9 @@ import {
 
 const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-official-v1'
 const channelRefLimits = VIDEO_CHANNEL_REF_LIMITS['/videos/official']
+const officialChannelSuspended = OFFICIAL_CHANNEL2_SUSPEND.active
 
+/** 历史筛选仍含 Mini；前台可选模型已下架 Mini */
 const OFFICIAL_MODEL_IDS = [
   'doubao-seedance-2-5-260628',
   'doubao-seedance-2-0-mini-260615',
@@ -358,19 +370,6 @@ const DEFAULT_OFFICIAL_MODELS = [
     resolutions: ['480p', '720p'],
     resolution_choices: DEFAULT_RESOLUTION_CHOICES,
     ref_limits: OFFICIAL_SEEDANCE_25_REF_LIMITS,
-  },
-  {
-    id: OFFICIAL_MODEL_IDS[1],
-    label: 'Seedance 2.0 Mini',
-    billing_unit: 'duration_resolution',
-    credit_cost_per_second: null,
-    billing_seconds_min: 4,
-    billing_seconds_max: 15,
-    duration_default: 5,
-    config_id: null,
-    resolutions: ['480p', '720p'],
-    resolution_choices: DEFAULT_RESOLUTION_CHOICES,
-    ref_limits: channelRefLimits,
   },
   {
     id: OFFICIAL_MODEL_IDS[2],
@@ -1123,6 +1122,10 @@ async function loadOfficialOptions() {
 }
 
 async function onGenerate(payload) {
+  if (officialChannelSuspended) {
+    toast.error(OFFICIAL_CHANNEL2_SUSPEND.message)
+    return
+  }
   if (generating.value) {
     toast.warning('正在提交中，请稍候')
     return
@@ -1279,6 +1282,17 @@ onUnmounted(() => {
   font-size: 20px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.studio-channel-suspend-banner {
+  margin: 0;
+  margin-left: 8px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #e53935;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
 .studio-header-actions {

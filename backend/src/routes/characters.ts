@@ -7,6 +7,7 @@ import { generateImage } from '../services/image-generation.js'
 import { logTaskError, logTaskStart, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
 import { getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
+import { assertDramaAccess } from '../services/team-access.js'
 import { resolveCharacterImagePrompt, buildDefaultCharacterImagePrompt } from '../utils/character-image-prompt.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncCharacterPrimaryImage } from '../utils/oss-entity-sync.js'
@@ -44,16 +45,28 @@ function isUploadableImage(file: File): boolean {
 
 const app = new Hono()
 
+async function loadCharacterWithAccess(c: any, id: number) {
+  const [char] = db.select().from(schema.characters).where(eq(schema.characters.id, id)).all()
+  if (!char || char.deletedAt) return { error: badRequest(c, '角色不存在') as any }
+  const { error } = assertDramaAccess(c, char.dramaId, getAuthUser(c))
+  if (error) return { error }
+  return { char }
+}
+
 // POST /characters — 手动创建角色（可选关联到某一集）
 app.post('/', async (c) => {
   const body = await c.req.json()
   if (!body.drama_id) return badRequest(c, 'drama_id is required')
   if (!String(body.name || '').trim()) return badRequest(c, 'name is required')
 
+  const dramaId = Number(body.drama_id)
+  const { error: accessErr } = assertDramaAccess(c, dramaId, getAuthUser(c))
+  if (accessErr) return accessErr
+
   const ts = now()
   const name = String(body.name).trim()
   const existing = db.select().from(schema.characters)
-    .where(eq(schema.characters.dramaId, Number(body.drama_id)))
+    .where(eq(schema.characters.dramaId, dramaId))
     .all()
     .find(ch => !ch.deletedAt && ch.name === name)
 
@@ -64,7 +77,7 @@ app.post('/', async (c) => {
   }
 
   const res = db.insert(schema.characters).values({
-    dramaId: Number(body.drama_id),
+    dramaId,
     name,
     role: body.role || '',
     description: body.description || '',
@@ -87,7 +100,7 @@ app.post('/', async (c) => {
     summary: `手动添加角色：${name}`,
     resourceType: 'character',
     resourceId: charId,
-    dramaId: Number(body.drama_id),
+    dramaId,
     episodeId: body.episode_id ? Number(body.episode_id) : undefined,
   })
   return success(c, created)
@@ -101,6 +114,18 @@ app.get('/transform-presets', (c) => {
     hint: imageReferenceSupportHint(),
   })
 })
+
+const guardCharacterAccess = async (c: any, next: () => Promise<void>) => {
+  const raw = c.req.param('id')
+  const id = Number(raw)
+  // 非数字路径（如 batch-generate-images）跳过
+  if (!Number.isFinite(id) || id <= 0 || String(raw) !== String(id)) return next()
+  const loaded = await loadCharacterWithAccess(c, id)
+  if (loaded.error) return loaded.error
+  await next()
+}
+app.use('/:id', guardCharacterAccess)
+app.use('/:id/*', guardCharacterAccess)
 
 // PUT /characters/:id
 app.put('/:id', async (c) => {
@@ -606,6 +631,8 @@ app.post('/batch-generate-images', async (c) => {
   if (!ids.length) return badRequest(c, 'character_ids is required')
   const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, Number(body.episode_id))).all()
   if (!ep) return badRequest(c, 'Episode not found')
+  const { error: epAccessErr } = assertDramaAccess(c, ep.dramaId, getAuthUser(c))
+  if (epAccessErr) return epAccessErr
 
   const billingModel = resolveBillingImageModel({ imageConfigId: ep.imageConfigId })
   const billingProvider = resolveBillingImageProvider({ imageConfigId: ep.imageConfigId })
@@ -622,6 +649,10 @@ app.post('/batch-generate-images', async (c) => {
     const [char] = db.select().from(schema.characters).where(eq(schema.characters.id, cid)).all()
     if (!char) {
       failed.push({ character_id: cid, error: '角色不存在' })
+      continue
+    }
+    if (char.dramaId !== ep.dramaId) {
+      failed.push({ character_id: cid, error: '角色不属于该剧本' })
       continue
     }
     const prompt = resolveCharacterImagePrompt(char)

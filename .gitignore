@@ -145,6 +145,20 @@ tools/inspect_*.py
 tools/make_*.py
 tools/print_*.py
 
+# Production media & runtime dumps (kept on disk / server, too large for git)
+/全集正片/
+data/recovery/
+data/wedding-skill-prep/
+data/official-channel2-bill-sync.json
+frontend/public/**/*.mp4
+backend/scripts/_*/
+deploy/.tmp-*/
+# 一次性线上运维脚本，可能写死线上密钥
+deploy/_*
+deploy/**/*.png
+deploy/**/*.mp4
+deploy/**/*.webp
+
 # Local screenplay markdown dumps at repo root
 /*诱*.md
 /*角色*.md

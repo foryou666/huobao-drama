@@ -6,6 +6,7 @@ export const FUNSHION_ALT_SITE_URL = 'https://ai.fun.tv'
 export const FUNSHION_VIDEO_MODELS = {
   SEEDANCE_2_0_FAST: 'funshion-video-seedance-2.0-fast',
   SEEDANCE_2_0: 'funshion-video-seedance-2.0',
+  SEEDANCE_2_5: 'funshion-video-seedance-2.5',
 } as const
 
 export const FUNSHION_DEFAULT_VIDEO_MODEL = FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST
@@ -13,12 +14,14 @@ export const FUNSHION_DEFAULT_VIDEO_MODEL = FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_F
 export const FUNSHION_ENABLED_VIDEO_MODELS = [
   FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST,
   FUNSHION_VIDEO_MODELS.SEEDANCE_2_0,
+  FUNSHION_VIDEO_MODELS.SEEDANCE_2_5,
 ] as const
 
-/** 上游模型 value（与网页 VideoOptionsForm 一致） */
+/** 上游模型 value（与网页 VideoOptionsForm 一致：doubao-2.0 / doubao-2.0-fast / doubao-2.5） */
 export const FUNSHION_UPSTREAM_MODELS: Record<string, string> = {
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: 'doubao-2.0-fast',
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: 'doubao-2.0',
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: 'doubao-2.5',
 }
 
 export const FUNSHION_TAB_APP_CODE = 'n-image2video' as const
@@ -37,12 +40,18 @@ export const FUNSHION_DURATION_BOUNDS = {
   defaultSec: 5,
 } as const
 
+/** Seedance 2.5：最长 30 秒 */
+export const FUNSHION_DURATION_BOUNDS_2_5 = {
+  min: 4,
+  max: 30,
+  defaultSec: 5,
+} as const
+
 export const FUNSHION_ASPECT_RATIOS = ['16:9', '9:16', '1:1'] as const
 export const FUNSHION_DEFAULT_ASPECT_RATIO = '9:16'
 /**
  * 上游清晰度。
- * Seedance 2.0 Fast 在纯文生视频(t2v)下对高分辨率更严；默认用 480p。
- * 带参考图时仍可能允许 720p，故 Fast 保留 480/720 供对照；满血可到 1080p。
+ * Seedance 2.0 Fast / 2.5 最高 720p；满血 2.0 可到 1080p。
  */
 export const FUNSHION_RESOLUTIONS = ['480p', '720p', '1080p'] as const
 export const FUNSHION_FAST_RESOLUTIONS = ['480p', '720p'] as const
@@ -54,14 +63,57 @@ export const FUNSHION_ENHANCE_INSTANCE_TYPE = 'funshion_2k' as const
 /** 上游 2k 约 4 星币；本站按次扣费默认值 */
 export const FUNSHION_ENHANCE_2K_CREDIT_COST = 40
 
+/** 后处理去字幕（video-subtitle-erase）：上游 24h 内免费 */
+export const FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE = 'funshion_subtitle_erase' as const
+export const FUNSHION_SUBTITLE_ERASE_FREE_WINDOW_MS = 24 * 60 * 60 * 1000
+export const FUNSHION_SUBTITLE_ERASE_TIP = '24小时内可免费使用，请尽快擦除'
 export const FUNSHION_REF_LIMITS = {
   images: 9,
   audios: 3,
   videos: 3,
 } as const
 
+/** Seedance 2.5 参考上限（与通道4 / 通道10 2.5 对齐） */
+export const FUNSHION_SEEDANCE_2_5_REF_LIMITS = {
+  images: 30,
+  audios: 10,
+  videos: 10,
+  max_total: 50,
+} as const
+
+export function isFunshionSeedance25(model?: string | null): boolean {
+  return String(model || '').trim() === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5
+}
+
+export function funshionDurationBounds(model?: string | null) {
+  return isFunshionSeedance25(model) ? FUNSHION_DURATION_BOUNDS_2_5 : FUNSHION_DURATION_BOUNDS
+}
+
+export function funshionRefLimits(model?: string | null) {
+  return isFunshionSeedance25(model) ? FUNSHION_SEEDANCE_2_5_REF_LIMITS : FUNSHION_REF_LIMITS
+}
+
 export const FUNSHION_SEEDANCE_2_0_FAST_CREDITS_PER_SECOND = 60
 export const FUNSHION_SEEDANCE_2_0_CREDITS_PER_SECOND = 80
+/** 480p 参考单价；720p 按官方档位倍率上浮 */
+export const FUNSHION_SEEDANCE_2_5_CREDITS_PER_SECOND = 90
+
+/**
+ * 相对 480p 的分辨率倍率（对齐通道9 5s 官方价比：Fast 49/23、2.0 61/28、2.5 92/43；
+ * 满血 1080p 按 720p × 2，与通道10 一致）。无独立单价时作为回退。
+ */
+export const FUNSHION_RESOLUTION_MULTIPLIER: Record<string, Record<string, number>> = {
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: { '480p': 1, '720p': 49 / 23 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: { '480p': 1, '720p': 61 / 28, '1080p': (61 / 28) * 2 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: { '480p': 1, '720p': 92 / 43 },
+}
+
+/** 通道8 默认积分/秒（管理端可改）；720p/1080p 已按倍率取整 */
+export const FUNSHION_DEFAULT_RESOLUTION_RATES: Record<string, Record<string, number>> = {
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: { '480p': 60, '720p': 128 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: { '480p': 80, '720p': 174, '1080p': 349 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: { '480p': 90, '720p': 193 },
+}
 
 export function isFunshionVideoModel(model?: string | null): boolean {
   return (FUNSHION_ENABLED_VIDEO_MODELS as readonly string[]).includes(String(model || '').trim())
@@ -74,27 +126,86 @@ export function resolveFunshionUpstreamModel(model?: string | null): string {
 
 export function resolveFunshionVideoCreditAction(model?: string | null): string {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return 'video.generate.funshion.seedance2_5'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return 'video.generate.funshion.seedance2'
   return 'video.generate.funshion.seedance2_fast'
 }
 
 export function resolveFunshionCreditCostDefault(model?: string | null): number {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return FUNSHION_SEEDANCE_2_5_CREDITS_PER_SECOND
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return FUNSHION_SEEDANCE_2_0_CREDITS_PER_SECOND
   return FUNSHION_SEEDANCE_2_0_FAST_CREDITS_PER_SECOND
 }
 
+export function funshionResolutionMultiplier(model?: string | null, resolution?: string | null): number {
+  const id = String(model || FUNSHION_DEFAULT_VIDEO_MODEL).trim()
+  const res = normalizeFunshionClarity(resolution, FUNSHION_DEFAULT_CLARITY, id)
+  const table = FUNSHION_RESOLUTION_MULTIPLIER[id]
+    || FUNSHION_RESOLUTION_MULTIPLIER[FUNSHION_DEFAULT_VIDEO_MODEL]!
+  return table[res] || table['480p'] || 1
+}
+
+export function resolveFunshionCreditsPerSecond(
+  model?: string | null,
+  resolution?: string | null,
+  base480?: number | null,
+  rates?: Record<string, Record<string, number>> | null,
+): number {
+  const id = String(model || FUNSHION_DEFAULT_VIDEO_MODEL).trim()
+  const res = normalizeFunshionClarity(resolution, FUNSHION_DEFAULT_CLARITY, id)
+  const stored = Number(rates?.[id]?.[res])
+  if (Number.isFinite(stored) && stored > 0) return Math.max(1, Math.round(stored))
+  const listed = Number(FUNSHION_DEFAULT_RESOLUTION_RATES[id]?.[res])
+  if (Number.isFinite(listed) && listed > 0) return Math.max(1, Math.round(listed))
+  const fallback = resolveFunshionCreditCostDefault(model)
+  const unit = Number(base480)
+  const base = Number.isFinite(unit) && unit > 0 ? unit : fallback
+  return Math.max(1, Math.round(base * funshionResolutionMultiplier(model, resolution)))
+}
+
+export function resolveFunshionUserCreditCost(
+  model?: string | null,
+  duration?: number | null,
+  resolution?: string | null,
+  base480?: number | null,
+  rates?: Record<string, Record<string, number>> | null,
+): number {
+  const sec = normalizeFunshionDuration(duration, model)
+  return Math.max(1, resolveFunshionCreditsPerSecond(model, resolution, base480, rates) * sec)
+}
+
+export function buildFunshionCreditCostMatrix(
+  model?: string | null,
+  base480?: number | null,
+  rates?: Record<string, Record<string, number>> | null,
+): Record<string, Record<number, number>> {
+  const resolutions = funshionResolutionsForModel(model)
+  const bounds = funshionDurationBounds(model)
+  const matrix: Record<string, Record<number, number>> = {}
+  for (const res of resolutions) {
+    const byDuration: Record<number, number> = {}
+    for (let sec = bounds.min; sec <= bounds.max; sec++) {
+      byDuration[sec] = resolveFunshionUserCreditCost(model, sec, res, base480, rates)
+    }
+    matrix[res] = byDuration
+  }
+  return matrix
+}
+
 export function funshionVideoModelLabel(model?: string | null): string {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return 'S 2.5'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return 'S 2.0'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST) return 'S 2.0 Fast'
   return id || 'S 2.0 Fast'
 }
 
-export function normalizeFunshionDuration(duration?: number | null): number {
-  const n = Math.round(Number(duration ?? FUNSHION_DURATION_BOUNDS.defaultSec))
-  if (!Number.isFinite(n)) return FUNSHION_DURATION_BOUNDS.defaultSec
-  return Math.min(FUNSHION_DURATION_BOUNDS.max, Math.max(FUNSHION_DURATION_BOUNDS.min, n))
+export function normalizeFunshionDuration(duration?: number | null, model?: string | null): number {
+  const bounds = funshionDurationBounds(model)
+  const n = Math.round(Number(duration ?? bounds.defaultSec))
+  if (!Number.isFinite(n)) return bounds.defaultSec
+  return Math.min(bounds.max, Math.max(bounds.min, n))
 }
 
 export function normalizeFunshionAspectRatio(
@@ -119,9 +230,8 @@ export function normalizeFunshionClarity(
   else if (raw === '480' || raw === '854x480' || raw === '640x480') clarity = '480p'
 
   const id = String(model || '').trim()
-  const isFast = !id || id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST
-    || id.includes('fast')
-  if (isFast && !(FUNSHION_FAST_RESOLUTIONS as readonly string[]).includes(clarity as any)) {
+  const limited = id !== FUNSHION_VIDEO_MODELS.SEEDANCE_2_0
+  if (limited && !(FUNSHION_FAST_RESOLUTIONS as readonly string[]).includes(clarity as any)) {
     return FUNSHION_DEFAULT_CLARITY
   }
   return clarity

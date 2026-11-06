@@ -36,7 +36,12 @@ import {
 } from '../utils/narration-grok-channels.js'
 import { grokVideoDurationBounds } from '../constants/geeknow-grok.js'
 import { tryChargeUser, tryRefundCharge } from '../utils/credit-charge.js'
-import { resolveGrokVideoCreditAction } from '../constants/credit-actions.js'
+import { CREDIT_ACTIONS, resolveGrokVideoCreditAction } from '../constants/credit-actions.js'
+import {
+  estimateTtsBillingSeconds,
+  refundTtsCharges,
+  settleTtsCharges,
+} from '../services/tts-credits.js'
 import { NARRATION_VOICE_PRESETS } from '../constants/narration-voices.js'
 
 import {
@@ -193,6 +198,8 @@ app.get('/', (c) => {
       covers = {
         '3:4': String(raw['3:4'] || drama.thumbnail || '').trim() || null,
         '4:3': String(raw['4:3'] || '').trim() || null,
+        '2:3': String(raw['2:3'] || '').trim() || null,
+        '7:10': String(raw['7:10'] || '').trim() || null,
       }
     }
     let characterCount = 0
@@ -210,7 +217,9 @@ app.get('/', (c) => {
       covers,
       cover_3_4: covers['3:4'],
       cover_4_3: covers['4:3'],
-      cover_url: covers['3:4'] || covers['4:3'],
+      cover_2_3: covers['2:3'],
+      cover_7_10: covers['7:10'],
+      cover_url: covers['3:4'] || covers['2:3'] || covers['7:10'] || covers['4:3'],
       thumbnail: covers['3:4'] || drama?.thumbnail || null,
       character_count: characterCount,
       scene_count: sceneCount,
@@ -508,6 +517,7 @@ app.patch('/:id/analysis', async (c) => {
 // POST /narration/:id/tts — 批量 RunningHub IndexTTS2
 app.post('/:id/tts', async (c) => {
   const id = Number(c.req.param('id'))
+  const user = getAuthUser(c)
   const row = getJobOr404(id)
   if (!row) return notFound(c, '任务不存在')
   if (!assertJobAccess(c, row)) return notFound(c, '任务不存在')
@@ -549,6 +559,17 @@ app.post('/:id/tts', async (c) => {
     updatedAt: now(),
   }).where(eq(schema.narrationJobs.id, id)).run()
 
+  const estSeconds = segments.reduce((sum, seg) => sum + estimateTtsBillingSeconds(seg.text), 0)
+  const billed = tryChargeUser(c, CREDIT_ACTIONS.TTS_GENERATE, {
+    quantity: estSeconds,
+    summary: '旁白配音',
+    dramaId: row.dramaId ?? undefined,
+    resourceType: 'narration_job',
+    resourceId: id,
+    metadata: { billing_seconds: estSeconds, estimated: true, segments: segments.length },
+  })
+  if (billed.error) return billed.error
+
   let done = 0
   const errors: string[] = []
 
@@ -580,6 +601,20 @@ app.post('/:id/tts', async (c) => {
         updatedAt: now(),
       }).where(eq(schema.narrationSegments.id, seg.id)).run()
     }
+  }
+
+  const finished = listNarrationSegments(id)
+  const actualSec = finished.reduce((sum, seg) => sum + (Number(seg.ttsDurationSec) || 0), 0)
+  if (done <= 0) {
+    refundTtsCharges(user.id, 'narration_job', id, '配音失败退款')
+  } else {
+    settleTtsCharges({
+      userId: user.id,
+      resourceType: 'narration_job',
+      resourceId: id,
+      durationSec: actualSec,
+      dramaId: row.dramaId,
+    })
   }
 
   db.update(schema.narrationJobs).set({

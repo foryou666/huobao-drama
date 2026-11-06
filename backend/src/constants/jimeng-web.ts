@@ -105,6 +105,12 @@ export const JIMENG_OMNI_BENEFIT_TYPE_PRO = 'seedance_20_pro_720p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_FAST = 'seedance_20_fast_720p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_MINI = 'seedance_20_mini_720p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_2_5 = 'seedance_25_720p_output'
+export const JIMENG_OMNI_BENEFIT_TYPE_2_5_480 = 'seedance_25_480p_output'
+export const JIMENG_OMNI_BENEFIT_TYPE_2_5_1080 = 'seedance_25_1080p_output'
+
+/** S 2.5 可选分辨率（即梦 Web unified_edit；对齐官网 480/720/1080） */
+export const JIMENG_SEEDANCE_2_5_RESOLUTIONS = ['480p', '720p', '1080p'] as const
+export const JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION = '720p'
 /** @deprecated jimeng-api 旧 omni benefit，Web Session 不使用 */
 export const JIMENG_OMNI_BENEFIT_TYPE = 'dreamina_video_seedance_20_video_add'
 
@@ -116,32 +122,42 @@ export function formatJimengRefLimitsHint(model?: string | null): string {
 }
 
 /**
- * Fast VIP：标价 60 积分/秒 · 促销 8 折 = 48；VIP：80；VIP+参考视频：130；S 2.5：130
- *
- * VIP 调价依据（8189元/季 · 54600积分/月 → ≈0.05元/上游积分）：
- * - 无参考视频：上游约 14 积分/秒（15s=210）→ 成本 ≈¥0.70/秒 → 本站 80 积分/秒
- * - 有用户参考视频：上游约 22–26 积分/秒（4s=98、5s=112、6s=154）→ 成本 ≈¥1.25/秒 → 本站 130 积分/秒
- *
- * Fast：跟进上游折扣，本站标价 60 × 0.8 = 48 积分/秒（前端划线展示标价）。
- * S 2.5：未打折上游约 288/30s × 0.05 → 约 ¥14.4；本站 130×30=3900；用户自带参考视频另见 0.7 折。
+ * 对齐即梦官网实付（本站 1:100）：
+ * Fast VIP 720p：标价 110 · 5.5 折 = 60；VIP 720p：140；
+ * S 2.5：480p 120 / 720p 标价 260·7.7 折=200 / 1080p 640。
+ * VIP 有用户参考视频：沿用上游加价倍率（官网另计参考视频时长）。
  */
-/** Fast VIP 划线标价（促销前） */
-export const JIMENG_SEEDANCE_2_0_FAST_LIST_CREDIT_COST = 60
-/** Fast VIP 促销折扣（8 折） */
-export const JIMENG_SEEDANCE_2_0_FAST_DISCOUNT_MULTIPLIER = 0.8
-/** Fast VIP 实收单价（标价 × 8 折） */
+/** Fast VIP 划线标价（促销前，积分/秒） */
+export const JIMENG_SEEDANCE_2_0_FAST_LIST_CREDIT_COST = 110
+/** Fast VIP 促销折扣（官网 5.5 折） */
+export const JIMENG_SEEDANCE_2_0_FAST_DISCOUNT_MULTIPLIER = 0.55
+/** Fast VIP 实收单价（标价 × 5.5 折） */
 export const JIMENG_SEEDANCE_2_0_FAST_CREDIT_COST = Math.round(
   JIMENG_SEEDANCE_2_0_FAST_LIST_CREDIT_COST * JIMENG_SEEDANCE_2_0_FAST_DISCOUNT_MULTIPLIER,
 )
-export const JIMENG_SEEDANCE_2_0_CREDIT_COST = 80
-/** Seedance 2.0 VIP · 含用户参考视频时的秒单价 */
-export const JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST = 130
-/** @deprecated 已改为「有参考视频按 130/秒」；保留常量避免外部引用报错 */
+export const JIMENG_SEEDANCE_2_0_CREDIT_COST = 140
+/** Seedance 2.0 VIP · 含用户参考视频时的秒单价（相对无参考约 13/8） */
+export const JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST = Math.max(
+  JIMENG_SEEDANCE_2_0_CREDIT_COST,
+  Math.round(JIMENG_SEEDANCE_2_0_CREDIT_COST * (13 / 8)),
+)
+/** @deprecated 已改为「有参考视频按秒加价」；保留常量避免外部引用报错 */
 export const JIMENG_SEEDANCE_2_0_MIN_CREDIT_COST = 0
-/** VIP 有参考视频相对无参考视频的倍率（130/80） */
+/** VIP 有参考视频相对无参考视频的倍率 */
 export const JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER =
   JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST / JIMENG_SEEDANCE_2_0_CREDIT_COST
-export const JIMENG_SEEDANCE_2_5_CREDIT_COST = 130
+/** S 2.5 · 720p 实收默认单价（积分/秒；credit_pricing 基准） */
+export const JIMENG_SEEDANCE_2_5_CREDIT_COST = 200
+/** S 2.5 · 720p 默认单价（积分/秒） */
+export const JIMENG_SEEDANCE_2_5_720P_CREDIT_COST = JIMENG_SEEDANCE_2_5_CREDIT_COST
+/** S 2.5 · 720p 划线标价（积分/秒） */
+export const JIMENG_SEEDANCE_2_5_720P_LIST_CREDIT_COST = 260
+/** S 2.5 · 720p 促销折扣（官网 7.7 折） */
+export const JIMENG_SEEDANCE_2_5_720P_DISCOUNT_MULTIPLIER = 0.77
+/** S 2.5 · 480p 单价（积分/秒） */
+export const JIMENG_SEEDANCE_2_5_480P_CREDIT_COST = 120
+/** S 2.5 · 1080p 单价（积分/秒） */
+export const JIMENG_SEEDANCE_2_5_1080P_CREDIT_COST = 640
 /** @deprecated 兼容旧统称；默认按 Fast VIP 实收单价 */
 export const JIMENG_CREDITS_PER_SECOND = JIMENG_SEEDANCE_2_0_FAST_CREDIT_COST
 /** @deprecated 兼容旧定价项 */
@@ -171,6 +187,7 @@ export function resolveJimengUserCreditCost(
   duration?: number | null,
   unitCost?: number | null,
   hasUserRefVideo = false,
+  resolution?: string | null,
 ): number {
   const secs = resolveJimengBillingSeconds(model, duration)
   let rate: number
@@ -179,14 +196,16 @@ export function resolveJimengUserCreditCost(
       ? Math.floor(Number(unitCost))
       : JIMENG_SEEDANCE_2_0_CREDIT_COST
     if (hasUserRefVideo) {
-      // 管理员若改过 VIP 单价，按 130/80 同比上浮
+      // 管理员若改过 VIP 单价，按有参考/无参考倍率同比上浮
       rate = Math.max(
         1,
-        Math.round(base * (JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST / JIMENG_SEEDANCE_2_0_CREDIT_COST)),
+        Math.round(base * JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER),
       )
     } else {
       rate = base
     }
+  } else if (isJimengSeedance25Model(model)) {
+    rate = resolveJimengSeedance25CreditsPerSecond(resolution, unitCost)
   } else {
     rate = unitCost != null && Number.isFinite(Number(unitCost)) && Number(unitCost) > 0
       ? Math.floor(Number(unitCost))
@@ -212,9 +231,38 @@ export function jimengRefLimitsForModel(model?: string | null) {
   }
 }
 
-export function resolveJimengCreditsPerSecond(model?: string | null): number {
+export function resolveJimengSeedance25CreditsPerSecond(
+  resolution?: string | null,
+  base720UnitCost?: number | null,
+): number {
+  const base720 = base720UnitCost != null && Number.isFinite(Number(base720UnitCost)) && Number(base720UnitCost) > 0
+    ? Math.floor(Number(base720UnitCost))
+    : JIMENG_SEEDANCE_2_5_720P_CREDIT_COST
+  const res = normalizeJimengVideoResolution(resolution, JIMENG_VIDEO_MODELS.SEEDANCE_2_5)
+  if (res === '480p') {
+    return Math.max(
+      1,
+      Math.round(base720 * (JIMENG_SEEDANCE_2_5_480P_CREDIT_COST / JIMENG_SEEDANCE_2_5_720P_CREDIT_COST)),
+    )
+  }
+  if (res === '1080p') {
+    return Math.max(
+      1,
+      Math.round(base720 * (JIMENG_SEEDANCE_2_5_1080P_CREDIT_COST / JIMENG_SEEDANCE_2_5_720P_CREDIT_COST)),
+    )
+  }
+  return base720
+}
+
+export function resolveJimengCreditsPerSecond(
+  model?: string | null,
+  resolution?: string | null,
+  baseUnitCost?: number | null,
+): number {
   const normalized = String(model || '').trim().toLowerCase()
-  if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5) return JIMENG_SEEDANCE_2_5_CREDIT_COST
+  if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5) {
+    return resolveJimengSeedance25CreditsPerSecond(resolution, baseUnitCost)
+  }
   if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_0) return JIMENG_SEEDANCE_2_0_CREDIT_COST
   return JIMENG_SEEDANCE_2_0_FAST_CREDIT_COST
 }
@@ -270,8 +318,24 @@ export function resolveJimengBillingSeconds(model?: string | null, duration?: nu
   return Math.min(max, Math.max(min, parsed))
 }
 
-export function getJimengVideoBenefitType(internalModel: string): string {
+/** S 2.5 入库/提交分辨率；2.0 档返回 null（固定 720p benefit） */
+export function normalizeJimengVideoResolution(
+  resolution?: string | null,
+  model?: string | null,
+): string | null {
+  if (!isJimengSeedance25Model(model)) return null
+  const raw = String(resolution || '').trim().toLowerCase()
+  if (raw === '480' || raw === '480p') return '480p'
+  if (raw === '720' || raw === '720p' || raw === 'hd') return '720p'
+  if (raw === '1080' || raw === '1080p' || raw === 'fhd' || raw === '1920x1080') return '1080p'
+  return JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION
+}
+
+export function getJimengVideoBenefitType(internalModel: string, resolution?: string | null): string {
   if (internalModel.includes('45_pro') || internalModel.includes('seedance_45')) {
+    const res = normalizeJimengVideoResolution(resolution, JIMENG_VIDEO_MODELS.SEEDANCE_2_5)
+    if (res === '480p') return JIMENG_OMNI_BENEFIT_TYPE_2_5_480
+    if (res === '1080p') return JIMENG_OMNI_BENEFIT_TYPE_2_5_1080
     return JIMENG_OMNI_BENEFIT_TYPE_2_5
   }
   if (internalModel.includes('40_pro')) return JIMENG_OMNI_BENEFIT_TYPE_PRO
@@ -280,9 +344,9 @@ export function getJimengVideoBenefitType(internalModel: string): string {
   return JIMENG_OMNI_BENEFIT_TYPE_FAST
 }
 
-/** omni_reference / unified_edit 模式 benefit_type（Web Session 720p 默认档） */
-export function getJimengOmniBenefitType(internalModel: string): string {
-  return getJimengVideoBenefitType(internalModel)
+/** omni_reference / unified_edit 模式 benefit_type（2.0 固定 720p；2.5 可选 480p/720p/1080p） */
+export function getJimengOmniBenefitType(internalModel: string, resolution?: string | null): string {
+  return getJimengVideoBenefitType(internalModel, resolution)
 }
 
 export function normalizeJimengAspectRatio(value?: string | null, fallback = JIMENG_DEFAULT_ASPECT_RATIO): string {

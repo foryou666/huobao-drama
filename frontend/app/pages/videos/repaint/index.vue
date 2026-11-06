@@ -2,13 +2,14 @@
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
-        <h1 class="studio-title">视频转绘</h1>
+        <h1 class="studio-title">长视频复刻</h1>
         <StudioGuideButton
-          title="视频转绘说明"
+          title="长视频复刻说明"
           text="上传原片（≤5 分钟）→ 分析切镜与台词 → 单独生成角色三视图 / 场景 / 道具 → 分段 Prompt → 通道1 重画 → 拼接成片。中间每一步可暂停修改。"
         />
       </div>
       <div class="studio-header-actions">
+        <NuxtLink to="/tools/viral-remake" class="btn btn-sm">返回一键复刻</NuxtLink>
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reload">
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
@@ -17,7 +18,7 @@
 
     <div class="repaint-upload card">
       <div class="repaint-upload-copy">
-        <h2>新建转绘任务</h2>
+        <h2>新建长视频复刻</h2>
         <p class="dim">支持 MP4 / MOV / WebM，时长不超过 5 分钟</p>
       </div>
       <div class="repaint-upload-actions">
@@ -52,7 +53,7 @@
     <div class="studio-feed">
       <div v-if="loading && !items.length" class="studio-empty dim">加载中…</div>
       <div v-else-if="!items.length" class="studio-empty card">
-        <p>还没有转绘任务，请先上传原片</p>
+        <p>还没有长视频任务，请先上传原片</p>
       </div>
 
       <div v-else class="repaint-list">

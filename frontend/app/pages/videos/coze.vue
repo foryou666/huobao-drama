@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
@@ -199,7 +199,7 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
               />
             </div>
@@ -284,7 +284,7 @@ const refLimitsHint = computed(() => formatRefLimitsHint(selectedRefLimits.value
 
 const DEFAULT_COZE_MODELS = [
   { id: 'coze-video-seedance-2.0-fast', label: 'S 2.0 Fast', billing_unit: 'second', credit_cost_per_second: 50, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
-  { id: 'coze-video-seedance-2.0', label: 'S 2.0', billing_unit: 'second', credit_cost_per_second: 65, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
+  { id: 'coze-video-seedance-2.0', label: 'S 2.0', billing_unit: 'second', credit_cost_per_second: 70, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
 ]
 
 const route = useRoute()

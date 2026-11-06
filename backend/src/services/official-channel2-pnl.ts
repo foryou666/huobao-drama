@@ -1,12 +1,14 @@
 /**
  * 通道2（火山方舟）盈亏统计：本站实收 vs 控制台实付（upstream_actual_cost_yuan）
  */
-import { and, desc, eq, gte, inArray } from 'drizzle-orm'
+import { inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { CREDITS_PER_YUAN } from '../constants/credit-actions.js'
 import {
-  resolveSiteCreditCharge,
+  resolveSiteCreditCharges,
+  siteCreditForTransaction,
 } from './volcengine-task-billing.js'
+import { listProviderVideosForPnl } from './video-admin-query.js'
 import {
   getOfficialChannel2BillSyncStatus,
   runOfficialChannel2BillSyncBatch,
@@ -34,16 +36,6 @@ function isCompletedStatus(status?: string | null) {
   return s === 'completed' || s === 'succeeded' || s === 'success'
 }
 
-function parseAnchorMs(row: {
-  completedAt?: string | null
-  createdAt?: string | null
-}) {
-  const raw = row.completedAt || row.createdAt
-  if (!raw) return NaN
-  const ms = Date.parse(String(raw))
-  return Number.isFinite(ms) ? ms : NaN
-}
-
 const BACKFILL_TASK_LIMIT = 50
 
 export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery = {}) {
@@ -53,21 +45,12 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
   const days = query.days != null && Number(query.days) > 0 ? Number(query.days) : null
   const onlyCompleted = query.onlyCompleted !== false
 
-  const whereParts = [eq(schema.videoGenerations.provider, 'volcengine')]
-  if (days) {
-    const since = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString()
-    whereParts.push(gte(schema.videoGenerations.createdAt, since))
-  }
-
-  let rows = db.select()
-    .from(schema.videoGenerations)
-    .where(and(...whereParts))
-    .orderBy(desc(schema.videoGenerations.id))
-    .all()
-
-  if (onlyCompleted) {
-    rows = rows.filter(r => isCompletedStatus(r.status))
-  }
+  let listed = listProviderVideosForPnl({
+    provider: 'volcengine',
+    days,
+    onlyCompleted,
+  })
+  let rows = listed.rows
 
   let backfill: { attempted: number; matched: number; remaining: number; error: string | null } = {
     attempted: 0,
@@ -87,14 +70,12 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
       remaining: result.remaining ?? 0,
       error: result.error,
     }
-    rows = db.select()
-      .from(schema.videoGenerations)
-      .where(and(...whereParts))
-      .orderBy(desc(schema.videoGenerations.id))
-      .all()
-    if (onlyCompleted) {
-      rows = rows.filter(r => isCompletedStatus(r.status))
-    }
+    listed = listProviderVideosForPnl({
+      provider: 'volcengine',
+      days,
+      onlyCompleted,
+    })
+    rows = listed.rows
   }
 
   const userIds = [...new Set(rows.map(r => r.userId).filter((id): id is number => id != null))]
@@ -107,6 +88,7 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
       userMap.set(u.id, u.username || `#${u.id}`)
     }
   }
+  const siteByTx = resolveSiteCreditCharges(rows.map(r => r.creditTransactionId))
 
   const lines: Array<Record<string, unknown>> = []
   let totalRevenueYuan = 0
@@ -120,7 +102,7 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
   let billableTaskCount = 0
 
   for (const row of rows) {
-    const site = resolveSiteCreditCharge(row.creditTransactionId)
+    const site = siteCreditForTransaction(row.creditTransactionId, siteByTx)
     const revenueYuan = yuanFromCredits(site.site_credits_net ?? site.site_credits)
     const actualCost = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
       ? roundMoney(Number(row.upstreamActualCostYuan))
@@ -180,7 +162,7 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
       upstream_bill_id: row.upstreamBillId,
       profit_yuan: profitYuan,
       outcome,
-      prompt_head: String(row.prompt || '').slice(0, 100),
+      prompt_head: String(row.promptHead || '').slice(0, 100),
     })
   }
 
@@ -277,7 +259,7 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
     },
     assumptions: {
       credits_per_yuan: CREDITS_PER_YUAN,
-      revenue: '本站实收 = credit_transactions 净扣积分 ÷ 100',
+      revenue: '本站实收 = credit_transactions 净扣积分 ÷ CREDITS_PER_YUAN',
       cost: '上游实付 = video_generations.upstream_actual_cost_yuan（ListBillDetail PayableAmount）',
       profit: 'profit_yuan = revenue_yuan - actual_cost_yuan（仅双方齐全时计入盈亏任务）',
     },
@@ -301,9 +283,14 @@ export async function computeOfficialChannel2Pnl(query: OfficialChannel2PnlQuery
         ? roundMoney((billableTaskCount / lines.length) * 100)
         : null,
       totals_complete: missingActualCostCount === 0,
-      note: missingActualCostCount > 0
-        ? `仍有 ${missingActualCostCount} 条成功任务缺实付，汇总仅含已入库实付；后台每 1 分钟自动补拉 5 条（从新到旧）`
-        : null,
+      note: [
+        missingActualCostCount > 0
+          ? `仍有 ${missingActualCostCount} 条成功任务缺实付，汇总仅含已入库实付；后台每 1 分钟自动补拉 5 条（从新到旧）`
+          : null,
+        listed.truncated
+          ? `统计已截断为最近 ${listed.cap} 条，缩小时间范围后再刷新`
+          : null,
+      ].filter(Boolean).join('；') || null,
     },
     bill_sync: getOfficialChannel2BillSyncStatus(),
     by_model: [...byModel.entries()]

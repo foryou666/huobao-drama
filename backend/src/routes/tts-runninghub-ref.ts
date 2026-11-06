@@ -28,6 +28,7 @@ import {
   type RunningHubEmotionVector,
 } from '../services/runninghub-indextts2.js'
 import { resolveStudioTtsVoice } from '../services/tts-studio.js'
+import { deleteTtsGenerationRow, tryChargeTtsGeneration } from '../services/tts-credits.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -266,6 +267,16 @@ app.post('/', async (c) => {
     updatedAt: ts,
   }).run()
   const id = Number(insert.lastInsertRowid)
+
+  const billed = tryChargeTtsGeneration(c, {
+    ttsId: id,
+    text,
+    dramaId: body.drama_id != null ? Number(body.drama_id) || null : null,
+  })
+  if (billed.error) {
+    deleteTtsGenerationRow(id)
+    return billed.error
+  }
 
   logActivity(user, {
     action: 'tts.runninghub_ref.generate',

@@ -65,6 +65,68 @@ export function userCanAccessDrama(
   return sharedTeamIds.some(tid => userHasTeamAccess(user.id, tid))
 }
 
+/** 当前用户可访问的全部剧本 ID（含分享，跨该用户全部团队） */
+export function listUserAccessibleDramaIds(user: AuthUser): Set<number> {
+  const dramas = db.select().from(schema.dramas).all().filter(d => !d.deletedAt)
+  const ids = new Set<number>()
+  for (const drama of dramas) {
+    if (userCanAccessDrama(drama, user)) ids.add(drama.id)
+  }
+  return ids
+}
+
+/**
+ * 当前「活跃团队」可见的剧本 ID。
+ * - 有 activeTeamId：仅本团队项目 + 分享给本团队的项目（项目隔离）
+ * - 无 activeTeamId：管理员看全部；普通用户回退到其全部可访问项目
+ */
+export function listActiveTeamVisibleDramaIds(
+  user: AuthUser,
+  activeTeamId: number | null | undefined,
+): Set<number> {
+  const dramas = db.select().from(schema.dramas).all().filter(d => !d.deletedAt)
+  const ids = new Set<number>()
+  if (activeTeamId != null) {
+    const sharedIds = getSharedDramaIdsByTeam(activeTeamId)
+    for (const drama of dramas) {
+      if (dramaVisibleToTeam(drama, activeTeamId, sharedIds)) ids.add(drama.id)
+    }
+    return ids
+  }
+  if (user.role === 'admin') {
+    for (const drama of dramas) ids.add(drama.id)
+    return ids
+  }
+  return listUserAccessibleDramaIds(user)
+}
+
+/** 生成记录：本人 / 可访问剧本 / 管理员 */
+export function userCanAccessGeneration(
+  row: { userId?: number | null; dramaId?: number | null },
+  user: AuthUser,
+): boolean {
+  if (user.role === 'admin') return true
+  if (row.userId != null && Number(row.userId) === Number(user.id)) return true
+  if (row.dramaId) {
+    const [drama] = db.select().from(schema.dramas).where(eq(schema.dramas.id, row.dramaId)).all()
+    if (drama && !drama.deletedAt && userCanAccessDrama(drama, user)) return true
+  }
+  return false
+}
+
+export function userCanMutateGeneration(
+  row: { userId?: number | null; dramaId?: number | null },
+  user: AuthUser,
+): boolean {
+  if (user.role === 'admin') return true
+  if (row.userId != null && Number(row.userId) === Number(user.id)) return true
+  if (row.dramaId) {
+    const [drama] = db.select().from(schema.dramas).where(eq(schema.dramas.id, row.dramaId)).all()
+    if (drama && !drama.deletedAt && userCanManageDrama(drama, user)) return true
+  }
+  return false
+}
+
 export function userCanManageDrama(
   drama: { teamId: number | null },
   user: AuthUser,

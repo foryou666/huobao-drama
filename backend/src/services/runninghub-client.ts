@@ -233,6 +233,50 @@ export class RunningHubClient {
     throw new Error(lastError || '提交 AI 应用任务失败')
   }
 
+  /**
+   * 火山字幕擦除精细版（模型 API）
+   * POST /openapi/v2/volc-subtitle-erase-pro/video
+   * 需要企业级共享 Key；videoUrl 须为公网可访问地址。
+   */
+  async submitVolcSubtitleErasePro(opts: {
+    videoUrl: string
+    eraseType?: 'subtitle' | 'text'
+    encodeMode?: 'quality' | 'size'
+    clientToken?: string
+    eraseRatioLocation?: string[]
+  }): Promise<RunningHubTaskStatus> {
+    const videoUrl = String(opts.videoUrl || '').trim()
+    if (!videoUrl) throw new Error('videoUrl 不能为空')
+    const body: Record<string, unknown> = {
+      videoUrl,
+      eraseType: opts.eraseType === 'text' ? 'text' : 'subtitle',
+      encodeMode: opts.encodeMode === 'size' ? 'size' : 'quality',
+    }
+    if (opts.clientToken) body.clientToken = String(opts.clientToken).slice(0, 64)
+    if (Array.isArray(opts.eraseRatioLocation) && opts.eraseRatioLocation.length) {
+      body.eraseRatioLocation = opts.eraseRatioLocation.map(String).slice(0, 20)
+    }
+
+    const url = joinUrl(this.apiBase, '/openapi/v2/volc-subtitle-erase-pro/video')
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: this.authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    })
+    const payload = await readJsonSafe(resp)
+    const data = unwrapData(payload)
+    const taskId = data?.taskId || data?.task_id || payload?.taskId
+    if (!taskId) {
+      const err = extractError(payload, resp.status)
+      if (/企业|共享|permission|unauthorized|401|403|api.?key/i.test(err)) {
+        throw new Error('火山精细版需 RunningHub 企业级共享 API Key，请联系管理员更换 Key')
+      }
+      throw new Error(err || '提交火山精细版去字幕失败')
+    }
+    return normalizeTask({ ...data, taskId }, payload)
+  }
+
   async queryTask(taskId: string): Promise<RunningHubTaskStatus> {
     const url = joinUrl(this.apiBase, '/openapi/v2/query')
     const resp = await fetch(url, {

@@ -1,16 +1,19 @@
 import {
   FUNSHION_DEFAULT_VIDEO_MODEL,
-  FUNSHION_DURATION_BOUNDS,
   FUNSHION_ENABLED_VIDEO_MODELS,
-  FUNSHION_REF_LIMITS,
+  buildFunshionCreditCostMatrix,
+  funshionDurationBounds,
+  funshionRefLimits,
   funshionResolutionsForModel,
   funshionVideoModelLabel,
   isFunshionVideoModel,
   normalizeFunshionClarity,
   resolveFunshionCreditCostDefault,
+  resolveFunshionCreditsPerSecond,
   resolveFunshionVideoCreditAction,
 } from '../constants/funshion-web.js'
 import { getActionCost } from '../services/credits.js'
+import { getFunshionResolutionCreditRates } from '../services/funshion-pricing.js'
 import {
   getActiveFunshionSessionId,
   getFunshionWebSession,
@@ -18,6 +21,9 @@ import {
   toPublicFunshionSession,
 } from '../services/funshion-web-session.js'
 import { validateFunshionSession, fetchFunshionUserCoin } from '../services/funshion-web-client.js'
+import { createTtlPromiseCache } from './ttl-promise-cache.js'
+
+const funshionSessionSummaryCache = createTtlPromiseCache(20_000)
 
 export const FUNSHION_SESSION_STYLE_PREFIX = 'funshion_session:'
 
@@ -56,22 +62,35 @@ export function normalizeFunshionSubmitModel(body: Record<string, unknown>): str
 }
 
 export function listFunshionVideoModelOptions() {
+  const rates = getFunshionResolutionCreditRates()
   return FUNSHION_ENABLED_VIDEO_MODELS.map(id => {
     const action = resolveFunshionVideoCreditAction(id)
-    const creditCostPerSecond = getActionCost(action, 1) || resolveFunshionCreditCostDefault(id)
+    const base480 = getActionCost(action, 1) || resolveFunshionCreditCostDefault(id)
     const resolutions = funshionResolutionsForModel(id)
+    const creditCosts = buildFunshionCreditCostMatrix(id, base480, rates)
+    const cost480 = resolveFunshionCreditsPerSecond(id, '480p', base480, rates)
+    const cost720 = resolveFunshionCreditsPerSecond(id, '720p', base480, rates)
+    const cost1080 = resolutions.includes('1080p')
+      ? resolveFunshionCreditsPerSecond(id, '1080p', base480, rates)
+      : null
+    const bounds = funshionDurationBounds(id)
+    const limits = funshionRefLimits(id)
     return {
       id,
       label: funshionVideoModelLabel(id),
-      billing_unit: 'per_second',
+      billing_unit: 'duration_resolution',
       credit_action: action,
-      credit_cost_per_second: creditCostPerSecond,
-      duration_min: FUNSHION_DURATION_BOUNDS.min,
-      duration_max: FUNSHION_DURATION_BOUNDS.max,
-      duration_default: FUNSHION_DURATION_BOUNDS.defaultSec,
+      credit_cost_per_second: cost480,
+      credit_cost_per_second_480p: cost480,
+      credit_cost_per_second_720p: cost720,
+      credit_cost_per_second_1080p: cost1080,
+      credit_costs: creditCosts,
+      duration_min: bounds.min,
+      duration_max: bounds.max,
+      duration_default: bounds.defaultSec,
       resolutions,
       default_resolution: resolutions[0] || '480p',
-      ref_limits: { ...FUNSHION_REF_LIMITS },
+      ref_limits: { ...limits },
     }
   })
 }
@@ -119,18 +138,28 @@ function countFunshionRefsByType(body: Record<string, unknown>) {
 
 export function assertFunshionReferencesAllowed(body: Record<string, unknown>) {
   const counts = countFunshionRefsByType(body)
-  if (counts.images > FUNSHION_REF_LIMITS.images) {
-    throw new Error(`S通道8最多 ${FUNSHION_REF_LIMITS.images} 张参考图，当前 ${counts.images} 张`)
+  const limits = funshionRefLimits(String(body.model || ''))
+  if (counts.images > limits.images) {
+    throw new Error(`通道8最多 ${limits.images} 张参考图，当前 ${counts.images} 张`)
   }
-  if (counts.videos > FUNSHION_REF_LIMITS.videos) {
-    throw new Error(`S通道8最多 ${FUNSHION_REF_LIMITS.videos} 个参考视频，当前 ${counts.videos} 个`)
+  if (counts.videos > limits.videos) {
+    throw new Error(`通道8最多 ${limits.videos} 个参考视频，当前 ${counts.videos} 个`)
   }
-  if (counts.audios > FUNSHION_REF_LIMITS.audios) {
-    throw new Error(`S通道8最多 ${FUNSHION_REF_LIMITS.audios} 个参考音频，当前 ${counts.audios} 个`)
+  if (counts.audios > limits.audios) {
+    throw new Error(`通道8最多 ${limits.audios} 个参考音频，当前 ${counts.audios} 个`)
+  }
+  const maxTotal = Number((limits as { max_total?: number }).max_total)
+  const total = counts.images + counts.videos + counts.audios
+  if (Number.isFinite(maxTotal) && maxTotal > 0 && total > maxTotal) {
+    throw new Error(`通道8参考素材合计最多 ${maxTotal} 个，当前 ${total} 个`)
   }
 }
 
 export async function listFunshionSessionSummaries() {
+  return funshionSessionSummaryCache.get(loadFunshionSessionSummaries)
+}
+
+async function loadFunshionSessionSummaries() {
   const activeId = getActiveFunshionSessionId()
   const items = []
   for (const session of listFunshionWebSessions()) {

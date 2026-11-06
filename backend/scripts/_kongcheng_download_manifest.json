@@ -1,0 +1,2466 @@
+[
+  {
+    "id": 8532,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/4b5b99fa-0151-4891-b30b-8ca4ceb876ed.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 8533,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/91bf6cd2-64b5-481e-b0b7-f2c6acb27722.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 8534,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/e49653c2-8503-409b-84fb-d9ff0aa41239.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 8535,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/6f8a32f8-1f88-483e-a176-4135515637dc.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9643,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/939e3c1e-f741-4eaf-9283-4499f7669221.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9644,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/49f734d9-1aac-438e-8958-d81fe43c6dbf.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9645,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/410d4b14-7794-4e75-afcd-d8e4beb21328.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9646,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/fe380984-c1d8-49fd-8d9b-ab7c09dfbb70.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9647,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/caa747d7-7610-4798-b995-892c98a1bf5f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9648,
+    "episode": 1,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/5fb6c05a-13f2-4df2-b2f1-bbcf2e972c35.mp4",
+    "erase_job_id": 819,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9651,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/172cc9e2-c36c-4bf3-b923-b68f98c20674.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9652,
+    "episode": 1,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/fd067ab3-c0c7-484a-8038-06b88849cb22.mp4",
+    "erase_job_id": 820,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9653,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/6e2412f0-a59c-408b-b8c2-6c20c79178b7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9654,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/d5172c97-0718-4e24-85e6-dd47ac1d85af.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9655,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/728748b5-ed21-4fb2-aff0-711fbb9465da.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9656,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/defc32ec-71a5-45b7-8e22-db8d2c40eed6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9657,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/0c7b66ff-57de-4f46-860f-df393ec63393.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9658,
+    "episode": 2,
+    "kind": "original",
+    "source": "static/videos/476d5662-4173-4a5a-a7c4-bad997075237.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9659,
+    "episode": 2,
+    "kind": "original",
+    "source": "static/videos/855b9fc7-b3bd-4554-80de-a709d39bb275.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9660,
+    "episode": 2,
+    "kind": "original",
+    "source": "static/videos/0d1891cd-6369-404f-8e6e-977ba9a12d99.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9661,
+    "episode": 3,
+    "kind": "original",
+    "source": "static/videos/0b03b2da-0c95-4d9b-b2f3-5037ff15701a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9662,
+    "episode": 3,
+    "kind": "original",
+    "source": "static/videos/07b0bd74-f9f9-4ce4-bbd2-c15f2783cf94.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9663,
+    "episode": 3,
+    "kind": "original",
+    "source": "static/videos/cb724703-7fef-4713-ba7b-a5d45b22a0f9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9664,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/d7f549cf-8c68-477a-8465-5a683836a12b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9665,
+    "episode": 1,
+    "kind": "original",
+    "source": "static/videos/312b2b6b-20b1-41a2-83f9-8e74720e50d5.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9666,
+    "episode": 3,
+    "kind": "original",
+    "source": "static/videos/1db142b3-8480-4664-babe-607dff299dee.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9667,
+    "episode": 2,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/f5a56f31-dac4-44c6-89e1-2b4ec4d16ef7.mp4",
+    "erase_job_id": 818,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9668,
+    "episode": 4,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/bffda87c-cd6e-4c1e-8628-8fda19ec3715.mp4",
+    "erase_job_id": 817,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9669,
+    "episode": 4,
+    "kind": "original",
+    "source": "static/videos/7c20e114-8dc1-41fe-ba13-12b4cd5d2b36.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9670,
+    "episode": 4,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/221e6b61-c882-44f1-bcbe-46a5f1b2da96.mp4",
+    "erase_job_id": 816,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9671,
+    "episode": 4,
+    "kind": "original",
+    "source": "static/videos/af7f4f37-03c8-445e-add3-2842dd2d8598.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9672,
+    "episode": 4,
+    "kind": "original",
+    "source": "static/videos/8ec3bfb3-d1e2-4663-a82c-89a7cfb6570a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9673,
+    "episode": 5,
+    "kind": "original",
+    "source": "static/videos/b24e3d64-9661-491a-9629-d92d2c09288e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9674,
+    "episode": 5,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d4d1bacb-ebbc-4a1e-aa36-471c147787fb.mp4",
+    "erase_job_id": 861,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9675,
+    "episode": 5,
+    "kind": "original",
+    "source": "static/videos/fde22163-6557-4d90-8bcb-75a169f4f57e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9676,
+    "episode": 5,
+    "kind": "original",
+    "source": "static/videos/988cb794-1d9f-4b13-969b-86829b187153.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9677,
+    "episode": 6,
+    "kind": "original",
+    "source": "static/videos/0547d703-31d1-4258-87a3-8db9c18c0525.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9678,
+    "episode": 6,
+    "kind": "original",
+    "source": "static/videos/0fb461f0-0e24-4b73-b1e0-42560801f07a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9679,
+    "episode": 6,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/adba61b9-17cd-4d80-b463-3972b8f8e5f0.mp4",
+    "erase_job_id": 815,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9680,
+    "episode": 6,
+    "kind": "original",
+    "source": "static/videos/14c51867-ecaa-41a0-ad7a-3f766a53e762.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9681,
+    "episode": 7,
+    "kind": "original",
+    "source": "static/videos/019fc9d7-1e9c-4d4f-a97d-34f5b9e63064.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9682,
+    "episode": 7,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/f6f15836-cda1-4501-b3e3-5b74d12da468.mp4",
+    "erase_job_id": 860,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9683,
+    "episode": 7,
+    "kind": "original",
+    "source": "static/videos/51bba00e-8180-4a14-a16a-504ca0415657.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9684,
+    "episode": 7,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/000def13-cef1-4421-8233-92e02353f8ae.mp4",
+    "erase_job_id": 859,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9685,
+    "episode": 8,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/bab47195-156d-492a-ac22-0dac48bcf28e.mp4",
+    "erase_job_id": 858,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9686,
+    "episode": 8,
+    "kind": "original",
+    "source": "static/videos/5e4a356c-bf5a-4635-8168-ae8d60445460.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9687,
+    "episode": 8,
+    "kind": "original",
+    "source": "static/videos/e9dab7e6-c322-4ed3-a0a2-a3d0844bdf31.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9688,
+    "episode": 8,
+    "kind": "original",
+    "source": "static/videos/b319d766-e88e-4104-93dc-d9da8f9d31ac.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9689,
+    "episode": 8,
+    "kind": "original",
+    "source": "static/videos/7dfb29a6-4f22-4f3c-a6fa-0f9fca76b5f6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9690,
+    "episode": 9,
+    "kind": "original",
+    "source": "static/videos/86945b92-d8bb-45d6-bc75-6d5eddc80944.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9691,
+    "episode": 9,
+    "kind": "original",
+    "source": "static/videos/e41f4ff3-5b1c-4bbf-ae53-727f50e17b27.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9692,
+    "episode": 9,
+    "kind": "original",
+    "source": "static/videos/ee39dc97-683f-4bc4-8c3d-4ecfafd2b4b9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9693,
+    "episode": 9,
+    "kind": "original",
+    "source": "static/videos/f0cbf1d9-d478-4278-bc85-41531aa559c7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9694,
+    "episode": 9,
+    "kind": "original",
+    "source": "static/videos/cfb0a9ff-8b62-4826-beca-ff193116b242.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9695,
+    "episode": 10,
+    "kind": "original",
+    "source": "static/videos/921a69c6-8304-4f90-9bbb-31fd70249e50.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9696,
+    "episode": 10,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/975c878e-5ca6-4542-af2b-15bcdc08b8c0.mp4",
+    "erase_job_id": 814,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9697,
+    "episode": 10,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c3a6939e-6b74-44b5-a80e-ca0a6616a7b7.mp4",
+    "erase_job_id": 857,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9698,
+    "episode": 10,
+    "kind": "original",
+    "source": "static/videos/80783e85-93c2-4ab8-a4c9-a03dee87543e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9699,
+    "episode": 10,
+    "kind": "original",
+    "source": "static/videos/c7ad0311-c241-42eb-aa0c-9838de3584b3.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9700,
+    "episode": 11,
+    "kind": "original",
+    "source": "static/videos/6bc63a5e-a667-4f07-af53-3244fd10a1d8.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9701,
+    "episode": 11,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/07b9a70f-1088-46bb-acca-1ceed936871b.mp4",
+    "erase_job_id": 813,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9702,
+    "episode": 11,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/10fa5487-6317-4e8c-91da-f0824be006ff.mp4",
+    "erase_job_id": 812,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9703,
+    "episode": 11,
+    "kind": "original",
+    "source": "static/videos/c4ef1491-bdbd-4dc7-a6b4-714f92546202.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9704,
+    "episode": 12,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/35784d3f-2b69-4d2c-810e-ab1b38b961ef.mp4",
+    "erase_job_id": 811,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9705,
+    "episode": 12,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/5f64f88a-9c33-4f77-839d-89a2d0c20322.mp4",
+    "erase_job_id": 856,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9706,
+    "episode": 12,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c8dc142c-c8f1-4036-a387-6f621716c3f3.mp4",
+    "erase_job_id": 855,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9707,
+    "episode": 13,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/13b49ef7-3d5c-40f2-b86c-2628f984f983.mp4",
+    "erase_job_id": 854,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9708,
+    "episode": 13,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b71a4af7-2efb-417d-92f8-9b0f84b5192b.mp4",
+    "erase_job_id": 810,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9709,
+    "episode": 13,
+    "kind": "original",
+    "source": "static/videos/e0ccaa42-a2eb-463d-b3d6-d7da2c1c8d05.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9710,
+    "episode": 13,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/edafb9c6-f84b-4054-851a-12fda98f73b7.mp4",
+    "erase_job_id": 809,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9711,
+    "episode": 14,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/17f0f87b-1ee1-46af-8ee4-32dcc53f415c.mp4",
+    "erase_job_id": 853,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9712,
+    "episode": 14,
+    "kind": "original",
+    "source": "static/videos/0875936b-8a53-4248-8fe9-67953a334704.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9713,
+    "episode": 14,
+    "kind": "original",
+    "source": "static/videos/55221b5c-b057-43de-8300-e45d443be75d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9714,
+    "episode": 15,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d192fdf6-75e2-4a99-a8b5-93cc2c27db3d.mp4",
+    "erase_job_id": 852,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9715,
+    "episode": 15,
+    "kind": "original",
+    "source": "static/videos/e1c6e631-866e-4e09-8aaf-c8e94b33675d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9716,
+    "episode": 15,
+    "kind": "original",
+    "source": "static/videos/6e243984-e19a-43ae-bc95-61bed8d5a621.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9717,
+    "episode": 16,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/6a0704a7-9663-4b40-901f-a7c72c755e77.mp4",
+    "erase_job_id": 851,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9718,
+    "episode": 16,
+    "kind": "original",
+    "source": "static/videos/3c0fce06-c21f-4b6d-8651-527419190cc9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9719,
+    "episode": 16,
+    "kind": "original",
+    "source": "static/videos/ff393d6f-7e9e-452e-a34e-923dcdbcac37.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9720,
+    "episode": 16,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/bc29e449-15f1-46c1-8ed5-c468d424d96f.mp4",
+    "erase_job_id": 808,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9721,
+    "episode": 16,
+    "kind": "original",
+    "source": "static/videos/9e822ddc-836f-49bd-9272-4f041ced5dc4.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9722,
+    "episode": 16,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b751aaeb-e5b1-48fa-a3c0-b71ffa25cfb3.mp4",
+    "erase_job_id": 807,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9723,
+    "episode": 17,
+    "kind": "original",
+    "source": "static/videos/1118fed8-1530-49b4-b7df-1ce1b0838645.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9724,
+    "episode": 17,
+    "kind": "original",
+    "source": "static/videos/e056a7c4-8890-48dd-bf97-f92902555122.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9725,
+    "episode": 17,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/6ceb296c-55c6-4a3d-9c57-f342fdd3cb48.mp4",
+    "erase_job_id": 850,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9726,
+    "episode": 18,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/7fe1035d-cd0f-499a-972b-8ec9626979a4.mp4",
+    "erase_job_id": 806,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9727,
+    "episode": 18,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c4e4d145-d5eb-4921-992e-5c626d662027.mp4",
+    "erase_job_id": 805,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9728,
+    "episode": 18,
+    "kind": "original",
+    "source": "static/videos/df51d3cc-3534-4fea-a770-574d4112d76e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9729,
+    "episode": 18,
+    "kind": "original",
+    "source": "static/videos/5c4a0bf0-3204-466d-9b08-69e6bd1a00aa.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9730,
+    "episode": 18,
+    "kind": "original",
+    "source": "static/videos/8c41d74a-5d33-4a6e-ad57-7bac7685bbd7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9731,
+    "episode": 18,
+    "kind": "original",
+    "source": "static/videos/29e2c0f5-f5d4-4b76-b96e-250db40e8bae.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9732,
+    "episode": 18,
+    "kind": "original",
+    "source": "static/videos/94e047f5-8842-4235-9633-83256590a03f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9733,
+    "episode": 19,
+    "kind": "original",
+    "source": "static/videos/5f17726c-fe04-4fc8-9d17-155275059e85.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9734,
+    "episode": 19,
+    "kind": "original",
+    "source": "static/videos/dc95a14d-a095-45a6-bd23-cd67674c74f1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9735,
+    "episode": 19,
+    "kind": "original",
+    "source": "static/videos/d109e458-c4ee-4c3c-aecc-b7916360be8b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9736,
+    "episode": 19,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/85d030ca-4d78-4869-a638-35292d54cff9.mp4",
+    "erase_job_id": 804,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9737,
+    "episode": 20,
+    "kind": "original",
+    "source": "static/videos/ad49fee3-1e0d-48ff-9389-cecfe23119f1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9738,
+    "episode": 20,
+    "kind": "original",
+    "source": "static/videos/5b4e7036-1c6b-44aa-a3f6-5dee13161f1a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9739,
+    "episode": 20,
+    "kind": "original",
+    "source": "static/videos/a1b3f6f1-0140-4caf-a977-a68a33314bb6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9740,
+    "episode": 21,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/3f46b87e-7eab-471d-918e-26534d76aed0.mp4",
+    "erase_job_id": 849,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9741,
+    "episode": 21,
+    "kind": "original",
+    "source": "static/videos/eb38e30d-81e4-4c8d-a29d-7e64b78d2ed9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9742,
+    "episode": 21,
+    "kind": "original",
+    "source": "static/videos/096c4fdd-74b4-414e-84a9-3e90edd711a5.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9743,
+    "episode": 21,
+    "kind": "original",
+    "source": "static/videos/78dc2871-0744-41b8-aceb-e35175d992a0.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9744,
+    "episode": 21,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/9b007ee1-b25f-4ef8-a4c4-e9af153b985c.mp4",
+    "erase_job_id": 848,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9745,
+    "episode": 22,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/200f7804-c3c9-4655-9ccb-b266939eb202.mp4",
+    "erase_job_id": 847,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9746,
+    "episode": 22,
+    "kind": "original",
+    "source": "static/videos/358d91c4-cb32-4ac7-aadf-614625f2b2a9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9747,
+    "episode": 22,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/f5c51986-20ae-4c49-99de-b5393e83697a.mp4",
+    "erase_job_id": 846,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9748,
+    "episode": 22,
+    "kind": "original",
+    "source": "static/videos/02856bd0-7889-4988-8813-2b5316a8f88b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9749,
+    "episode": 22,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/f73d6d7f-c021-42b8-ac57-d28eedcb3289.mp4",
+    "erase_job_id": 845,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9750,
+    "episode": 23,
+    "kind": "original",
+    "source": "static/videos/19cef4dd-ae3f-4195-9935-54e32dfe61f0.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9751,
+    "episode": 23,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/4df8e805-9b43-4b16-aaa6-4f04f1462ceb.mp4",
+    "erase_job_id": 803,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9752,
+    "episode": 23,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/7c031219-9bce-468f-8402-6e3a7508e386.mp4",
+    "erase_job_id": 802,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9753,
+    "episode": 23,
+    "kind": "original",
+    "source": "static/videos/145a277e-12a5-40d4-bac3-85f09b6fa60f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9754,
+    "episode": 24,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/1f18638e-c687-49bf-a255-08b0145b7dda.mp4",
+    "erase_job_id": 844,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9755,
+    "episode": 24,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/0c379068-09bb-491a-9191-131a5c0e9721.mp4",
+    "erase_job_id": 801,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9756,
+    "episode": 24,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d610bf7a-c8bc-4e2b-9dde-91d2c08092cc.mp4",
+    "erase_job_id": 800,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9757,
+    "episode": 24,
+    "kind": "original",
+    "source": "static/videos/c88806bc-3d28-4844-b681-0e6a42c7e243.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9758,
+    "episode": 24,
+    "kind": "original",
+    "source": "static/videos/4a11bc7b-a039-4135-b71a-fbf162855678.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9759,
+    "episode": 24,
+    "kind": "original",
+    "source": "static/videos/a1aaa509-6c24-471d-a751-ef9a96eb511c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9760,
+    "episode": 25,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/2599e235-da2a-47b8-8aba-be6b5da36fa9.mp4",
+    "erase_job_id": 843,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9761,
+    "episode": 25,
+    "kind": "original",
+    "source": "static/videos/3d4fbec8-7416-4c1f-9273-b83f2852e510.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9762,
+    "episode": 26,
+    "kind": "original",
+    "source": "static/videos/98a531b4-f9eb-46fe-b6c5-65345189a32a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9763,
+    "episode": 26,
+    "kind": "original",
+    "source": "static/videos/760941a6-5b56-4919-a029-f25a054a4dae.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9764,
+    "episode": 26,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/401478d5-c8b0-4594-92e1-e1fb8e918900.mp4",
+    "erase_job_id": 842,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9765,
+    "episode": 26,
+    "kind": "original",
+    "source": "static/videos/b1913843-c4bc-4cff-b888-44533ee9022e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9766,
+    "episode": 26,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/24c4ab56-6701-40ed-97fb-e2cdcd105189.mp4",
+    "erase_job_id": 799,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9767,
+    "episode": 27,
+    "kind": "original",
+    "source": "static/videos/1c046e44-2b9f-4795-ba07-3a6c3ce04b01.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9768,
+    "episode": 27,
+    "kind": "original",
+    "source": "static/videos/ef2b54eb-3e93-4afb-8b46-d8e368d7ec4b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9769,
+    "episode": 27,
+    "kind": "original",
+    "source": "static/videos/2c2d1bb7-781f-4f07-92ea-9603bd263957.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9770,
+    "episode": 27,
+    "kind": "original",
+    "source": "static/videos/3c4466aa-05a8-4212-8566-8d27e185ce90.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9771,
+    "episode": 27,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/42e079e6-701a-43b2-a27d-b3c78f4cb66a.mp4",
+    "erase_job_id": 841,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9772,
+    "episode": 27,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/00c299d3-a401-4298-bfda-b50e451e1a6d.mp4",
+    "erase_job_id": 840,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9773,
+    "episode": 27,
+    "kind": "original",
+    "source": "static/videos/ae98f6aa-0527-4a49-a74c-75c15c71360f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9774,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/092cd49a-a15c-4d08-92a1-095dcb2bc16f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9775,
+    "episode": 28,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/75353a55-f06e-45a2-bbb9-dacd8d4fc989.mp4",
+    "erase_job_id": 839,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9776,
+    "episode": 28,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/ea45277e-cc88-485b-97f5-4a2f0caa007d.mp4",
+    "erase_job_id": 838,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9777,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/a813d006-237b-43fa-9bd8-89e5981aa9f3.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9778,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/d31b6e05-b039-4c08-b4b6-613d2498b41a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9779,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/72e1eb36-8c3b-4abe-add6-2f3b55b4a971.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9780,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/b42b6828-01e6-47a7-8b72-c3efcee668a9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9781,
+    "episode": 28,
+    "kind": "original",
+    "source": "static/videos/ecf0c7a7-9ab5-4e49-b419-4373b9d0843a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9782,
+    "episode": 29,
+    "kind": "original",
+    "source": "static/videos/ed098fb6-23f9-4aa8-913c-aa6853652d98.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9783,
+    "episode": 29,
+    "kind": "original",
+    "source": "static/videos/c1f9298d-e6b3-40f2-adb6-4507239b47a2.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9784,
+    "episode": 29,
+    "kind": "original",
+    "source": "static/videos/2d0cd362-2772-48e1-a361-df702cdda414.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9785,
+    "episode": 30,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/8e918f25-b881-4e9a-8473-fda0ffbf6a16.mp4",
+    "erase_job_id": 837,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9786,
+    "episode": 30,
+    "kind": "original",
+    "source": "static/videos/a3c5e3c7-ec82-4c24-a1ba-5e62f09dec5d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9787,
+    "episode": 30,
+    "kind": "original",
+    "source": "static/videos/f2e29804-5c8e-49dc-9d1f-c0ae2d7b720e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9788,
+    "episode": 30,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c67d8b95-dcc5-4a3c-a93c-066790a663b0.mp4",
+    "erase_job_id": 798,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9789,
+    "episode": 31,
+    "kind": "original",
+    "source": "static/videos/e18a0a3c-24e1-4ce6-88ab-abb19fb70a0a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9790,
+    "episode": 31,
+    "kind": "original",
+    "source": "static/videos/05fb8a1e-e52d-435d-86cc-29bd9959118d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9791,
+    "episode": 31,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/007b4227-f44c-4c97-888e-93ef96ea9053.mp4",
+    "erase_job_id": 797,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9792,
+    "episode": 32,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/0c187b48-73e6-448c-8184-37bf352eece5.mp4",
+    "erase_job_id": 836,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9793,
+    "episode": 32,
+    "kind": "original",
+    "source": "static/videos/6936ece0-f897-4d54-b84e-db0e82481dca.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9794,
+    "episode": 32,
+    "kind": "original",
+    "source": "static/videos/1648cbe9-d88e-4c7c-aa9b-8618b8a5a596.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9795,
+    "episode": 32,
+    "kind": "original",
+    "source": "static/videos/cb170d98-cd73-4654-ae3e-0f510cb3f109.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9796,
+    "episode": 33,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/ed3b1cfc-53e0-4f4a-9302-a5ed75fea7e4.mp4",
+    "erase_job_id": 835,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9797,
+    "episode": 33,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/2aa94408-23ae-4502-9b38-7767b8be57ba.mp4",
+    "erase_job_id": 794,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9798,
+    "episode": 33,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/7782a384-5c7a-42e7-a096-c5e7a87e3d24.mp4",
+    "erase_job_id": 795,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9799,
+    "episode": 33,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/28c003d9-6c57-43f6-ae53-6059ffb918c9.mp4",
+    "erase_job_id": 796,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9800,
+    "episode": 34,
+    "kind": "original",
+    "source": "static/videos/bb54c82f-87aa-48e4-b78d-e5bd5d98f835.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9801,
+    "episode": 34,
+    "kind": "original",
+    "source": "static/videos/ffd437c8-9ede-4d51-b564-816a3d2d3f7e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9803,
+    "episode": 34,
+    "kind": "original",
+    "source": "static/videos/ef60dc97-8e48-484d-aff4-29732040c747.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9804,
+    "episode": 34,
+    "kind": "original",
+    "source": "static/videos/f7ccedf1-9d32-440c-891a-bc43fc98547d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9805,
+    "episode": 34,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/0a86fd6b-e71f-4c4a-a99f-1c62386217bc.mp4",
+    "erase_job_id": 834,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9806,
+    "episode": 35,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/a6faf260-1d1f-456b-af16-722ad82839cb.mp4",
+    "erase_job_id": 833,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9807,
+    "episode": 35,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/74777d79-a925-4dac-8462-35cfa883152a.mp4",
+    "erase_job_id": 793,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9808,
+    "episode": 35,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/fbcd8c46-d90a-4f8a-8911-9f1c5d13b365.mp4",
+    "erase_job_id": 832,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9809,
+    "episode": 36,
+    "kind": "original",
+    "source": "static/videos/0dc9c031-d379-4407-9d42-73ee6308e6b6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9810,
+    "episode": 36,
+    "kind": "original",
+    "source": "static/videos/bce71f35-1f01-4dbe-af0e-538ced4a2b55.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9811,
+    "episode": 36,
+    "kind": "original",
+    "source": "static/videos/2243388d-4a36-4c38-af88-8c1de9d1d290.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9812,
+    "episode": 36,
+    "kind": "original",
+    "source": "static/videos/ac74b5f1-4598-4ad9-a17a-71c5a5873a27.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9813,
+    "episode": 37,
+    "kind": "original",
+    "source": "static/videos/acb06935-cc2b-47d8-af39-07dbb95e11c7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9814,
+    "episode": 37,
+    "kind": "original",
+    "source": "static/videos/461ad63c-4b39-4b27-bdd7-2206ab0d974d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9815,
+    "episode": 37,
+    "kind": "original",
+    "source": "static/videos/38341205-5230-473d-9b07-34edbb2d5595.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9816,
+    "episode": 37,
+    "kind": "original",
+    "source": "static/videos/539ebae3-132f-498a-8c7a-a1d8c8d700ac.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9817,
+    "episode": 38,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c8574376-f1de-4e8a-bb96-24493ca24573.mp4",
+    "erase_job_id": 792,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9818,
+    "episode": 38,
+    "kind": "original",
+    "source": "static/videos/ca949b81-6572-4686-85ad-58f24cc4f062.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9819,
+    "episode": 38,
+    "kind": "original",
+    "source": "static/videos/0cc20f4e-903b-44dc-85f5-63e431db5bac.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9820,
+    "episode": 38,
+    "kind": "original",
+    "source": "static/videos/1295a0fd-803c-4568-857b-ad2b40007943.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9821,
+    "episode": 39,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/14425b8d-d42d-4822-bc0a-251a1cd65482.mp4",
+    "erase_job_id": 831,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9822,
+    "episode": 39,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/aaa968f5-6d32-4f91-a57a-2ebfb53f5fbd.mp4",
+    "erase_job_id": 791,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9823,
+    "episode": 39,
+    "kind": "original",
+    "source": "static/videos/cccd6248-e63e-418c-a97d-490b7e2e6042.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9824,
+    "episode": 39,
+    "kind": "original",
+    "source": "static/videos/9550a637-8d77-44e8-83ca-ff42a376094f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9825,
+    "episode": 40,
+    "kind": "original",
+    "source": "static/videos/e79a42df-908c-4178-a5c8-f6388ec753e6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9826,
+    "episode": 40,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/3346c1fc-0203-4f81-835a-27ab01493223.mp4",
+    "erase_job_id": 830,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9827,
+    "episode": 40,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/de1720a0-25c1-4973-b9fd-d039ca7c2cbf.mp4",
+    "erase_job_id": 790,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9828,
+    "episode": 40,
+    "kind": "original",
+    "source": "static/videos/3fdcbdb3-88ae-4b44-bfb4-73280edec321.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9829,
+    "episode": 41,
+    "kind": "original",
+    "source": "static/videos/b9d842f2-6545-41c5-908c-af2649c55b4f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9830,
+    "episode": 41,
+    "kind": "original",
+    "source": "static/videos/a55748e6-a05e-4f81-9faa-85ebf628e929.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9831,
+    "episode": 41,
+    "kind": "original",
+    "source": "static/videos/99caa89e-3ce7-477d-8bee-ee25613ef4fe.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9832,
+    "episode": 41,
+    "kind": "original",
+    "source": "static/videos/5bb86c73-e40c-44ba-bf5e-6119e0e01c9b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9833,
+    "episode": 41,
+    "kind": "original",
+    "source": "static/videos/7b588435-09cc-43de-a013-d623a6ce6e10.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9834,
+    "episode": 42,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/0961bb24-10a0-47af-a5ad-1d419d376c61.mp4",
+    "erase_job_id": 789,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9835,
+    "episode": 42,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/3263922b-5480-4d87-a53e-7e14d7a98f6b.mp4",
+    "erase_job_id": 788,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9836,
+    "episode": 42,
+    "kind": "original",
+    "source": "static/videos/68e47077-26d6-4b26-a256-9de2139764e9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9837,
+    "episode": 42,
+    "kind": "original",
+    "source": "static/videos/599cd993-a0f2-4b16-a290-1674029a65d4.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9838,
+    "episode": 43,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d2858081-0fc5-45a5-a36f-eee4527865b0.mp4",
+    "erase_job_id": 829,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9839,
+    "episode": 43,
+    "kind": "original",
+    "source": "static/videos/a0fb66b5-8ce7-48bd-aba9-587819c91571.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9840,
+    "episode": 43,
+    "kind": "original",
+    "source": "static/videos/ef4770ed-ae25-42ed-9dce-1ec4efe48c0c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9841,
+    "episode": 43,
+    "kind": "original",
+    "source": "static/videos/c9a597c3-9dc2-42e2-a2ae-41cc60c2ac49.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9842,
+    "episode": 43,
+    "kind": "original",
+    "source": "static/videos/6ad79627-be4c-4ea6-8e6a-d193d2a052e6.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9843,
+    "episode": 44,
+    "kind": "original",
+    "source": "static/videos/2a4f141d-dbcf-4392-ac29-611aecce2faf.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9844,
+    "episode": 44,
+    "kind": "original",
+    "source": "static/videos/544bb1b3-e11a-4641-93ff-9f8c29ddd5bd.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9845,
+    "episode": 44,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/a475ed76-6739-4df5-8953-d5e9299efac7.mp4",
+    "erase_job_id": 787,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9846,
+    "episode": 45,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b759b958-8a5c-4eb3-a214-dc00e4a163cf.mp4",
+    "erase_job_id": 828,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9847,
+    "episode": 45,
+    "kind": "original",
+    "source": "static/videos/33d09dec-a619-47e7-92a2-8ca052ca306e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9848,
+    "episode": 45,
+    "kind": "original",
+    "source": "static/videos/e86c35fa-476e-418a-a0a4-68eba3c5b249.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9849,
+    "episode": 45,
+    "kind": "original",
+    "source": "static/videos/c5e239d5-a22e-493d-b9e2-6d387853b1e1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9850,
+    "episode": 45,
+    "kind": "original",
+    "source": "static/videos/93b3b1b2-688a-401b-baa4-f1bade8283f2.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9851,
+    "episode": 45,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b955a349-9ef9-4a2b-908e-10812802356c.mp4",
+    "erase_job_id": 786,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9852,
+    "episode": 45,
+    "kind": "original",
+    "source": "static/videos/3fdb26b7-2768-4a73-aed6-c80b78997b99.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9853,
+    "episode": 45,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/950f43d6-697e-4725-98b4-432654fe8152.mp4",
+    "erase_job_id": 827,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9854,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/89b2237b-0b1e-4958-bb94-478d4b5c99df.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9855,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/6187cf64-cdb5-496d-8f20-de625a34080c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9856,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/eef00b4c-4003-4834-b77f-c99a1890920d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9857,
+    "episode": 46,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/08358833-f5ef-4cc9-99da-2bba66130d30.mp4",
+    "erase_job_id": 826,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9858,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/dbd8246b-3ffc-4f21-ae4a-ab64b88c39b9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9859,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/ca730bf4-2d09-4fe6-8f04-67bac085b378.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9860,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/e716ee37-cbd0-4ee3-887a-930ace620161.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9861,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/a144873e-d3a3-4f1e-9d90-52bfd8594cda.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9862,
+    "episode": 46,
+    "kind": "original",
+    "source": "static/videos/b0cb6fa3-e745-43d1-b333-f1d984c32d12.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9863,
+    "episode": 47,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/dafd3eba-5b43-48b4-b3f7-1c54bee652f0.mp4",
+    "erase_job_id": 825,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9864,
+    "episode": 47,
+    "kind": "original",
+    "source": "static/videos/429a941d-505b-47f6-9538-7a7e5815e0d1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9865,
+    "episode": 47,
+    "kind": "original",
+    "source": "static/videos/af385639-1e6f-4b84-af5c-9bd3f26cd46d.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9866,
+    "episode": 47,
+    "kind": "original",
+    "source": "static/videos/845fbc67-06df-4119-a4ba-83963471d2c0.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9867,
+    "episode": 48,
+    "kind": "original",
+    "source": "static/videos/d62b2469-6f4b-46b5-9080-b9557425e40e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9868,
+    "episode": 48,
+    "kind": "original",
+    "source": "static/videos/61d10b6d-bc24-484c-8bbb-64de5e5df3d9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9869,
+    "episode": 48,
+    "kind": "original",
+    "source": "static/videos/8f745b4c-72e0-4940-b412-a2abb06f2086.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9870,
+    "episode": 49,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/7c6ee4f6-edf2-4898-9960-2bc6835913c2.mp4",
+    "erase_job_id": 824,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9871,
+    "episode": 49,
+    "kind": "original",
+    "source": "static/videos/71da46b2-22a8-4740-bf7f-86a59cec654c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9872,
+    "episode": 49,
+    "kind": "original",
+    "source": "static/videos/1fda7c7d-a8a6-4deb-a638-2d286dcffcc8.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9873,
+    "episode": 49,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b3858e99-f54d-4736-ba4c-6b416716746a.mp4",
+    "erase_job_id": 785,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9874,
+    "episode": 49,
+    "kind": "original",
+    "source": "static/videos/9b5a391d-e986-4bfd-ab7c-c93f6d988dc1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9875,
+    "episode": 49,
+    "kind": "original",
+    "source": "static/videos/54a3a64c-7d4d-47cc-802d-c9dcbee3bd6a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9876,
+    "episode": 50,
+    "kind": "original",
+    "source": "static/videos/e1851a49-5cff-4ec0-bbfb-e8aa1f15e5bb.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9877,
+    "episode": 50,
+    "kind": "original",
+    "source": "static/videos/8624bf8e-0c60-4820-8b5a-b42c2570e863.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9878,
+    "episode": 50,
+    "kind": "original",
+    "source": "static/videos/e8777524-5e71-48bd-83e2-47b2979c9ca1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9879,
+    "episode": 50,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/175386d9-ab18-4bcb-a0d4-f7bae9c1ce59.mp4",
+    "erase_job_id": 784,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9880,
+    "episode": 50,
+    "kind": "original",
+    "source": "static/videos/fa3c6cd2-b636-42be-92be-cd7c65f0c9d9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9881,
+    "episode": 51,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/4718b4eb-103d-480f-8748-c74d7f684b17.mp4",
+    "erase_job_id": 783,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9882,
+    "episode": 51,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c7ae3203-d68b-4053-be64-e76289c7ad0a.mp4",
+    "erase_job_id": 782,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9883,
+    "episode": 51,
+    "kind": "original",
+    "source": "static/videos/1218ef12-9204-420a-a15a-ce59ec64562c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9884,
+    "episode": 51,
+    "kind": "original",
+    "source": "static/videos/c70ca326-bfe8-4028-96c8-5915b2e42aa9.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9885,
+    "episode": 52,
+    "kind": "original",
+    "source": "static/videos/b6e1ae14-a175-431b-bd53-fe7b33b2d803.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9886,
+    "episode": 52,
+    "kind": "original",
+    "source": "static/videos/de4d62b8-6d97-4245-bb22-a39fcd8d1562.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9887,
+    "episode": 52,
+    "kind": "original",
+    "source": "static/videos/2e9d5004-cdea-4896-8217-86247cf0bedb.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9888,
+    "episode": 52,
+    "kind": "original",
+    "source": "static/videos/b8b2e68d-b1fe-4412-8261-0e561fc59f40.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9889,
+    "episode": 52,
+    "kind": "original",
+    "source": "static/videos/c5e5b02f-9d7a-4880-a645-e1efb10d3705.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9890,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/c4242081-1ed2-4825-a3d5-995c43cd7541.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9891,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/c7d2ee72-6de9-416a-8a77-62ab6c487c00.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9892,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/a56fab5a-025f-48be-acc8-7f7ca6db07d1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9893,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/6b24f768-24f5-48d9-b3b3-cb0f751a692e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9894,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/b2e70eca-278b-4fe5-8d4d-2c64f30ca19a.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9895,
+    "episode": 53,
+    "kind": "original",
+    "source": "static/videos/4d33abc7-ac51-43d0-8361-19af0b6ed34b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9896,
+    "episode": 53,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/f5331e5a-86c2-4cb8-bc65-a419f2353887.mp4",
+    "erase_job_id": 781,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9897,
+    "episode": 53,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d47dbe78-964f-4f2a-a221-87c2b80ccdf2.mp4",
+    "erase_job_id": 780,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9898,
+    "episode": 54,
+    "kind": "original",
+    "source": "static/videos/2ffbafa4-c96c-4261-b6f6-1fddab69a805.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9899,
+    "episode": 54,
+    "kind": "original",
+    "source": "static/videos/46f55d99-05c5-47b7-aa41-9d0fc008ebfd.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9900,
+    "episode": 54,
+    "kind": "original",
+    "source": "static/videos/f4fd53f6-65c4-4848-940d-504dbacbc545.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9901,
+    "episode": 54,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c5501495-8c7d-4c7a-a4c6-fea548e7e334.mp4",
+    "erase_job_id": 779,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9902,
+    "episode": 55,
+    "kind": "original",
+    "source": "static/videos/44e7b400-8454-427d-a22a-9bcffcbb4d4f.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9903,
+    "episode": 55,
+    "kind": "original",
+    "source": "static/videos/f2d994dc-721e-4d09-8f61-420ac8fbe5cb.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9904,
+    "episode": 55,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/9f355472-5043-4f2b-b979-eeb9456f5cf9.mp4",
+    "erase_job_id": 823,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9905,
+    "episode": 55,
+    "kind": "original",
+    "source": "static/videos/a7bf5d10-cce4-4ca4-9ee9-d517d705c840.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9906,
+    "episode": 55,
+    "kind": "original",
+    "source": "static/videos/0665d3a1-de19-4d79-9c02-6e7eab20813e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9907,
+    "episode": 55,
+    "kind": "original",
+    "source": "static/videos/24cb54af-2374-4089-9c66-f8c8c8690316.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9908,
+    "episode": 56,
+    "kind": "original",
+    "source": "static/videos/d1890ba2-452b-49b3-a321-27e4af88a9f1.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9909,
+    "episode": 56,
+    "kind": "original",
+    "source": "static/videos/57adfdcb-6b99-41a3-b65f-92b46e88ca71.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9910,
+    "episode": 56,
+    "kind": "original",
+    "source": "static/videos/13219632-975c-4141-8255-027e54de96fc.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9911,
+    "episode": 56,
+    "kind": "original",
+    "source": "static/videos/6a9c5bad-f088-4a25-8544-a84206845dd0.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9912,
+    "episode": 56,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/85395d85-15f5-4115-8e19-a64379a65de1.mp4",
+    "erase_job_id": 822,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9913,
+    "episode": 56,
+    "kind": "original",
+    "source": "static/videos/5a2b709e-9b0e-4582-85ab-26cb9cca651e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9914,
+    "episode": 56,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/d090e77e-2059-4e0d-ba39-e2c7379232ee.mp4",
+    "erase_job_id": 778,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9915,
+    "episode": 57,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/253e3219-fff3-4936-a2d6-e341a0e205e9.mp4",
+    "erase_job_id": 777,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9916,
+    "episode": 57,
+    "kind": "original",
+    "source": "static/videos/27e9b622-353a-4e74-9ea8-ab16b76becfd.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9917,
+    "episode": 57,
+    "kind": "original",
+    "source": "static/videos/731f97c5-b126-4ca8-b0ec-f2c18ce1d022.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9918,
+    "episode": 57,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/1c31e168-78db-45b2-b712-017797efbd88.mp4",
+    "erase_job_id": 776,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9919,
+    "episode": 57,
+    "kind": "original",
+    "source": "static/videos/6f79ddd0-c080-4115-b96f-b2399b8d12d2.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9920,
+    "episode": 57,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/8eec6853-f776-481f-afc6-472386aa2375.mp4",
+    "erase_job_id": 775,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9921,
+    "episode": 57,
+    "kind": "original",
+    "source": "static/videos/ff15474c-a777-4d35-b707-d7a724ef06cf.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9922,
+    "episode": 58,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/76daffd3-fcb5-443c-a6da-0deab90114ee.mp4",
+    "erase_job_id": 774,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9923,
+    "episode": 58,
+    "kind": "original",
+    "source": "static/videos/1caf6516-0a4d-4f56-8c14-6431b413cf41.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9924,
+    "episode": 58,
+    "kind": "original",
+    "source": "static/videos/f3d22192-035b-4045-94a7-3844ca15a64c.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9925,
+    "episode": 58,
+    "kind": "original",
+    "source": "static/videos/774e5b48-2618-4a4a-ab64-1893fcedf0dd.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9926,
+    "episode": 58,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/aafd5e98-a71d-41fc-a8d9-4dcb1b061191.mp4",
+    "erase_job_id": 773,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9927,
+    "episode": 58,
+    "kind": "original",
+    "source": "static/videos/8c931d47-a6be-4803-a7d5-7f1d05fbe859.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9928,
+    "episode": 59,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/e740f593-9329-49eb-881a-91476218631c.mp4",
+    "erase_job_id": 821,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9929,
+    "episode": 59,
+    "kind": "original",
+    "source": "static/videos/76ce151c-9e6b-4e9e-aac5-7b5af7b8e13e.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9930,
+    "episode": 59,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/b540cc6b-0072-4001-a88b-2f0775766c99.mp4",
+    "erase_job_id": 772,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9931,
+    "episode": 59,
+    "kind": "original",
+    "source": "static/videos/d8feca38-c48e-43e5-86b4-8309a2202074.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9932,
+    "episode": 60,
+    "kind": "original",
+    "source": "static/videos/867cac79-c144-4c5b-b702-27dcd9992399.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9933,
+    "episode": 60,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/ba36bbb7-8838-46e2-9ad8-5214da57e4ec.mp4",
+    "erase_job_id": 771,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9934,
+    "episode": 60,
+    "kind": "original",
+    "source": "static/videos/28e25278-b659-4eea-acd6-22fec7e6f76b.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9935,
+    "episode": 60,
+    "kind": "original",
+    "source": "static/videos/f66c98ac-0466-4417-b51e-57ddb559d3cb.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9936,
+    "episode": 60,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/0a0e7814-374a-4d22-9bb3-fd93928e0963.mp4",
+    "erase_job_id": 770,
+    "erase_type": "runninghub_subtitle_erase"
+  },
+  {
+    "id": 9937,
+    "episode": 60,
+    "kind": "original",
+    "source": "static/videos/038127d7-3da2-465a-bc6b-83f75a1f07b7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9938,
+    "episode": 60,
+    "kind": "original",
+    "source": "static/videos/8686f4d1-6565-4d3c-8cf4-e1425e2fedeb.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9939,
+    "episode": 61,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/a94caf53-8ef6-4dad-93b0-c1b04379154c.mp4",
+    "erase_job_id": 769,
+    "erase_type": "runninghub_subtitle_erase"
+  },
+  {
+    "id": 9940,
+    "episode": 61,
+    "kind": "original",
+    "source": "static/videos/d77d8119-ec8e-4e68-acb3-8c26a4ee7e60.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9941,
+    "episode": 61,
+    "kind": "original",
+    "source": "static/videos/b4cc1ce3-f7ef-4ca0-b01f-e13f00186bd2.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9942,
+    "episode": 61,
+    "kind": "original",
+    "source": "static/videos/ebe445f6-8616-4592-af3d-0876c1876515.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9943,
+    "episode": 61,
+    "kind": "original",
+    "source": "static/videos/8340691c-78b1-4a74-93c3-01ad5f2caa10.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9944,
+    "episode": 61,
+    "kind": "original",
+    "source": "static/videos/acd2dcb6-9642-41a2-bd6a-1959fff57a12.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9945,
+    "episode": 62,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/a165164c-c3c9-45ad-8286-d8f730e6d091.mp4",
+    "erase_job_id": 765,
+    "erase_type": "runninghub_subtitle_erase"
+  },
+  {
+    "id": 9946,
+    "episode": 62,
+    "kind": "original",
+    "source": "static/videos/fdfa0fd8-d437-4802-9abf-5e9fad8a54c7.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9947,
+    "episode": 62,
+    "kind": "erased",
+    "source": "static/videos/subtitle-erased/c89ef5b0-4d98-4b58-a676-179b7dacedab.mp4",
+    "erase_job_id": 766,
+    "erase_type": "runninghub_volc_subtitle_erase_pro"
+  },
+  {
+    "id": 9948,
+    "episode": 62,
+    "kind": "original",
+    "source": "static/videos/036fa5c1-25d3-4176-815f-5815598674c0.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  },
+  {
+    "id": 9949,
+    "episode": 34,
+    "kind": "original",
+    "source": "static/videos/e4344bcc-84b3-4b38-8d18-70d61170f405.mp4",
+    "erase_job_id": null,
+    "erase_type": null
+  }
+]

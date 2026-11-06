@@ -15,26 +15,54 @@
       <div class="erase-panel-head">
         <div>
           <h1>去字幕</h1>
-          <p class="dim">RunningHub 视频去字幕 LTX2.3；单段建议不超过 {{ maxDurationSec }} 秒</p>
+          <p class="dim">默认火山精细版无痕擦除；也可切回 LTX2.3。单段不超过 {{ maxDurationSec }} 秒</p>
         </div>
         <button type="button" class="btn btn-sm btn-ghost" @click="showTips = !showTips">上传须知</button>
       </div>
 
       <p v-if="showTips" class="erase-tips dim">
         仅支持 MP4；单次最多 {{ maxFiles }} 个；单个不超过 {{ maxDurationSec }} 秒 / 500MB。
-        计费约 {{ creditsPerSecond }} 积分/秒（按源视频时长）。成品请及时下载。
+        计费约 {{ creditsPerSecond }} 积分/秒（按源视频时长）。火山精细版走官方 AI MediaKit（需 MEDIAKIT_API_KEY，不是方舟 ark- Key）。成品请及时下载。
       </p>
       <p v-if="!metaReady" class="erase-error">{{ publicMetaDetail }}</p>
 
       <div class="erase-mode-row">
-        <span class="dim">处理模式</span>
+        <span class="dim">引擎</span>
+        <div class="erase-mode-toggle">
+          <button
+            v-for="opt in engines"
+            :key="opt.value"
+            type="button"
+            class="erase-mode-btn"
+            :class="{ active: engine === opt.value }"
+            :disabled="submitting"
+            @click="engine = opt.value"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="erase-mode-row">
+        <span class="dim">擦除目标</span>
         <div class="erase-mode-toggle">
           <button
             type="button"
-            class="erase-mode-btn active"
-            disabled
+            class="erase-mode-btn"
+            :class="{ active: mode === 'subtitle' }"
+            :disabled="submitting"
+            @click="mode = 'subtitle'"
           >
-            去字幕（LTX2.3）
+            去字幕
+          </button>
+          <button
+            type="button"
+            class="erase-mode-btn"
+            :class="{ active: mode === 'text' }"
+            :disabled="submitting"
+            @click="mode = 'text'"
+          >
+            去画面文字
           </button>
         </div>
       </div>
@@ -158,7 +186,7 @@
             <tr>
               <th>任务ID</th>
               <th>文件名</th>
-              <th>模式</th>
+              <th>引擎/模式</th>
               <th>时长</th>
               <th>提交时间</th>
               <th>状态</th>
@@ -172,7 +200,10 @@
                 <div>{{ item.title }}</div>
                 <div class="dim mono" style="font-size: 12px">{{ formatTime(item.created_at) }}</div>
               </td>
-              <td>{{ modeLabel(item.mode) }}</td>
+              <td>
+                <div>{{ engineLabel(item.engine) }}</div>
+                <div class="dim" style="font-size: 12px">{{ modeLabel(item.mode) }}</div>
+              </td>
               <td class="mono">{{ formatDuration(item.duration_sec) }}</td>
               <td class="mono dim">{{ formatTime(item.created_at) }}</td>
               <td>
@@ -258,15 +289,32 @@ const showTips = ref(false)
 const balance = ref(0)
 const creditsPerSecond = ref(4)
 const maxFiles = ref(10)
-const maxDurationSec = ref(60)
+const maxDurationByEngine = ref({ volc_pro: 600, ltx: 60 })
 const metaReady = ref(false)
 const metaDetail = ref('')
+const engine = ref('volc_pro')
 const mode = ref('subtitle')
+const engines = ref([
+  { value: 'volc_pro', label: '火山精细版' },
+  { value: 'ltx', label: 'LTX2.3' },
+])
 
-const submitLabel = computed(() => '提交去字幕')
+const maxDurationSec = computed(() => {
+  const map = maxDurationByEngine.value || {}
+  return Number(map[engine.value]) || (engine.value === 'ltx' ? 60 : 600)
+})
 
-function modeLabel(_value) {
-  return '去字幕'
+const submitLabel = computed(() => (
+  mode.value === 'text' ? '提交去画面文字' : '提交去字幕'
+))
+
+function modeLabel(value) {
+  return value === 'text' || value === 'watermark' || value === 'both' ? '去画面文字' : '去字幕'
+}
+
+function engineLabel(value) {
+  if (value === 'ltx') return 'LTX2.3'
+  return '火山精细版'
 }
 
 const publicMetaDetail = computed(() => {
@@ -416,7 +464,19 @@ async function loadMeta() {
     metaDetail.value = res?.detail || ''
     creditsPerSecond.value = Number(res?.credits_per_second) || 4
     maxFiles.value = Number(res?.max_files) || 10
-    maxDurationSec.value = Number(res?.max_duration_sec) || 60
+    if (res?.max_duration_sec_by_engine) {
+      maxDurationByEngine.value = {
+        volc_pro: Number(res.max_duration_sec_by_engine.volc_pro) || 600,
+        ltx: Number(res.max_duration_sec_by_engine.ltx) || 60,
+      }
+    }
+    if (Array.isArray(res?.engines) && res.engines.length) {
+      engines.value = res.engines.map((item) => ({
+        value: item.value,
+        label: item.label,
+      }))
+    }
+    if (res?.default_engine) engine.value = String(res.default_engine)
   } catch {
     metaReady.value = false
     metaDetail.value = '加载配置失败'
@@ -466,7 +526,8 @@ async function submitJobs() {
   submitError.value = ''
   try {
     const form = new FormData()
-    form.append('mode', 'subtitle')
+    form.append('engine', engine.value || 'volc_pro')
+    form.append('mode', mode.value || 'subtitle')
     for (const item of pickedItems.value) form.append('files', item.file)
     const res = await subtitleEraseAPI.create(form, {
       onProgress: (p) => { uploadProgress.value = p },

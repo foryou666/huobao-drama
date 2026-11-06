@@ -1,5 +1,5 @@
 import { db, schema } from '../db/index.js'
-import { eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { getActiveConfig, getConfigById, resolveVideoTaskConfig, listChengmengVideoFallbackConfigs, promoteChengmengVideoConfig } from './ai.js'
 import { now } from '../utils/response.js'
 import { downloadFile, readFileAsDataUrl, readImageAsCompressedDataUrl } from '../utils/storage.js'
@@ -10,13 +10,32 @@ import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuc
 import type { VideoContentRef } from '../utils/seedance-content.js'
 import { parseVideoContentRefs } from '../utils/seedance-content.js'
 import { validatePromptImageRefs, formatPromptImageRefIssues } from '../utils/video-content-refs.js'
+import { STUDIO_VIDEO_CLIP_SOURCE } from '../utils/studio-video-episode.js'
 import { isChengmengProvider, isChengmengBalanceError, CHENGMENG_VIDEO_MODELS } from '../constants/chengmeng.js'
 import { fetchChengmengUserBalance } from './chengmeng-client.js'
 import { findChengmengVideoConfigRow } from '../utils/chengmeng-video-options.js'
 import { isAistarslabProvider } from '../constants/aistarslab.js'
 import { isAigcccProvider } from '../constants/aigccc.js'
+import { isSparkHubProvider } from '../constants/spark-hub.js'
+import {
+  isBlobdrawProvider,
+  normalizeBlobdrawAspectRatio,
+  normalizeBlobdrawDuration,
+  normalizeBlobdrawResolution,
+  normalizeBlobdrawVideoModel,
+} from '../constants/blobdraw.js'
+import { prepareBlobdrawAssets } from './blobdraw-assets.js'
+import {
+  isComfyH3Provider,
+  normalizeComfyH3AspectRatio,
+  normalizeComfyH3Duration,
+  normalizeComfyH3Resolution,
+  normalizeComfyH3VideoModel,
+  COMFY_H3_TASK_QUEUED,
+} from '../constants/comfy-h3.js'
+import { buildComfyH3VirtualConfig, processComfyH3VideoGeneration } from './comfy-h3-queue.js'
 import { mapGrokAspectRatio, isGrokVideoModel } from '../constants/geeknow-grok.js'
-import { normalizeJimengAspectRatio, resolveJimengSubmitModel } from '../constants/jimeng-web.js'
+import { normalizeJimengAspectRatio, normalizeJimengVideoResolution, resolveJimengSubmitModel } from '../constants/jimeng-web.js'
 import { normalizeXyqAspectRatio, normalizeXyqDuration } from '../constants/xyq-web.js'
 import { normalizeCozeAspectRatio, normalizeCozeDuration } from '../constants/coze-web.js'
 import { normalizeFunshionAspectRatio, normalizeFunshionClarity, normalizeFunshionDuration } from '../constants/funshion-web.js'
@@ -26,7 +45,11 @@ import { processDoubaoTrainingVideoGeneration } from './doubao-training-video.js
 import { applyTrainingVideoOverlay } from '../utils/training-video-overlay.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
 import { ensureVideoPoster } from '../utils/video-poster.js'
-import { rewriteUrlsToSeedanceAssets } from './seedance-portrait.js'
+import {
+  localizeCertifiedAssetContentRefs,
+  rewriteUrlsToSeedanceAssets,
+  rewriteUrlsToSparkHubAssets,
+} from './seedance-portrait.js'
 import {
   assertNoDuplicateInFlightVideoSubmit,
   releaseVideoSubmitDedupLock,
@@ -37,6 +60,13 @@ import { buildCozeVirtualConfig, processCozeWebVideoGeneration } from './coze-we
 import { buildFunshionVirtualConfig, processFunshionWebVideoGeneration } from './funshion-web-video.js'
 import { buildXingyuemengVirtualConfig, processXingyuemengWebVideoGeneration } from './xingyuemeng-web-video.js'
 import { buildDoubaoTrainingVirtualConfig } from './doubao-training-video.js'
+import {
+  abortVideoSubmitGrace,
+  registerVideoSubmitGraceDispatcher,
+  resumeVideoSubmitGraceTasks,
+  scheduleVideoSubmitGrace,
+  STUDIO_SUBMIT_GRACE_SECONDS,
+} from './video-submit-grace.js'
 import {
   normalizeChengmengContentRefs,
   normalizeChengmengReferenceUrls,
@@ -55,7 +85,25 @@ import {
   resolveAigcccMediaUrl,
 } from '../utils/aigccc-content.js'
 import { normalizeAigcccAspectRatio, normalizeAigcccDuration, normalizeAigcccMode } from '../constants/aigccc.js'
+import {
+  normalizeSparkHubAspectRatio,
+  normalizeSparkHubDuration,
+  normalizeSparkHubResolution,
+  normalizeSparkHubVideoModel,
+} from '../constants/spark-hub.js'
+import {
+  attachSparkHubSilentDiscountVideo,
+  normalizeSparkHubContentRefs,
+  normalizeSparkHubReferenceUrls,
+  resolveSparkHubMediaUrl,
+  sparkHubLooksLikeVideoUrl,
+} from '../utils/spark-hub-content.js'
+import { assertSparkHubApiKey, findSparkHubVideoConfig } from '../utils/spark-hub-video-options.js'
 import { cancelVideoGeneration, expireVideoGeneration, failVideoGeneration } from '../utils/generation-failure.js'
+import {
+  generationOwnsVideoUrl,
+  resolveReusableFailedVideoGeneration,
+} from '../utils/video-generation-reuse.js'
 import { normalizeSeedanceDisplayAspectRatio } from '../utils/video-aspect-ratio.js'
 import { isSeedance2FamilyModel, normalizeSeedanceResolution } from '../constants/seedance.js'
 import { ensureApiTrimmedAudioPath } from '../utils/audio-trim.js'
@@ -71,6 +119,7 @@ function resumePollForRecord(
   config: AIConfig,
   record: typeof schema.videoGenerations.$inferSelect,
 ) {
+  if (isComfyH3Provider(config.provider) || isComfyH3Provider(record.provider)) return
   if (adapterIsVidu(config.provider)) return
   pollVideoTask(id, config, record.taskId!, record.storyboardId)
     .catch(err => logTaskError('VideoTask', 'resume-poll', { id, error: err.message }))
@@ -127,7 +176,25 @@ interface GenerateVideoParams {
   doubaoTrainingSessionId?: string
   creditTransactionId?: number
   userId?: number
+  submitGraceSeconds?: number
+  /** 服务端计算的提交前等待，不接受客户端传入 */
+  serverHoldSeconds?: number
+  reuseGenerationId?: number
+  isAdmin?: boolean
+  /** 可选业务标记（如 viral_remake），写入 style 字段供列表筛选 */
+  style?: string | null
+  /** 可选封面/源片路径等，写入 image_url */
+  imageUrl?: string | null
 }
+
+export { resumeVideoSubmitGraceTasks, STUDIO_SUBMIT_GRACE_SECONDS } from './video-submit-grace.js'
+
+registerVideoSubmitGraceDispatcher((id, config) => {
+  processVideoGeneration(id, config).catch(err => {
+    logTaskError('VideoTask', 'process', { id, error: err.message })
+    console.error(`Video generation ${id} failed:`, err)
+  })
+})
 
 export async function generateVideo(params: GenerateVideoParams): Promise<number> {
   const ts = now()
@@ -143,6 +210,8 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       ? buildXingyuemengVirtualConfig(params.model)
     : params.provider === 'doubao_training'
       ? buildDoubaoTrainingVirtualConfig(params.model)
+    : params.provider === 'comfy_h3'
+      ? buildComfyH3VirtualConfig(params.model)
       : params.configId
       ? getConfigById(params.configId, { includeInactive: true })
       : getActiveConfig('video')
@@ -176,7 +245,7 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
         const [ep] = db.select().from(schema.episodes).where(eq(schema.episodes.id, sb.episodeId)).all()
         dramaId = ep?.dramaId
       }
-      if (dramaId) {
+      if (dramaId && sb.clipSource !== STUDIO_VIDEO_CLIP_SOURCE) {
         const prompt = String(params.prompt || sb.videoPrompt || '').trim()
         const issues = validatePromptImageRefs(prompt, sb, dramaId)
         if (issues.length) throw new Error(formatPromptImageRefIssues(issues))
@@ -189,11 +258,14 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
     || !!(params.imageUrl || params.firstFrameUrl || params.lastFrameUrl)
   const defaultAspect = params.dramaId
     ? getDramaImageAspectRatio(params.dramaId)
-    : (isAistarslabProvider(config.provider) || isAigcccProvider(config.provider) ? '9:16' : '16:9')
+    : (isAistarslabProvider(config.provider) || isAigcccProvider(config.provider) || isSparkHubProvider(config.provider) || isBlobdrawProvider(config.provider) || isComfyH3Provider(config.provider) ? '9:16' : '16:9')
   const rawAspect = params.aspectRatio || defaultAspect
   const useChengmeng = isChengmengProvider(config.provider)
   const useAistarslab = isAistarslabProvider(config.provider)
   const useAigccc = isAigcccProvider(config.provider)
+  const useSparkHub = isSparkHubProvider(config.provider)
+  const useBlobdraw = isBlobdrawProvider(config.provider)
+  const useComfyH3 = isComfyH3Provider(config.provider)
   const useGeeknowGrok = isGrokVideoModel(params.model || config.model)
     || config.provider === 'geeknow'
     || config.provider === 'qilingze'
@@ -208,6 +280,12 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
     ? (params.model || CHENGMENG_VIDEO_MODELS.SEEDANCE_2_0_FAST)
     : useAigccc
       ? normalizeAigcccMode(params.model || config.model)
+    : useSparkHub
+      ? normalizeSparkHubVideoModel(params.model || config.model)
+    : useBlobdraw
+      ? normalizeBlobdrawVideoModel(params.model || config.model)
+    : useComfyH3
+      ? normalizeComfyH3VideoModel(params.model || config.model)
     : useJimengWeb
       ? resolveJimengSubmitModel(params.model)
       : useXyqWeb
@@ -227,6 +305,12 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       ? normalizeAistarslabAspectRatio(rawAspect, defaultAspect)
       : useAigccc
         ? normalizeAigcccAspectRatio(rawAspect)
+      : useSparkHub
+        ? normalizeSparkHubAspectRatio(rawAspect)
+      : useBlobdraw
+        ? normalizeBlobdrawAspectRatio(rawAspect)
+      : useComfyH3
+        ? normalizeComfyH3AspectRatio(rawAspect, defaultAspect)
       : useGeeknowGrok
       ? mapGrokAspectRatio(rawAspect)
       : useJimengWeb
@@ -247,9 +331,17 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
   const storedResolution = config.provider === 'volcengine'
     ? normalizeSeedanceResolution(params.resolution, params.model || config.model)
     : useFunshionWeb
-      ? normalizeFunshionClarity(params.resolution)
+      ? normalizeFunshionClarity(params.resolution, undefined, storedModel)
     : useXingyuemengWeb
       ? normalizeXingyuemengResolution(params.resolution)
+    : useSparkHub
+      ? normalizeSparkHubResolution(params.resolution, params.model || config.model)
+    : useBlobdraw
+      ? normalizeBlobdrawResolution(params.resolution, storedModel)
+    : useComfyH3
+      ? normalizeComfyH3Resolution(params.resolution)
+    : useJimengWeb
+      ? normalizeJimengVideoResolution(params.resolution, storedModel)
     : (params.resolution ? String(params.resolution).trim().toLowerCase() || null : null)
 
   const storedDuration = useDoubaoTraining
@@ -259,14 +351,22 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
     : useCozeWeb
       ? normalizeCozeDuration(params.duration)
     : useFunshionWeb
-      ? normalizeFunshionDuration(params.duration)
+      ? normalizeFunshionDuration(params.duration, storedModel)
     : useXingyuemengWeb
       ? normalizeXingyuemengDuration(params.duration)
     : useAigccc
       ? normalizeAigcccDuration(params.duration)
+    : useSparkHub
+      ? normalizeSparkHubDuration(params.duration, storedModel)
+    : useBlobdraw
+      ? normalizeBlobdrawDuration(params.duration, storedModel)
+    : useComfyH3
+      ? normalizeComfyH3Duration(params.duration)
     : (params.duration || 15)
 
-  const storedStyle = useJimengWeb
+  const storedStyle = params.style != null && String(params.style).trim()
+    ? String(params.style).trim()
+    : useJimengWeb
     ? (params.jimengSessionId ? `jimeng_session:${params.jimengSessionId}` : null)
     : useXyqWeb
       ? (params.xyqSessionId ? `xyq_key:${params.xyqSessionId}` : null)
@@ -306,31 +406,77 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
   }
 
   try {
-    const res = db.insert(schema.videoGenerations).values({
+    const clientGrace = Math.min(
+      60,
+      Math.max(0, Math.floor(Number(params.submitGraceSeconds) || 0)),
+    )
+    const serverHold = Math.min(
+      3 * 60 * 60,
+      Math.max(0, Math.floor(Number(params.serverHoldSeconds) || 0)),
+    )
+    const graceSec = Math.max(clientGrace, serverHold)
+    const submitAfterAt = graceSec > 0
+      ? new Date(Date.now() + graceSec * 1000).toISOString()
+      : null
+
+    const reuseRow = resolveReusableFailedVideoGeneration({
+      reuseGenerationId: params.reuseGenerationId,
       storyboardId: params.storyboardId,
+      userId: params.userId,
       dramaId: params.dramaId,
+      isAdmin: params.isAdmin,
+    })
+    if (params.reuseGenerationId && !reuseRow) {
+      throw new Error(`无法复用视频 #${params.reuseGenerationId}：仅失败/取消/过期任务可覆盖原 ID`)
+    }
+
+    const rowValues = {
+      storyboardId: params.storyboardId ?? reuseRow?.storyboardId ?? null,
+      dramaId: params.dramaId ?? reuseRow?.dramaId ?? null,
       prompt: params.prompt,
       model: storedModel,
       provider: config.provider,
       referenceMode: params.referenceMode || 'none',
-      imageUrl: params.imageUrl,
-      firstFrameUrl: params.firstFrameUrl,
-      lastFrameUrl: params.lastFrameUrl,
+      imageUrl: params.imageUrl || null,
+      firstFrameUrl: params.firstFrameUrl || null,
+      lastFrameUrl: params.lastFrameUrl || null,
       referenceImageUrls: params.referenceImageUrls ? JSON.stringify(params.referenceImageUrls) : null,
-      referencePayload: params.contentRefs?.length ? JSON.stringify(params.contentRefs) : null,
+      referencePayload: params.contentRefs?.length
+        ? JSON.stringify(localizeCertifiedAssetContentRefs(params.contentRefs, params.dramaId))
+        : null,
       duration: storedDuration,
       resolution: storedResolution,
       aspectRatio,
       style: storedStyle,
       creditTransactionId: params.creditTransactionId ?? null,
       configId,
-      userId: params.userId ?? null,
-      status: 'processing',
+      userId: params.userId ?? reuseRow?.userId ?? null,
+      status: 'processing' as const,
+      errorMsg: null,
+      taskId: useComfyH3 ? COMFY_H3_TASK_QUEUED : null,
+      videoUrl: null,
+      minioUrl: null,
+      localPath: null,
+      completedAt: null,
+      deletedAt: null,
+      submitAfterAt,
       createdAt: ts,
       updatedAt: ts,
-    }).run()
+    }
 
-    const lastId = Number(res.lastInsertRowid)
+    let lastId: number
+    if (reuseRow) {
+      abortVideoSubmitGrace(reuseRow.id)
+      db.update(schema.videoGenerations)
+        .set(rowValues)
+        .where(eq(schema.videoGenerations.id, reuseRow.id))
+        .run()
+      lastId = reuseRow.id
+    } else {
+      const res = db.insert(schema.videoGenerations).values(rowValues).run()
+      lastId = Number(res.lastInsertRowid)
+    }
+
     logTaskStart('VideoTask', 'enqueue', {
       id: lastId,
       provider: config.provider,
@@ -338,6 +484,8 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       dramaId: params.dramaId,
       referenceMode: params.referenceMode || 'none',
       duration: params.duration || 15,
+      submitGraceSeconds: graceSec || undefined,
+      reusedFailedId: reuseRow ? reuseRow.id : undefined,
     })
     logTaskPayload('VideoTask', 'enqueue params', {
       id: lastId,
@@ -348,10 +496,14 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       },
       params,
     })
-    processVideoGeneration(lastId, config).catch(err => {
-      logTaskError('VideoTask', 'process', { id: lastId, error: err.message })
-      console.error(`Video generation ${lastId} failed:`, err)
-    })
+    if (submitAfterAt) {
+      scheduleVideoSubmitGrace(lastId, submitAfterAt, config)
+    } else {
+      processVideoGeneration(lastId, config).catch(err => {
+        logTaskError('VideoTask', 'process', { id: lastId, error: err.message })
+        console.error(`Video generation ${lastId} failed:`, err)
+      })
+    }
     return lastId
   } finally {
     releaseVideoSubmitDedupLock(dedupFingerprint, params.userId ?? null)
@@ -376,6 +528,9 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
   }
   if (config.provider === 'doubao_training') {
     return processDoubaoTrainingVideoGeneration(id)
+  }
+  if (isComfyH3Provider(config.provider)) {
+    return processComfyH3VideoGeneration(id)
   }
 
   const adapter = getVideoAdapter(config.provider)
@@ -416,42 +571,81 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
     const useChengmeng = isChengmengProvider(config.provider)
     const useAistarslab = isAistarslabProvider(config.provider)
     const useAigccc = isAigcccProvider(config.provider)
+    const useSparkHub = isSparkHubProvider(config.provider)
+    const useBlobdraw = isBlobdrawProvider(config.provider)
     const useGeeknowGrok = isGrokVideoModel(record.model || config.model)
       || config.provider === 'geeknow'
       || config.provider === 'qilingze'
       || config.provider === 'chatfire'
     const dramaId = record.dramaId ?? null
-    const resolvedImageUrl = useChengmeng || useAistarslab || useAigccc
+    const rewriteSparkOne = (raw?: string | null) => {
+      const url = String(raw || '').trim()
+      if (!url) return null
+      return rewriteUrlsToSparkHubAssets([url], dramaId)[0] || url
+    }
+    const resolvedImageUrl = useBlobdraw
+      ? (record.imageUrl || null)
+      : useChengmeng || useAistarslab || useAigccc
       ? await resolveChengmengMediaUrl(record.imageUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
+      : useSparkHub
+        ? await resolveSparkHubMediaUrl(rewriteSparkOne(record.imageUrl), dramaId)
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.imageUrl)
         : await normalizeVideoReferenceUrl(record.imageUrl)
-    const resolvedFirstFrameUrl = useChengmeng || useAistarslab || useAigccc
+    const resolvedFirstFrameUrl = useBlobdraw
+      ? (record.firstFrameUrl || null)
+      : useChengmeng || useAistarslab || useAigccc
       ? await resolveAigcccMediaUrl(record.firstFrameUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
+      : useSparkHub
+        ? await resolveSparkHubMediaUrl(rewriteSparkOne(record.firstFrameUrl), dramaId)
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.firstFrameUrl)
         : await normalizeVideoReferenceUrl(record.firstFrameUrl)
-    const resolvedLastFrameUrl = useChengmeng || useAistarslab || useAigccc
+    const resolvedLastFrameUrl = useBlobdraw
+      ? (record.lastFrameUrl || null)
+      : useChengmeng || useAistarslab || useAigccc
       ? await resolveAigcccMediaUrl(record.lastFrameUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
+      : useSparkHub
+        ? await resolveSparkHubMediaUrl(rewriteSparkOne(record.lastFrameUrl), dramaId)
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.lastFrameUrl)
         : await normalizeVideoReferenceUrl(record.lastFrameUrl)
-    const resolvedReferenceImageUrls = useChengmeng || useAistarslab || useAigccc
+    const resolvedReferenceImageUrls = useBlobdraw
+      ? (record.referenceImageUrls
+        ? (() => {
+            try {
+              const parsed = JSON.parse(record.referenceImageUrls)
+              return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : null
+            } catch {
+              return null
+            }
+          })()
+        : null)
+      : useChengmeng || useAistarslab || useAigccc
       ? await normalizeAigcccReferenceUrls(record.referenceImageUrls, (useAistarslab || useAigccc) ? dramaId : undefined)
+      : useSparkHub
+        ? await normalizeSparkHubReferenceUrls(record.referenceImageUrls, dramaId)
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrls(record.referenceImageUrls)
         : await normalizeVideoReferenceUrls(record.referenceImageUrls, dramaId)
-    const resolvedContentRefs = useChengmeng
+    const resolvedContentRefs = useBlobdraw
+      ? parseVideoContentRefs(record.referencePayload)
+      : useChengmeng
       ? await normalizeChengmengContentRefs(record.referencePayload)
       : useAistarslab
         ? await normalizeAistarslabContentRefs(record.referencePayload, dramaId)
         : useAigccc
           ? await normalizeAigcccContentRefs(record.referencePayload, dramaId)
+        : useSparkHub
+          ? await attachSparkHubSilentDiscountVideo(
+            await normalizeSparkHubContentRefs(record.referencePayload, dramaId),
+            dramaId,
+          )
         : useGeeknowGrok
           ? await normalizeGrokContentRefs(record.referencePayload)
           : await normalizeVideoContentRefs(record.referencePayload, dramaId)
 
-    if (useChengmeng || useAistarslab || useAigccc) {
+    if (useChengmeng || useAistarslab || useAigccc || useSparkHub) {
       const rawRefs = parseVideoContentRefs(record.referencePayload)
       let rawRefUrls: string[] = []
       if (record.referenceImageUrls) {
@@ -478,25 +672,33 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       }
     }
 
-    const referencePayloadForRequest = useChengmeng || useAistarslab || useAigccc || useGeeknowGrok
+    const referencePayloadForRequest = useChengmeng || useAistarslab || useAigccc || useSparkHub || useGeeknowGrok
       ? (resolvedContentRefs.length ? JSON.stringify(resolvedContentRefs) : record.referencePayload)
       : (resolvedContentRefs.length ? JSON.stringify(resolvedContentRefs) : record.referencePayload)
 
-    // 使用 Adapter 构建请求（Grok 路径传入压缩后的 data URL，避免原图过大导致 fetch failed）
-    const { url, method, headers, body } = adapter.buildGenerateRequest(config, {
+    const adapterRecord = {
       id: record.id,
       model: record.model,
       prompt: record.prompt,
       referenceMode: record.referenceMode,
-      imageUrl: resolvedImageUrl,
+      imageUrl: useSparkHub && sparkHubLooksLikeVideoUrl(resolvedImageUrl) ? null : resolvedImageUrl,
       firstFrameUrl: resolvedFirstFrameUrl,
       lastFrameUrl: resolvedLastFrameUrl,
       referenceImageUrls: resolvedReferenceImageUrls ? JSON.stringify(resolvedReferenceImageUrls) : null,
       referencePayload: referencePayloadForRequest,
       duration: record.duration,
       aspectRatio: record.aspectRatio,
+      resolution: record.resolution,
       providerChannel: record.style,
-    })
+    }
+    if (useBlobdraw) {
+      const { refreshBlobdrawLiveModelIds } = await import('./adapters/blobdraw-video.js')
+      await refreshBlobdrawLiveModelIds(String(config.apiKey || ''))
+      await prepareBlobdrawAssets(config, adapterRecord)
+    }
+
+    // 使用 Adapter 构建请求（Grok 路径传入压缩后的 data URL，避免原图过大导致 fetch failed）
+    const { url, method, headers, body } = adapter.buildGenerateRequest(config, adapterRecord)
     logTaskProgress('VideoTask', 'request', {
       id,
       provider: config.provider,
@@ -641,6 +843,69 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
   } finally {
     activeVideoSubmissions.delete(id)
   }
+}
+
+/**
+ * 通道4 当前即梦上游账号积分耗尽时，把同一条任务改投通道10新（spark_hub）。
+ * 不轮换其他通道4 Session。已扣本站积分不重扣。
+ */
+export async function failoverJimengVideoToSparkHub(id: number): Promise<boolean> {
+  const [record] = db.select().from(schema.videoGenerations)
+    .where(eq(schema.videoGenerations.id, id)).all()
+  if (!record) return false
+  if (record.taskId) return false
+  if (record.status === 'completed' || record.status === 'failed') return false
+  if (isSparkHubProvider(record.provider)) return false
+
+  const sparkConfig = findSparkHubVideoConfig()
+  if (!sparkConfig?.id) {
+    logTaskWarn('VideoTask', 'jimeng-spark-hub-failover-no-config', { id })
+    return false
+  }
+  try {
+    assertSparkHubApiKey(sparkConfig)
+  } catch (err: any) {
+    logTaskWarn('VideoTask', 'jimeng-spark-hub-failover-no-key', {
+      id,
+      error: String(err?.message || err),
+    })
+    return false
+  }
+
+  const sparkModel = normalizeSparkHubVideoModel(record.model)
+  const sparkAspect = normalizeSparkHubAspectRatio(record.aspectRatio)
+  const sparkDuration = normalizeSparkHubDuration(record.duration, sparkModel)
+  const sparkResolution = normalizeSparkHubResolution(record.resolution, sparkModel)
+
+  db.update(schema.videoGenerations)
+    .set({
+      provider: 'spark_hub',
+      configId: sparkConfig.id,
+      model: sparkModel,
+      aspectRatio: sparkAspect,
+      duration: sparkDuration,
+      resolution: sparkResolution,
+      updatedAt: now(),
+    })
+    .where(eq(schema.videoGenerations.id, id))
+    .run()
+
+  logTaskWarn('VideoTask', 'jimeng-failover-spark-hub', {
+    id,
+    fromModel: record.model,
+    toModel: sparkModel,
+    configId: sparkConfig.id,
+    duration: sparkDuration,
+    resolution: sparkResolution,
+  })
+
+  try {
+    await processVideoGeneration(id, sparkConfig, { allowChengmengFallback: false })
+  } catch (err: any) {
+    logTaskError('VideoTask', 'jimeng-spark-hub-failover', { id, error: err?.message || String(err) })
+    failVideoGeneration(id, err?.message || '通道10新提交失败')
+  }
+  return true
 }
 
 function normalizeGrokReferencePathSync(value: string | null | undefined): string | null {
@@ -931,7 +1196,7 @@ async function pollVideoTask(id: number, config: AIConfig, taskId: string, story
           return
         }
         if (pollResp.status === 'failed') {
-          const errMsg = formatVolcengineVideoError(pollResp.error || 'Video generation failed', config.provider)
+          const errMsg = String(pollResp.error || '').trim() || 'Video generation failed'
           logTaskError('VideoTask', 'poll-failed', { id, taskId, error: errMsg })
           failVideoGeneration(id, errMsg)
           return
@@ -976,6 +1241,7 @@ export async function cancelVideoTask(id: number, opts?: { userId?: number | nul
     throw new Error('任务已结束，无法取消')
   }
   if (!record.taskId) {
+    abortVideoSubmitGrace(id)
     cancelVideoGeneration(id, '任务已取消（未提交上游）')
     return { ok: true as const, status: 'cancelled' as const }
   }
@@ -1000,6 +1266,21 @@ export async function cancelVideoTask(id: number, opts?: { userId?: number | nul
 
   cancelVideoGeneration(id, '用户取消任务')
   return { ok: true as const, status: 'cancelled' as const }
+}
+
+async function downloadVideoWithRetry(videoUrl: string, attempts = 3): Promise<string> {
+  let lastErr: unknown
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await downloadFile(videoUrl, 'videos', { syncOss: false })
+    } catch (err) {
+      lastErr = err
+      if (i < attempts - 1) {
+        await new Promise(resolve => setTimeout(resolve, 2000 * (i + 1)))
+      }
+    }
+  }
+  throw lastErr
 }
 
 function shouldApplyVideoToStoryboard(storyboardId: number, generationId: number): boolean {
@@ -1050,7 +1331,7 @@ export async function handleVideoComplete(id: number, videoUrl: string, duration
       .from(schema.videoGenerations)
       .where(eq(schema.videoGenerations.id, id))
       .all()
-    let localPath = await downloadFile(videoUrl, 'videos', { syncOss: false })
+    let localPath = await downloadVideoWithRetry(videoUrl)
     if (videoMeta?.provider === 'doubao_training') {
       localPath = await applyTrainingVideoOverlay(localPath)
     }
@@ -1166,7 +1447,7 @@ export async function refreshVideoFromProvider(id: number): Promise<typeof schem
   if (pollResp.status === 'completed' && pollResp.videoUrl) {
     await handleVideoComplete(id, pollResp.videoUrl, record.duration, record.storyboardId)
   } else if (pollResp.status === 'failed') {
-    failVideoGeneration(id, formatVolcengineVideoError(pollResp.error || 'Video generation failed', config.provider))
+    failVideoGeneration(id, String(pollResp.error || '').trim() || 'Video generation failed')
   } else if (pollResp.status === 'cancelled') {
     cancelVideoGeneration(id, pollResp.error || '任务已取消')
   } else if (pollResp.status === 'expired') {
@@ -1187,7 +1468,18 @@ export function resumeProcessingVideoTasks() {
     .all()
     .filter(r => r.status === 'processing' || r.status === 'pending')
   for (const row of rows) {
+    if (row.provider === 'comfy_h3') {
+      continue
+    }
     if (!row.taskId) {
+      if (row.submitAfterAt) {
+        logTaskProgress('VideoTask', 'resume-grace', {
+          id: row.id,
+          provider: row.provider,
+          submitAfterAt: row.submitAfterAt,
+        })
+        continue
+      }
       logTaskWarn('VideoTask', 'resume-skipped', {
         id: row.id,
         provider: row.provider,

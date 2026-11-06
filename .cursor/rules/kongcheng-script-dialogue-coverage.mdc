@@ -1,0 +1,28 @@
+---
+description: 请别叫醒我分镜必须台词对稿，禁止漏场漏词
+globs: backend/scripts/kongcheng*.mjs,backend/scripts/_kongcheng*.mjs,deploy/*kongcheng*
+alwaysApply: true
+---
+
+# 《请别叫醒我》分镜台词覆盖铁律
+
+## 提交前必须做
+
+1. 打开 `backend/scripts/_kongcheng_script.txt`，定位该集「第 N 集」到「第 N+1 集」之间的**全部对白**（`角色：` / `角色（…）：` 行）。
+2. 每个分镜 `SHOTS[].prompt` 必须覆盖该集原剧本对白；允许合并进同一句，但**关键词/完整意思不得删**。
+3. 调用 `assertDialogueCoverage(集数, SHOTS)`（`_kongcheng_dialogue_coverage.mjs`）。对稿失败 → **禁止**调 `/videos`。
+4. 漏场漏词发现后：补拍/FORCE_NEW 重出，不得用「已经有 3 条成片」搪塞。
+
+## 禁止
+
+- 为凑「每集固定 3 镜」而砍整场戏或大段对白（例如第1集整场泼咖啡曾被漏拍）。
+- 擅自把关键剧情改写成另一套冲突线且不保留原场对白，除非用户明确说「改写/可砍」。
+- 座位锁需要改口时（如 12A→14A）：改座位号可以，但该句其它信息仍须保留，并在 prompt 注明锁座原因。
+
+## 新增一集时
+
+- 先把该集必收台词写入 `_kongcheng_dialogue_coverage.mjs` 的 `REQUIRED_LINES[N]`。
+- 再写 `SHOTS`；镜头数量按对白密度定（2–6 均可），**不以 3 为默认目标**。
+- 默认模型与挂载按用户当次要求（如 Seedance 2.0 480p；**无明确要求时不挂 hei.mp4**）。
+- 节奏：语速可偏快、一句一刀、少留白；禁止为拖满 15s 塞空镜。
+- 批量续跑：`deploy/run-kongcheng-batch-spark.mjs`（`KONGCHENG_FROM`/`TO`，默认不挂 hei）；对稿仍走 `assertDialogueCoverage`。

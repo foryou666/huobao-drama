@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import {
   FUNSHION_DEFAULT_VIDEO_MODEL,
-  FUNSHION_REF_LIMITS,
+  funshionRefLimits,
   funshionVideoModelLabel,
   normalizeFunshionAspectRatio,
   normalizeFunshionDuration,
@@ -66,9 +66,10 @@ async function resolveRefsForSubmit(
   session: ReturnType<typeof getFunshionWebSession>,
   refs: VideoContentRef[],
   dramaId?: number | null,
+  model?: string | null,
 ): Promise<VideoContentRef[]> {
   if (!session) throw new Error('S通道8 未配置 Token')
-  const limits = FUNSHION_REF_LIMITS
+  const limits = funshionRefLimits(model)
   const images = refs.filter(r => r.type === 'image').slice(0, limits.images)
   const videos = refs.filter(r => r.type === 'video').slice(0, limits.videos)
   const audios = refs.filter(r => r.type === 'audio').slice(0, limits.audios)
@@ -101,12 +102,24 @@ async function resolveRefsForSubmit(
 
 function collectRefsFromRecord(record: VideoGenerationRecord): VideoContentRef[] {
   const refs: VideoContentRef[] = []
-  const push = (type: VideoContentRef['type'], url?: string | null) => {
+  const push = (
+    type: VideoContentRef['type'],
+    url?: string | null,
+    extra?: Pick<VideoContentRef, 'role' | 'label' | 'source'>,
+  ) => {
     const value = String(url || '').trim()
     // 过滤 JSON 数组被按逗号拆坏后的残片，如 ["static/...
     if (!value || value.startsWith('[') || value.startsWith('{') || value.endsWith(']') || value.endsWith('}')) return
     if (value.startsWith('"') || value.endsWith('"')) return
-    refs.push({ type, url: value.replace(/^"+|"+$/g, '') })
+    const source = extra?.source != null ? String(extra.source).trim() : ''
+    const label = extra?.label != null ? String(extra.label).trim() : ''
+    refs.push({
+      type,
+      url: value.replace(/^"+|"+$/g, ''),
+      ...(extra?.role ? { role: extra.role } : {}),
+      ...(label ? { label } : {}),
+      ...(source ? { source } : {}),
+    })
   }
   try {
     const payload = record.referencePayload ? JSON.parse(String(record.referencePayload)) : null
@@ -117,7 +130,13 @@ function collectRefsFromRecord(record: VideoGenerationRecord): VideoContentRef[]
     for (const item of list) {
       const type = String(item?.type || '').toLowerCase()
       const url = item?.url || item?.image_url || item?.video_url || item?.audio_url
-      if (type === 'image' || type === 'video' || type === 'audio') push(type as any, url)
+      if (type === 'image' || type === 'video' || type === 'audio') {
+        push(type as VideoContentRef['type'], url, {
+          role: item?.role,
+          label: item?.label,
+          source: item?.source || item?.category,
+        })
+      }
     }
   } catch { /* ignore */ }
 
@@ -145,7 +164,7 @@ export async function submitFunshionVideo(record: VideoGenerationRecord): Promis
   const session = resolveSessionForRecord(record)
   const projectId = await ensureFunshionProjectId(session)
   const rawRefs = collectRefsFromRecord(record)
-  const refs = await resolveRefsForSubmit(session, rawRefs, record.dramaId)
+  const refs = await resolveRefsForSubmit(session, rawRefs, record.dramaId, record.model)
   const body = buildFunshionVideoTaskBody({
     projectId,
     model: record.model,
@@ -161,10 +180,11 @@ export async function submitFunshionVideo(record: VideoGenerationRecord): Promis
     model: record.model,
     upstreamModel: resolveFunshionUpstreamModel(record.model),
     label: funshionVideoModelLabel(record.model),
-    duration: normalizeFunshionDuration(record.duration),
+    duration: normalizeFunshionDuration(record.duration, record.model),
     ratio: normalizeFunshionAspectRatio(record.aspectRatio),
     projectId,
     refCount: refs.length,
+    imageSources: refs.filter(ref => ref.type === 'image').map(ref => ref.source || 'other'),
   })
 
   // 把 projectId / tab 记到 style 后缀，便于轮询亲和
@@ -224,8 +244,21 @@ export async function pollFunshionVideoTask(
           .run()
         taskId = poll.resolvedTaskId
       }
+      if (poll.resourceId) {
+        const [fresh] = db.select({ style: schema.videoGenerations.style })
+          .from(schema.videoGenerations)
+          .where(eq(schema.videoGenerations.id, id))
+          .all()
+        const currentStyle = String(fresh?.style || style || '')
+        if (currentStyle && !/\|resid:/i.test(currentStyle)) {
+          db.update(schema.videoGenerations)
+            .set({ style: `${currentStyle}|resid:${poll.resourceId}`, updatedAt: now() })
+            .where(eq(schema.videoGenerations.id, id))
+            .run()
+        }
+      }
       if (poll.status === 'completed' && poll.videoUrl) {
-        logTaskSuccess('VideoTask', 'funshion-complete', { id, taskId, videoUrl: poll.videoUrl })
+        logTaskSuccess('VideoTask', 'funshion-complete', { id, taskId, videoUrl: poll.videoUrl, resourceId: poll.resourceId })
         const { handleVideoComplete } = await import('./video-generation.js')
         await handleVideoComplete(id, poll.videoUrl, duration, storyboardId)
         return

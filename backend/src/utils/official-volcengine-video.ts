@@ -1,6 +1,11 @@
 import { db, schema } from '../db/index.js'
 import { SEEDANCE_MODELS } from '../constants/seedance.js'
 
+/** 通道2 暂停新任务发布（恢复时改为 false） */
+export const OFFICIAL_CHANNEL2_SUSPEND_NEW_TASKS = true
+export const OFFICIAL_CHANNEL2_SUSPEND_MESSAGE =
+  '通道2 已暂停新任务发布，优先使用通道4，其次使用通道10'
+
 const OFFICIAL_SEEDANCE_MODEL_IDS = [
   SEEDANCE_MODELS.V2_5,
   SEEDANCE_MODELS.V2_0_MINI,

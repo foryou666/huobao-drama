@@ -1,6 +1,6 @@
 import { getStoredUser } from './auth-token.js'
 
-export const STUDIO_IMAGE_MODEL_OPTIONS = ['gpt-image-2', 'dream5.0-pro']
+export const STUDIO_IMAGE_MODEL_OPTIONS = ['gpt-image-2']
 export const STUDIO_IMAGE_MODEL_DEFAULT = 'gpt-image-2'
 
 export const STUDIO_IMAGE_MODEL_LABELS = {
@@ -9,6 +9,7 @@ export const STUDIO_IMAGE_MODEL_LABELS = {
   'dream5.0-pro': 'dream5.0 pro',
   'dream5.0 pro': 'dream5.0 pro',
   'dreamina-seedream-5.0-pro': 'dream5.0 pro',
+  'qwen-image-2.1': 'Q-Image 2.1',
 }
 
 export function studioImageModelLabel(id, provider) {

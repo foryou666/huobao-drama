@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { eq, desc, and } from 'drizzle-orm'
+import { eq, desc, and, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, notFound, created, badRequest, now } from '../utils/response.js'
 import { toSnakeCase } from '../utils/transform.js'
@@ -55,8 +55,45 @@ import {
   matchVolcengineBillToTask,
   resolveOfficialVolcengineBillingCredentials,
   resolveSiteCreditCharge,
+  resolveSiteCreditCharges,
+  siteCreditForTransaction,
 } from '../services/volcengine-task-billing.js'
+import { countProviderVideos, listProviderVideoAdminPage } from '../services/video-admin-query.js'
 import { computeOfficialChannel2Pnl } from '../services/official-channel2-pnl.js'
+import { computeSparkHubChannel10Pnl } from '../services/spark-hub-pnl.js'
+import { computeBlobdrawChannel11Pnl } from '../services/blobdraw-pnl.js'
+import {
+  activateSparkHubKey,
+  createSparkHubKey,
+  deleteSparkHubKey,
+  formatSparkHubKeyAccount,
+  probeSparkHubKey,
+  syncSparkHubKeysFromEnv,
+  updateSparkHubKey,
+} from '../services/spark-hub-keys.js'
+import {
+  activateBlobdrawKey,
+  createBlobdrawKey,
+  deleteBlobdrawKey,
+  formatBlobdrawKeyAccount,
+  probeBlobdrawKey,
+  syncBlobdrawKeysFromEnv,
+  updateBlobdrawKey,
+} from '../services/blobdraw-keys.js'
+import { listSparkHubVideoConfigRows } from '../utils/spark-hub-video-options.js'
+import { listBlobdrawVideoConfigRows } from '../utils/blobdraw-video-options.js'
+import { resolveSparkHubUpstreamYuan } from '../constants/spark-hub.js'
+import { resolveBlobdrawUpstreamYuan } from '../constants/blobdraw.js'
+import { xyqVideoModelLabel } from '../constants/xyq-web.js'
+import {
+  listXyqSessionSummaries,
+  parseXyqSessionIdFromStyle,
+} from '../utils/xyq-web-video-options.js'
+import {
+  getActiveXyqSessionId,
+  listXyqWebSessions,
+  toPublicXyqSession,
+} from '../services/xyq-web-session.js'
 import {
   getOfficialChannel2BillSyncStatus,
   runOfficialChannel2BillSyncBatch,
@@ -1062,6 +1099,15 @@ app.get('/official-balance', async (c) => {
   const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || c.req.query('page_size') || 20) || 20))
   const pageNum = Math.max(1, Number(c.req.query('page') || c.req.query('page_num') || 1) || 1)
   const light = c.req.query('light') === '1' || c.req.query('quick') === '1'
+  const probeKeys = c.req.query('probe') === '1'
+  const sinceRaw = String(c.req.query('since') || c.req.query('from') || '').trim()
+  const untilRaw = String(c.req.query('until') || c.req.query('to') || '').trim()
+  const sortRaw = String(c.req.query('sort') || '').trim().toLowerCase()
+  const ledgerQuery = {
+    since: sinceRaw || null,
+    until: untilRaw || null,
+    sort: sortRaw === 'id' ? 'id' as const : 'created_at' as const,
+  }
   const rows = listOfficialVolcengineConfigRows()
   if (!rows.length) {
     return success(c, {
@@ -1088,7 +1134,84 @@ app.get('/official-balance', async (c) => {
   let upstreamTotal = 0
   const spendByConfig = new Map<number, number>()
 
-  if (active) {
+  // 设置页 light=1：只读本站库，避免方舟任务列表卡 1 分钟+ 导致页面像没数据
+  if (light) {
+    const offset = (pageNum - 1) * limit
+    upstreamTotal = countProviderVideos('volcengine', ledgerQuery)
+    const pageRows = listProviderVideoAdminPage('volcengine', limit, offset, ledgerQuery)
+    const userIds = [...new Set(pageRows.map(r => r.userId).filter((id): id is number => id != null))]
+    const userMap = new Map<number, string>()
+    if (userIds.length) {
+      for (const u of db.select({
+        id: schema.users.id,
+        username: schema.users.username,
+      }).from(schema.users).where(inArray(schema.users.id, userIds)).all()) {
+        userMap.set(u.id, u.username || `#${u.id}`)
+      }
+    }
+    const siteByTx = resolveSiteCreditCharges(pageRows.map(r => r.creditTransactionId))
+    tasks = pageRows.map((row) => {
+      const siteBilling = siteCreditForTransaction(row.creditTransactionId, siteByTx)
+      const estimated = row.upstreamEstimatedCostYuan != null && Number.isFinite(Number(row.upstreamEstimatedCostYuan))
+        ? Number(row.upstreamEstimatedCostYuan)
+        : null
+      const actual = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
+        ? Number(row.upstreamActualCostYuan)
+        : null
+      if (estimated != null && row.configId != null) {
+        spendByConfig.set(row.configId, (spendByConfig.get(row.configId) || 0) + estimated)
+      }
+      const localPath = row.localPath || null
+      const remoteVideo = row.videoUrl || null
+      const playUrl = localPath
+        ? (localPath.startsWith('/') ? localPath : `/${localPath}`)
+        : remoteVideo
+      const createdAt = row.createdAt
+      const completedAt = row.completedAt
+      let elapsedSeconds: number | null = null
+      if (createdAt && completedAt) {
+        const startMs = Date.parse(String(createdAt))
+        const endMs = Date.parse(String(completedAt))
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+          elapsedSeconds = Math.round((endMs - startMs) / 1000)
+        }
+      }
+      const operator = row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null
+      return {
+        local_id: row.id,
+        task_id: row.taskId,
+        model: row.model,
+        status: row.status,
+        tokens: null,
+        estimated_cost: estimated,
+        cost: estimated,
+        cost_unit: '元',
+        cost_note: estimated != null ? '本站已入库估算' : null,
+        actual_cost: actual,
+        actual_cost_unit: '元',
+        actual_cost_note: actual != null ? '已入库实付' : '待补拉账单',
+        site_credits: siteBilling.site_credits_net ?? siteBilling.site_credits,
+        site_credits_gross: siteBilling.site_credits,
+        site_credits_refunded: siteBilling.site_credits_refunded,
+        site_credits_note: siteBilling.site_credits_note,
+        seconds: row.duration,
+        duration_seconds: row.duration,
+        elapsed_seconds: elapsedSeconds,
+        resolution: row.resolution,
+        prompt_head: String(row.promptHead || '').slice(0, 120),
+        error_message: row.errorMsg,
+        created_at: createdAt,
+        completed_at: completedAt,
+        username: operator,
+        operator,
+        config_id: row.configId,
+        source: 'local',
+        video_url: remoteVideo,
+        local_path: localPath,
+        play_url: playUrl,
+      }
+    })
+  } else if (active) {
     try {
       const listed = await listVolcengineArkTasks(
         { baseUrl: active.baseUrl, apiKey: active.apiKey },
@@ -1375,7 +1498,8 @@ app.get('/official-balance', async (c) => {
     }
   }
 
-  const accounts = await Promise.all(rows.map(async (row) => {
+  const accounts = probeKeys
+    ? await Promise.all(rows.map(async (row) => {
     const base = formatOfficialKeyAccount(row)
     const apiKey = String(row.apiKey || '').trim()
     if (!apiKey || isPlaceholderApiKey(apiKey)) {
@@ -1384,6 +1508,7 @@ app.get('/official-balance', async (c) => {
         balance: null,
         estimated_spend_yuan: null,
         probe_ok: false,
+        probe_skipped: false,
         error: '未配置 API Key',
         note: null,
       }
@@ -1421,10 +1546,28 @@ app.get('/official-balance', async (c) => {
         ? Math.round(estimated * 10000) / 10000
         : null,
       probe_ok: probe.ok,
+      probe_skipped: false,
       error: probe.ok ? (billing.error || null) : probe.error,
       note,
     }
   }))
+    : rows.map((row) => {
+      const estimated = spendByConfig.get(row.id)
+        ?? (row.id === active?.id
+          ? [...spendByConfig.values()].reduce((a, b) => a + b, 0)
+          : null)
+      return {
+        ...formatOfficialKeyAccount(row),
+        balance: null,
+        estimated_spend_yuan: estimated != null
+          ? Math.round(estimated * 10000) / 10000
+          : null,
+        probe_ok: null,
+        probe_skipped: true,
+        error: null,
+        note: '点「刷新余额」探测可用性与现金余额',
+      }
+    })
 
   return success(c, {
     accounts,
@@ -1443,7 +1586,7 @@ app.get('/official-balance', async (c) => {
     console_url: 'https://console.volcengine.com/finance/account-overview/',
     bill_fetch_error: tasksError ? null : billFetchError,
     note: light
-      ? '轻量刷新：仅拉方舟任务列表 + 本站已入库实付；完整同步（账单匹配/落盘）请去掉 light=1 或等待后台定时同步。'
+      ? '轻量刷新：本站 video_generations 明细 + Key 探测/余额；完整上游任务列表请点「刷新上游」。'
       : '通道2支持多 API Key 切换。现金余额与实付来自同账号 AK/SK（ListBillDetail）；估算费用为 tokens×刊例价；本站扣费来自 video_generations.credit_transaction_id。',
   })
 })
@@ -1606,6 +1749,684 @@ app.delete('/official-keys/:id', async (c) => {
     logActivity(getAuthUser(c), {
       action: 'settings.official_key.delete',
       summary: `删除通道2 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, { ok: true })
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '删除失败'))
+  }
+})
+
+// GET /ai-configs/spark-hub-balance — 通道10 Key / 余额 / 本站任务明细
+app.get('/spark-hub-balance', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || c.req.query('page_size') || 20) || 20))
+  const pageNum = Math.max(1, Number(c.req.query('page') || c.req.query('page_num') || 1) || 1)
+  const probeKeys = c.req.query('probe') === '1'
+  const rows = listSparkHubVideoConfigRows()
+  if (!rows.length) {
+    return success(c, {
+      accounts: [],
+      tasks: [],
+      total: 0,
+      page: 1,
+      page_num: 1,
+      page_size: limit,
+      limit,
+      has_more: false,
+      note: '未配置通道10 星火社区（provider=spark_hub）。可添加 API Key 或同步 shanghaiopc_ak。',
+    })
+  }
+
+  const accounts = probeKeys
+    ? await Promise.all(rows.map(async (row) => {
+    const base = formatSparkHubKeyAccount(row)
+    if (!base.has_api_key) {
+      return { ...base, probe_ok: false, probe_skipped: false, balance: null, error: '未配置 API Key', note: '需填写 X-API-Key' }
+    }
+    const probe = await probeSparkHubKey({ baseUrl: row.baseUrl, apiKey: row.apiKey })
+    return {
+      ...base,
+      probe_ok: probe.ok,
+      probe_skipped: false,
+      balance: null,
+      error: probe.ok ? null : probe.error,
+      note: probe.ok ? '星火未稳定开放余额接口，明细以下方本站任务为准' : probe.error,
+    }
+  }))
+    : rows.map((row) => ({
+      ...formatSparkHubKeyAccount(row),
+      probe_ok: null,
+      probe_skipped: true,
+      balance: null,
+      error: null,
+      note: '点「刷新余额」探测可用性',
+    }))
+
+  const offset = (pageNum - 1) * limit
+  const total = countProviderVideos('spark_hub')
+  const pageRows = listProviderVideoAdminPage('spark_hub', limit, offset)
+
+  const userIds = [...new Set(pageRows.map(r => r.userId).filter((id): id is number => id != null))]
+  const userMap = new Map<number, string>()
+  if (userIds.length) {
+    for (const u of db.select({
+      id: schema.users.id,
+      username: schema.users.username,
+    }).from(schema.users).where(inArray(schema.users.id, userIds)).all()) {
+      userMap.set(u.id, u.username || `#${u.id}`)
+    }
+  }
+  const siteByTx = resolveSiteCreditCharges(pageRows.map(r => r.creditTransactionId))
+
+  const tasks = pageRows.map((row) => {
+    const siteBilling = siteCreditForTransaction(row.creditTransactionId, siteByTx)
+    const estimated = row.upstreamEstimatedCostYuan != null && Number.isFinite(Number(row.upstreamEstimatedCostYuan))
+      ? Number(row.upstreamEstimatedCostYuan)
+      : (String(row.status || '') === 'completed'
+        ? resolveSparkHubUpstreamYuan(row.model, row.duration, row.resolution)
+        : null)
+    const actual = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
+      ? Number(row.upstreamActualCostYuan)
+      : estimated
+    const localPath = row.localPath || null
+    const remoteVideo = row.videoUrl || null
+    const playUrl = localPath
+      ? (localPath.startsWith('/') ? localPath : `/${localPath}`)
+      : remoteVideo
+    const createdAt = row.createdAt
+    const completedAt = row.completedAt
+    let elapsedSeconds: number | null = null
+    if (createdAt && completedAt) {
+      const startMs = Date.parse(String(createdAt))
+      const endMs = Date.parse(String(completedAt))
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        elapsedSeconds = Math.round((endMs - startMs) / 1000)
+      }
+    }
+    return {
+      local_id: row.id,
+      task_id: row.taskId,
+      username: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      operator: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      model: row.model,
+      resolution: row.resolution,
+      status: row.status,
+      duration_seconds: row.duration,
+      seconds: row.duration,
+      elapsed_seconds: elapsedSeconds,
+      estimated_cost: estimated,
+      cost: estimated,
+      cost_unit: '元',
+      cost_note: estimated != null ? '按通道9对齐刊例估算（1 元 = 10 上游积分）' : null,
+      actual_cost: actual,
+      actual_cost_unit: '元',
+      actual_cost_note: row.upstreamActualCostYuan != null ? '已入库' : '刊例估算（星火无账单明细）',
+      site_credits: siteBilling.site_credits_net ?? siteBilling.site_credits,
+      site_credits_gross: siteBilling.site_credits,
+      site_credits_refunded: siteBilling.site_credits_refunded,
+      site_credits_note: siteBilling.site_credits_note,
+      prompt_head: String(row.promptHead || '').slice(0, 120),
+      error_message: row.errorMsg,
+      created_at: createdAt,
+      completed_at: completedAt,
+      tokens: null,
+      play_url: playUrl,
+      local_path: localPath,
+      video_url: remoteVideo,
+      config_id: row.configId,
+    }
+  })
+
+  const spendByConfig = new Map<number, number>()
+  for (const task of tasks) {
+    const cid = Number(task.config_id)
+    const cost = Number(task.estimated_cost)
+    if (!Number.isFinite(cid) || !Number.isFinite(cost)) continue
+    spendByConfig.set(cid, (spendByConfig.get(cid) || 0) + cost)
+  }
+  const accountsWithSpend = accounts.map((acc) => ({
+    ...acc,
+    estimated_spend_yuan: spendByConfig.has(acc.config_id)
+      ? Math.round((spendByConfig.get(acc.config_id) || 0) * 10000) / 10000
+      : null,
+  }))
+
+  return success(c, {
+    accounts: accountsWithSpend,
+    tasks,
+    total,
+    page: pageNum,
+    page_num: pageNum,
+    page_size: limit,
+    limit,
+    has_more: offset + limit < total,
+    note: '通道10 任务明细来自本站记录；上游实付按刊例估算。余额若上游开放则一并展示。',
+  })
+})
+
+// GET /ai-configs/xyq-balance — 通道5 Key / 积分 / 本站任务明细（含所用小云雀账号）
+app.get('/xyq-balance', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || c.req.query('page_size') || 20) || 20))
+  const pageNum = Math.max(1, Number(c.req.query('page') || c.req.query('page_num') || 1) || 1)
+  const probeKeys = c.req.query('probe') === '1'
+
+  let accounts: any[] = []
+  try {
+    if (probeKeys) {
+      accounts = await listXyqSessionSummaries()
+    } else {
+      const activeId = getActiveXyqSessionId()
+      accounts = listXyqWebSessions().map((session) => ({
+        ...toPublicXyqSession(session, activeId),
+        valid: null,
+        gift_credit: null,
+        free_credit: null,
+        purchase_credit: null,
+        vip_credit: null,
+        total_credit: null,
+        credit_expire_at: null,
+        credit_expire_at_iso: null,
+      }))
+    }
+  } catch (err: any) {
+    return success(c, {
+      accounts: [],
+      tasks: [],
+      total: 0,
+      page: pageNum,
+      page_num: pageNum,
+      page_size: limit,
+      limit,
+      has_more: false,
+      note: err?.message || '读取小云雀 Key 失败',
+    })
+  }
+
+  const sessionMap = new Map(accounts.map((item) => [String(item.id), item]))
+
+  const offset = (pageNum - 1) * limit
+  const total = countProviderVideos('xyq_web')
+  const pageRows = listProviderVideoAdminPage('xyq_web', limit, offset)
+
+  const userIds = [...new Set(pageRows.map(r => r.userId).filter((id): id is number => id != null))]
+  const userMap = new Map<number, string>()
+  if (userIds.length) {
+    for (const u of db.select({
+      id: schema.users.id,
+      username: schema.users.username,
+    }).from(schema.users).where(inArray(schema.users.id, userIds)).all()) {
+      userMap.set(u.id, u.username || `#${u.id}`)
+    }
+  }
+  const siteByTx = resolveSiteCreditCharges(pageRows.map(r => r.creditTransactionId))
+
+  const tasks = pageRows.map((row) => {
+    const siteBilling = siteCreditForTransaction(row.creditTransactionId, siteByTx)
+    const sessionId = parseXyqSessionIdFromStyle(row.style)
+    const session = sessionId ? sessionMap.get(sessionId) : null
+    const localPath = row.localPath || null
+    const remoteVideo = row.videoUrl || null
+    const playUrl = localPath
+      ? (localPath.startsWith('/') ? localPath : `/${localPath}`)
+      : remoteVideo
+    const createdAt = row.createdAt
+    const completedAt = row.completedAt
+    let elapsedSeconds: number | null = null
+    if (createdAt && completedAt) {
+      const startMs = Date.parse(String(createdAt))
+      const endMs = Date.parse(String(completedAt))
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        elapsedSeconds = Math.round((endMs - startMs) / 1000)
+      }
+    }
+    return {
+      local_id: row.id,
+      task_id: row.taskId,
+      username: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      operator: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      xyq_session_id: sessionId,
+      xyq_account_label: session?.label || (sessionId ? `Key ${sessionId.slice(0, 8)}` : '自动分配'),
+      xyq_access_key_masked: session?.access_key_masked || null,
+      model: row.model,
+      model_label: xyqVideoModelLabel(row.model),
+      resolution: row.resolution,
+      status: row.status,
+      duration_seconds: row.duration,
+      seconds: row.duration,
+      elapsed_seconds: elapsedSeconds,
+      site_credits: siteBilling.site_credits_net ?? siteBilling.site_credits,
+      site_credits_gross: siteBilling.site_credits,
+      site_credits_refunded: siteBilling.site_credits_refunded,
+      site_credits_note: siteBilling.site_credits_note,
+      prompt_head: String(row.promptHead || '').slice(0, 120),
+      error_message: row.errorMsg,
+      created_at: createdAt,
+      completed_at: completedAt,
+      play_url: playUrl,
+      local_path: localPath,
+      video_url: remoteVideo,
+    }
+  })
+
+  const taskCountBySession = new Map<string, number>()
+  for (const task of tasks) {
+    const sid = String(task.xyq_session_id || '')
+    if (!sid) continue
+    taskCountBySession.set(sid, (taskCountBySession.get(sid) || 0) + 1)
+  }
+  const accountsWithStats = accounts.map((acc) => ({
+    ...acc,
+    recent_task_count: taskCountBySession.get(String(acc.id)) || 0,
+  }))
+
+  return success(c, {
+    accounts: accountsWithStats,
+    tasks,
+    total,
+    page: pageNum,
+    page_num: pageNum,
+    page_size: limit,
+    limit,
+    has_more: offset + limit < total,
+    note: '通道5 任务明细来自本站 video_generations（provider=xyq_web）；「小云雀账号」来自提交时记录的 xyq_key 绑定。',
+  })
+})
+
+// GET /ai-configs/spark-hub-pnl — 通道10 盈亏统计
+app.get('/spark-hub-pnl', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const daysRaw = c.req.query('days')
+  const days = daysRaw != null && String(daysRaw).trim() !== ''
+    ? Number(daysRaw)
+    : null
+  const limit = Number(c.req.query('limit') || 50)
+  const offset = Number(c.req.query('offset') || 0)
+  const sort = String(c.req.query('sort') || 'profit_asc') as 'profit_asc' | 'profit_desc' | 'date_desc'
+  try {
+    const report = await computeSparkHubChannel10Pnl({
+      days: Number.isFinite(days) && days! > 0 ? days : null,
+      limit,
+      offset,
+      sort,
+      onlyCompleted: c.req.query('all_status') !== '1',
+    })
+    return success(c, report)
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || '通道10盈亏统计失败'))
+  }
+})
+
+app.post('/spark-hub-keys', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const row = createSparkHubKey({
+      name: body.name,
+      api_key: body.api_key,
+      base_url: body.base_url,
+      activate: body.activate === true,
+    })
+    logActivity(getAuthUser(c), {
+      action: 'settings.spark_hub_key.create',
+      summary: `新增通道10 API Key：${row?.name || ''}`,
+      resourceType: 'ai_config',
+      resourceId: row?.id,
+    })
+    return created(c, formatSparkHubKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '创建失败'))
+  }
+})
+
+app.post('/spark-hub-keys/sync-env', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const result = syncSparkHubKeysFromEnv()
+  logActivity(getAuthUser(c), {
+    action: 'settings.spark_hub_key.sync_env',
+    summary: `同步通道10环境变量 Key：新建 ${result.created}，更新 ${result.updated}`,
+  })
+  return success(c, {
+    ...result,
+    accounts: listSparkHubVideoConfigRows().map(formatSparkHubKeyAccount),
+  })
+})
+
+app.put('/spark-hub-keys/:id/active', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  try {
+    const row = activateSparkHubKey(id)
+    logActivity(getAuthUser(c), {
+      action: 'settings.spark_hub_key.activate',
+      summary: `切换通道10 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, formatSparkHubKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '切换失败'))
+  }
+})
+
+app.put('/spark-hub-keys/:id', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const row = updateSparkHubKey(id, {
+      name: body.name,
+      api_key: body.api_key,
+      base_url: body.base_url,
+    })
+    logActivity(getAuthUser(c), {
+      action: 'settings.spark_hub_key.update',
+      summary: `更新通道10 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, formatSparkHubKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '更新失败'))
+  }
+})
+
+app.delete('/spark-hub-keys/:id', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  try {
+    deleteSparkHubKey(id)
+    logActivity(getAuthUser(c), {
+      action: 'settings.spark_hub_key.delete',
+      summary: `删除通道10 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, { ok: true })
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '删除失败'))
+  }
+})
+
+// GET /ai-configs/blobdraw-balance — 通道11 Key / 本站任务明细
+app.get('/blobdraw-balance', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+
+  const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || c.req.query('page_size') || 20) || 20))
+  const pageNum = Math.max(1, Number(c.req.query('page') || c.req.query('page_num') || 1) || 1)
+  const probeKeys = c.req.query('probe') === '1'
+  const rows = listBlobdrawVideoConfigRows()
+  if (!rows.length) {
+    return success(c, {
+      accounts: [],
+      tasks: [],
+      total: 0,
+      page: 1,
+      page_num: 1,
+      page_size: limit,
+      limit,
+      has_more: false,
+      note: '未配置通道11 BlobDraw（provider=blobdraw）。可添加 API Key 或同步 BLOBDRAW_API_KEY。',
+    })
+  }
+
+  const accounts = probeKeys
+    ? await Promise.all(rows.map(async (row) => {
+      const base = formatBlobdrawKeyAccount(row)
+      if (!base.has_api_key) {
+        return { ...base, probe_ok: false, probe_skipped: false, balance: null, error: '未配置 API Key', note: '需填写 X-API-Key' }
+      }
+      const probe = await probeBlobdrawKey({ baseUrl: row.baseUrl, apiKey: row.apiKey })
+      return {
+        ...base,
+        probe_ok: probe.ok,
+        probe_skipped: false,
+        balance: null,
+        error: probe.ok ? null : probe.error,
+        note: probe.ok ? '上游未开放余额接口，明细以下方本站任务为准' : probe.error,
+      }
+    }))
+    : rows.map((row) => ({
+      ...formatBlobdrawKeyAccount(row),
+      probe_ok: null,
+      probe_skipped: true,
+      balance: null,
+      error: null,
+      note: '点「刷新余额」探测可用性',
+    }))
+
+  const offset = (pageNum - 1) * limit
+  const total = countProviderVideos('blobdraw')
+  const pageRows = listProviderVideoAdminPage('blobdraw', limit, offset)
+
+  const userIds = [...new Set(pageRows.map(r => r.userId).filter((id): id is number => id != null))]
+  const userMap = new Map<number, string>()
+  if (userIds.length) {
+    for (const u of db.select({
+      id: schema.users.id,
+      username: schema.users.username,
+    }).from(schema.users).where(inArray(schema.users.id, userIds)).all()) {
+      userMap.set(u.id, u.username || `#${u.id}`)
+    }
+  }
+  const siteByTx = resolveSiteCreditCharges(pageRows.map(r => r.creditTransactionId))
+
+  const tasks = pageRows.map((row) => {
+    const siteBilling = siteCreditForTransaction(row.creditTransactionId, siteByTx)
+    const estimated = row.upstreamEstimatedCostYuan != null && Number.isFinite(Number(row.upstreamEstimatedCostYuan))
+      ? Number(row.upstreamEstimatedCostYuan)
+      : (String(row.status || '') === 'completed'
+        ? resolveBlobdrawUpstreamYuan(row.model, row.duration)
+        : null)
+    const actual = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
+      ? Number(row.upstreamActualCostYuan)
+      : estimated
+    const localPath = row.localPath || null
+    const remoteVideo = row.videoUrl || null
+    const playUrl = localPath
+      ? (localPath.startsWith('/') ? localPath : `/${localPath}`)
+      : remoteVideo
+    const createdAt = row.createdAt
+    const completedAt = row.completedAt
+    let elapsedSeconds: number | null = null
+    if (createdAt && completedAt) {
+      const startMs = Date.parse(String(createdAt))
+      const endMs = Date.parse(String(completedAt))
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+        elapsedSeconds = Math.round((endMs - startMs) / 1000)
+      }
+    }
+    return {
+      local_id: row.id,
+      task_id: row.taskId,
+      username: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      operator: row.userId != null ? (userMap.get(row.userId) || `#${row.userId}`) : null,
+      model: row.model,
+      resolution: row.resolution,
+      status: row.status,
+      duration_seconds: row.duration,
+      seconds: row.duration,
+      elapsed_seconds: elapsedSeconds,
+      estimated_cost: estimated,
+      cost: estimated,
+      cost_unit: '元',
+      cost_note: estimated != null ? '按条刊例估算（上游 10 积分 = 1 元）' : null,
+      actual_cost: actual,
+      actual_cost_unit: '元',
+      actual_cost_note: row.upstreamActualCostYuan != null ? '已入库' : '刊例估算（BlobDraw 无账单明细）',
+      site_credits: siteBilling.site_credits_net ?? siteBilling.site_credits,
+      site_credits_gross: siteBilling.site_credits,
+      site_credits_refunded: siteBilling.site_credits_refunded,
+      site_credits_note: siteBilling.site_credits_note,
+      prompt_head: String(row.promptHead || '').slice(0, 120),
+      error_message: row.errorMsg,
+      created_at: createdAt,
+      completed_at: completedAt,
+      tokens: null,
+      play_url: playUrl,
+      local_path: localPath,
+      video_url: remoteVideo,
+      config_id: row.configId,
+    }
+  })
+
+  const spendByConfig = new Map<number, number>()
+  for (const task of tasks) {
+    const cid = Number(task.config_id)
+    const cost = Number(task.estimated_cost)
+    if (!Number.isFinite(cid) || !Number.isFinite(cost)) continue
+    spendByConfig.set(cid, (spendByConfig.get(cid) || 0) + cost)
+  }
+  const accountsWithSpend = accounts.map((acc) => ({
+    ...acc,
+    estimated_spend_yuan: spendByConfig.has(acc.config_id)
+      ? Math.round((spendByConfig.get(acc.config_id) || 0) * 10000) / 10000
+      : null,
+  }))
+
+  return success(c, {
+    accounts: accountsWithSpend,
+    tasks,
+    total,
+    page: pageNum,
+    page_num: pageNum,
+    page_size: limit,
+    limit,
+    has_more: offset + limit < total,
+    note: '通道11 任务明细来自本站记录；上游实付按条刊例估算。',
+  })
+})
+
+app.get('/blobdraw-pnl', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const daysRaw = c.req.query('days')
+  const days = daysRaw != null && String(daysRaw).trim() !== ''
+    ? Number(daysRaw)
+    : null
+  const limit = Number(c.req.query('limit') || 50)
+  const offset = Number(c.req.query('offset') || 0)
+  const sort = String(c.req.query('sort') || 'profit_asc') as 'profit_asc' | 'profit_desc' | 'date_desc'
+  try {
+    const report = await computeBlobdrawChannel11Pnl({
+      days: Number.isFinite(days) && days! > 0 ? days : null,
+      limit,
+      offset,
+      sort,
+      onlyCompleted: c.req.query('all_status') !== '1',
+    })
+    return success(c, report)
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || '通道11盈亏统计失败'))
+  }
+})
+
+app.post('/blobdraw-keys', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const row = createBlobdrawKey({
+      name: body.name,
+      api_key: body.api_key,
+      base_url: body.base_url,
+      activate: body.activate === true,
+    })
+    logActivity(getAuthUser(c), {
+      action: 'settings.blobdraw_key.create',
+      summary: `新增通道11 API Key：${row?.name || ''}`,
+      resourceType: 'ai_config',
+      resourceId: row?.id,
+    })
+    return created(c, formatBlobdrawKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '创建失败'))
+  }
+})
+
+app.post('/blobdraw-keys/sync-env', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const result = syncBlobdrawKeysFromEnv()
+  logActivity(getAuthUser(c), {
+    action: 'settings.blobdraw_key.sync_env',
+    summary: `同步通道11环境变量 Key：新建 ${result.created}，更新 ${result.updated}`,
+  })
+  return success(c, {
+    ...result,
+    accounts: listBlobdrawVideoConfigRows().map(formatBlobdrawKeyAccount),
+  })
+})
+
+app.put('/blobdraw-keys/:id/active', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  try {
+    const row = activateBlobdrawKey(id)
+    logActivity(getAuthUser(c), {
+      action: 'settings.blobdraw_key.activate',
+      summary: `切换通道11 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, formatBlobdrawKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '切换失败'))
+  }
+})
+
+app.put('/blobdraw-keys/:id', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const row = updateBlobdrawKey(id, {
+      name: body.name,
+      api_key: body.api_key,
+      base_url: body.base_url,
+    })
+    logActivity(getAuthUser(c), {
+      action: 'settings.blobdraw_key.update',
+      summary: `更新通道11 API Key #${id}`,
+      resourceType: 'ai_config',
+      resourceId: id,
+    })
+    return success(c, formatBlobdrawKeyAccount(row!))
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || err || '更新失败'))
+  }
+})
+
+app.delete('/blobdraw-keys/:id', async (c) => {
+  const denied = denyUnlessAdmin(c)
+  if (denied) return denied
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '无效 id')
+  try {
+    deleteBlobdrawKey(id)
+    logActivity(getAuthUser(c), {
+      action: 'settings.blobdraw_key.delete',
+      summary: `删除通道11 API Key #${id}`,
       resourceType: 'ai_config',
       resourceId: id,
     })

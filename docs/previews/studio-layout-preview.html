@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>生成视频(新) · 布局预览</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --panel: #1a1d26;
+      --line: #2a2f3a;
+      --text: #e8eaed;
+      --muted: #9aa3b2;
+      --accent: #4c7dff;
+      --orange: #ea580c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page { max-width: 1280px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .sub { color: var(--muted); margin-bottom: 18px; font-size: 14px; }
+    .mock-img {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      display: block;
+      background: #000;
+    }
+    .wire {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: 1.1fr 1.6fr;
+      gap: 12px;
+      min-height: 520px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .badge.blue { background: rgba(76,125,255,.18); color: #93c5fd; }
+    .badge.orange { background: var(--orange); color: #fff; font-size: 13px; }
+    .topbar {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .box {
+      background: #10131a;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      color: var(--muted);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px;
+    }
+    .refs { height: 72px; margin: 10px 0; }
+    .prompt { height: 120px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .btn {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      background: var(--orange);
+      color: #fff;
+      font-weight: 700;
+      padding: 12px;
+      font-size: 15px;
+    }
+    .preview-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .preview-body { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+    .player { min-height: 280px; }
+    .rail { display: flex; flex-direction: column; gap: 8px; }
+    .rail .tool {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: #141821;
+    }
+    .strip {
+      margin-top: 12px;
+      display: flex; gap: 8px; overflow: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+    }
+    .shot {
+      width: 88px; flex: 0 0 auto;
+      background: #10131a;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 12px;
+    }
+    .shot.active { border-color: var(--accent); }
+    .note {
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    @media (max-width: 900px) {
+      .wire { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <h1>生成视频(新) · 优化布局预览</h1>
+    <p class="sub">若下方大图未加载，请看再下面的线框示意。这不是线上页面，只是本地预览稿。</p>
+
+    <img class="mock-img" src="./studio-video-layout-preview.png" alt="生成视频(新)布局预览图" />
+
+    <div class="wire">
+      <section class="panel">
+        <div class="topbar">
+          <strong>生成视频</strong>
+          <span class="badge blue">生成上游 · 通道10</span>
+        </div>
+        <div class="box refs">参考图 1 / 2 / 3</div>
+        <div class="box prompt">提示词</div>
+        <div class="row">
+          <span class="chip">Seedance 2.0</span>
+          <span class="chip">15s</span>
+          <span class="chip">9:16</span>
+        </div>
+        <button class="btn" type="button">生成视频</button>
+      </section>
+
+      <section class="panel">
+        <div class="topbar">
+          <span class="chip">只看本人</span>
+          <span class="chip">项目筛选</span>
+          <span class="chip">来源 = 全部通道</span>
+          <span class="chip">刷新</span>
+        </div>
+        <div class="preview-head">
+          <span class="badge orange">第17集</span>
+          <strong>保姆的女儿…</strong>
+          <span class="chip">通道10 · #4821</span>
+        </div>
+        <div class="preview-body">
+          <div class="box player">9:16 原片预览</div>
+          <div class="rail">
+            <div class="tool">LTX去字幕</div>
+            <div class="tool">火山去字幕</div>
+            <div class="tool">SeedVR2高清</div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="chip">下载原片</span>
+          <span class="chip">复用</span>
+          <span class="chip">复制提示词</span>
+        </div>
+        <div class="strip">
+          <div class="shot">分镜1<br/>15s · 第17集</div>
+          <div class="shot active">分镜2<br/>15s · 第17集</div>
+          <div class="shot">分镜3<br/>15s · 第17集</div>
+          <div class="shot">分镜4<br/>15s · 第17集</div>
+        </div>
+      </section>
+    </div>
+
+    <p class="note">
+      打开方式：在资源管理器中双击本文件即可。<br />
+      路径：docs/previews/studio-layout-preview.html
+    </p>
+  </div>
+</body>
+</html>

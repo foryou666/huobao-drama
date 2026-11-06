@@ -1,0 +1,311 @@
+{
+  "discover": [
+    {
+      "id": "disc_0e35ead1008542ccacb1cc1723a04c5b",
+      "title": "乙游1",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_7ca257e88e6b4a3a9e80c81c6b14182b.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_7ca257e88e6b4a3a9e80c81c6b14182b.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 94,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_4a54cd568df94a5b9ce39d1378810570",
+      "title": "古风3D【sd2.0 720p满血版】",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_4a54cd568df94a5b9ce39d1378810570.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_4a54cd568df94a5b9ce39d1378810570.jpg",
+      "aspect_ratio": 1.77777777777778,
+      "duration_seconds": 148,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_214d3fb93e36448990c00ebdd62b506b",
+      "title": "【超创】SD2.5 720p补贴版",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_5fa47deb73ae4defab93920e31e55974.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_5fa47deb73ae4defab93920e31e55974.jpg",
+      "aspect_ratio": 1.7647058823529411,
+      "duration_seconds": 61,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_f200bc5b5c474d35ae94df962864a614",
+      "title": "乙游2",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_8b85479d86b049e4b04af948df7083c5.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_8b85479d86b049e4b04af948df7083c5.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 109,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_9b1ee58ab1b943ecbfd15980db2442fe",
+      "title": "海外转绘一键成片",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_90d310adf96a4228a3c2029a8f08201f.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_90d310adf96a4228a3c2029a8f08201f.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 19,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_18583e8eaf464a8687edd8552210f576",
+      "title": "欧美玄幻【SD2.5】",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_8c5b6222ae424f259c1163f16038ce1e.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_8c5b6222ae424f259c1163f16038ce1e.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 93,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_3d0b71cc9b354ad8a2b12bc51657caf3",
+      "title": "转绘【seedance2.0】",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_d95cce06cf53409fb492c88edea8a3cc.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_d95cce06cf53409fb492c88edea8a3cc.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 54,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_eeee17d9e909424fbe22acc330a91b0b",
+      "title": "一键B级demo【sd2.0 720p补贴版，0.6元秒】",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_140e0d74ebd1412ba39866408333a570.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_140e0d74ebd1412ba39866408333a570.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 75,
+      "style": "真人写实（通用）"
+    },
+    {
+      "id": "disc_98e0d384c261443ea22b821c29c11d28",
+      "title": "海外转绘一键成片3",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_2622f0a4b29541e0acfdcbbc9b82780b.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_2622f0a4b29541e0acfdcbbc9b82780b.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 60,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_0f1ce79b9dee4665bbbcccf46cc9190e",
+      "title": "【seedance2.5补贴版】 一键成片",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_c0a334080ee74d1a8c335f6c695111bb.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_c0a334080ee74d1a8c335f6c695111bb.jpg",
+      "aspect_ratio": 0.5616224648985959,
+      "duration_seconds": 128,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_25896867f7e3418e82b5c05fad7dae0f",
+      "title": "海外转绘",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_e3514419e17b49b18b9bea09f2da5f99.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_e3514419e17b49b18b9bea09f2da5f99.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 67,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_d9f44ae6179043b5b5762b31805534e5",
+      "title": "民国",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_a326918167584778b43415baf84406ca.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_a326918167584778b43415baf84406ca.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 53,
+      "style": "真人写实（通用）"
+    },
+    {
+      "id": "disc_3e9a3accbd2745a6b611c8b60845f3cc",
+      "title": "海外剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_b185e973e21e44fa8e43243aab89fa3d.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_b185e973e21e44fa8e43243aab89fa3d.jpg",
+      "aspect_ratio": 0.575,
+      "duration_seconds": 217,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_69abea42d3404798b612f5a7c468db0b",
+      "title": "共学demo",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_b577d9a951ce48dfb90ad2b587105bc8.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_b577d9a951ce48dfb90ad2b587105bc8.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 87,
+      "style": "真人写实（通用）"
+    },
+    {
+      "id": "disc_2726ee1ae6aa4d318af99907c5b75694",
+      "title": "国内仿真人短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_37376e4e66e0445e8485af35599d083c.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_37376e4e66e0445e8485af35599d083c.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 70,
+      "style": "真人写实（通用）"
+    },
+    {
+      "id": "disc_ecf70d3064a54dacaa0f64d1246b01ff",
+      "title": "国内短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_bfe51176b2ab4cfdba8708f85d546b91.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_bfe51176b2ab4cfdba8708f85d546b91.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 33,
+      "style": "东方仙侠"
+    },
+    {
+      "id": "disc_11f24add7ed14f6a8458f7caf1604e7d",
+      "title": "2D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_bcab9093fca041a197560fd01bebd787.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_bcab9093fca041a197560fd01bebd787.jpg",
+      "aspect_ratio": 0.575,
+      "duration_seconds": 101,
+      "style": "双城之战"
+    },
+    {
+      "id": "disc_097f56cbf61e4852bd49df80e5eb7508",
+      "title": "海外仿真人短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_ace8f53c04e04093b850793f170874cc.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_ace8f53c04e04093b850793f170874cc.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 120,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_dfe2810f196943e99ec2f4749c3ac736",
+      "title": "国漫",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_6847ce3ab09645aba44d0eee5bc3b255.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_6847ce3ab09645aba44d0eee5bc3b255.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 75,
+      "style": null
+    },
+    {
+      "id": "disc_a394bc72a0304d4bb50ebb9a02969bbc",
+      "title": "2D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_04b21282f63f48bd94acf28346766e95.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_04b21282f63f48bd94acf28346766e95.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 54,
+      "style": "国漫2.5d"
+    },
+    {
+      "id": "disc_3dbc1f6350f8467aad3d840e46e9c321",
+      "title": "海外短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_6f71b437132d4831aa03896a0937f882.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_6f71b437132d4831aa03896a0937f882.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 15,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_da25aa52f7014d4ab497326803a5d64b",
+      "title": "3D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_aba6d41b27c7448ba08f631e376a6ad2.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_aba6d41b27c7448ba08f631e376a6ad2.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 60,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_0f0b01d18d5a4c99a029f80cc85824f6",
+      "title": "广告",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_9ae0ab07a0f5412b816419993874a935.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_9ae0ab07a0f5412b816419993874a935.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 31,
+      "style": "真人写实（通用）"
+    },
+    {
+      "id": "disc_ce7852bc39a241c08b8e8a7483537e77",
+      "title": "TVC",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_cfa535e833c94bcea5648329a5e4f7db.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_cfa535e833c94bcea5648329a5e4f7db.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 48,
+      "style": "哥特黏土"
+    },
+    {
+      "id": "disc_b9a9c6e430984ae68b964ae8c2e6ae40",
+      "title": "电商广告",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_565a2decc62847c6ac10fd354f6aaf85.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_565a2decc62847c6ac10fd354f6aaf85.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 36,
+      "style": "古装剧风格"
+    },
+    {
+      "id": "disc_4e5b5e0c0342464fb0cc901446012934",
+      "title": "3D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_44a51bc10d8d437f914ebe4f81627442.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_44a51bc10d8d437f914ebe4f81627442.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 15,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_23d4ab4ecef8477a95f2ddeb305e3807",
+      "title": "3D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_8572bc38974d4912a853283a3081e985.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_8572bc38974d4912a853283a3081e985.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 79,
+      "style": "国漫3D"
+    },
+    {
+      "id": "disc_1c6423e514614838b173e0786d580aae",
+      "title": "3D",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_d4f9a4bf84b34f04891f1c30e5966b91.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_d4f9a4bf84b34f04891f1c30e5966b91.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 42,
+      "style": "西式哥特"
+    },
+    {
+      "id": "disc_e7ecde8bd30343048baf03bd14fbb312",
+      "title": "海外仿真人短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_6d11b477d9ef42218df5b4769417c9d8.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_6d11b477d9ef42218df5b4769417c9d8.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 76,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_dab3bbb09402435f9eaa2aa75873f794",
+      "title": "广告",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_c28f7f65208b4c46874a6e0caa0c964f.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_c28f7f65208b4c46874a6e0caa0c964f.jpg",
+      "aspect_ratio": 1.7777777777777777,
+      "duration_seconds": 79,
+      "style": "东方仙侠"
+    },
+    {
+      "id": "disc_4d71fffea32d48da9978873617e1ebef",
+      "title": "海外仿真人短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_b4226c3ba5664f9799d185cf6236561c.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_b4226c3ba5664f9799d185cf6236561c.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 55,
+      "style": "欧美写实"
+    },
+    {
+      "id": "disc_7a8947986a3746979e428c6faa47a8fe",
+      "title": "国内仿真人短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_be3174d3ee5640c4900d9321829daec7.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_be3174d3ee5640c4900d9321829daec7.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 38,
+      "style": "都市情感"
+    },
+    {
+      "id": "disc_f25575497e9c4485aa75ef3775fc1bc5",
+      "title": "国漫",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_cf040b0087324583aa215f5ac345a907.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_cf040b0087324583aa215f5ac345a907.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 75,
+      "style": null
+    },
+    {
+      "id": "disc_3084b02653e647e9a0d2c955fa083304",
+      "title": "国内短剧",
+      "video": "https://cdn-canary.lumenflow.net/storage/prod/discover/videos/disc_4da8fc20ab824bf5b8a837c6e0951197.mp4",
+      "cover": "https://cdn-canary.lumenflow.net/storage/prod/discover/covers/disc_4da8fc20ab824bf5b8a837c6e0951197.jpg",
+      "aspect_ratio": 0.5625,
+      "duration_seconds": 118,
+      "style": "真人写实（通用）"
+    }
+  ],
+  "examples": []
+}

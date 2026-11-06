@@ -9,12 +9,13 @@ import { toSnakeCase } from '../utils/transform.js'
 import { tryChargeUser, CREDIT_ACTIONS } from '../utils/credit-charge.js'
 import { getActionCost } from '../services/credits.js'
 import {
-  MINIMAX_MUSIC_DEFAULT_MODEL,
-  MINIMAX_MUSIC_MODEL_LABELS,
-  MINIMAX_MUSIC_MODELS,
-  MINIMAX_MUSIC_PROVIDER,
-  normalizeMinimaxMusicModel,
-} from '../constants/minimax-music.js'
+  APIMART_FLOWMUSIC_DEFAULT_VERSION,
+  APIMART_FLOWMUSIC_PROVIDER,
+  APIMART_FLOWMUSIC_VERSION_LABELS,
+  APIMART_FLOWMUSIC_VERSIONS,
+  isChannelOneMusicProvider,
+  normalizeApimartFlowMusicVersion,
+} from '../constants/apimart-flowmusic.js'
 import {
   MUSIC_LICENSE_CHANNEL,
   MUSIC_LICENSE_ISSUER,
@@ -30,17 +31,17 @@ import {
   resolveMusicMemberLevel,
 } from '../constants/music-license.js'
 import {
-  fetchMinimaxAccountBalance,
-  isMinimaxMusicConfigured,
+  isApimartFlowMusicConfigured,
   processMusicGeneration,
-} from '../services/minimax-music.js'
+} from '../services/apimart-flowmusic.js'
+import { buildDramaTitleMap, withMusicProjectFields } from '../services/music-generation-shared.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
 /** private=本人可见 team=团队可见 public=全站可见 */
 const VISIBILITY_VALUES = ['private', 'team', 'public'] as const
 type MusicVisibility = (typeof VISIBILITY_VALUES)[number]
-const DEFAULT_VISIBILITY: MusicVisibility = 'public'
+const DEFAULT_VISIBILITY: MusicVisibility = 'private'
 
 function normalizeVisibility(raw: unknown): MusicVisibility | null {
   const v = String(raw || '').trim().toLowerCase()
@@ -114,7 +115,7 @@ function buildCertificate(
     album_name: '影光工场 · AI 配乐',
     authors: '影光工场（AI 生成作品，权属由平台依协议管理）',
     instrumental: Boolean(row.instrumental),
-    model: row.version || MINIMAX_MUSIC_DEFAULT_MODEL,
+    model: row.version || APIMART_FLOWMUSIC_DEFAULT_VERSION,
     prompt: row.prompt,
   }
 }
@@ -153,14 +154,23 @@ function canAccess(row: typeof schema.musicGenerations.$inferSelect, user: { id:
   return false
 }
 
+function formatChannelOneMusicRow(
+  row: typeof schema.musicGenerations.$inferSelect,
+  owner?: { username: string; displayName?: string | null; role?: string | null } | null,
+  dramaTitle?: string | null,
+) {
+  const formatted = formatRow(row, owner) as Record<string, unknown>
+  return withMusicProjectFields(formatted, row, dramaTitle)
+}
+
 // GET /music/suno/meta
 app.get('/meta', (c) => {
   const user = getAuthUser(c)
   return success(c, {
-    provider: MINIMAX_MUSIC_PROVIDER,
-    versions: [...MINIMAX_MUSIC_MODELS],
-    version_labels: MINIMAX_MUSIC_MODEL_LABELS,
-    default_version: MINIMAX_MUSIC_DEFAULT_MODEL,
+    provider: APIMART_FLOWMUSIC_PROVIDER,
+    versions: [...APIMART_FLOWMUSIC_VERSIONS],
+    version_labels: APIMART_FLOWMUSIC_VERSION_LABELS,
+    default_version: APIMART_FLOWMUSIC_DEFAULT_VERSION,
     visibility_options: [
       { value: 'private', label: '本人可见' },
       { value: 'team', label: '团队可见' },
@@ -186,27 +196,27 @@ app.get('/meta', (c) => {
       { id: 'ownership', title: '权属声明', path: '/music/ownership' },
       { id: 'recharge', title: '充值协议', path: '/recharge-agreement' },
     ],
-    note: '每次生成将产生订单编号与授权证书。灵感模式用短风格描述；自定义模式填写歌词。建议勾选「纯音乐」做 BGM。',
+    note: '对接 APIMart Flow Music。灵感模式用短风格描述；自定义模式填写歌词。建议勾选「纯音乐」做 BGM。',
   })
 })
 
 // GET /music/suno/status
 app.get('/status', (c) => {
-  if (isMinimaxMusicConfigured()) {
+  if (isApimartFlowMusicConfigured()) {
     return success(c, {
       state: 'ready',
       configured: true,
       ready: true,
-      label: 'MiniMax 配乐已就绪',
-      detail: '使用 MiniMax 官方 music_generation 接口',
+      label: 'APIMart Flow Music 已就绪',
+      detail: '使用 APIMart /v1/music/generations（model=flowmusic）',
     })
   }
   return success(c, {
     state: 'unconfigured',
     configured: false,
     ready: false,
-    label: 'MiniMax 未配置',
-    detail: '请联系管理员在服务器配置 MINIMAX_API_KEY',
+    label: 'APIMart 未配置',
+    detail: '请在「设置 → AI 服务」启用 APIMart（与通道二共用 Key）',
   })
 })
 
@@ -251,15 +261,21 @@ app.get('/admin/summary', async (c) => {
   }
 
   const unitCost = getActionCost(CREDIT_ACTIONS.MUSIC_GENERATE_SUNO, 1)
-  const upstream = await fetchMinimaxAccountBalance()
+  const configured = isApimartFlowMusicConfigured()
 
   return success(c, {
-    provider: MINIMAX_MUSIC_PROVIDER,
-    configured: upstream.configured,
+    provider: APIMART_FLOWMUSIC_PROVIDER,
+    configured,
     unit_credit_cost: unitCost,
     counts,
     credits_spent: creditsSpent,
-    upstream,
+    upstream: {
+      configured,
+      provider: 'apimart',
+      model: 'flowmusic',
+      label: configured ? 'APIMart Flow Music' : 'APIMart 未配置',
+      error: configured ? null : '请启用 APIMart AI 服务配置',
+    },
   })
 })
 
@@ -339,7 +355,9 @@ app.get('/admin/records', (c) => {
       operator_name: owner?.displayName || owner?.username || null,
       team_name: row.teamId ? (teams.get(row.teamId) || null) : null,
       credit_cost: row.creditTxId ? (creditMap.get(row.creditTxId) ?? null) : null,
-      model_label: MINIMAX_MUSIC_MODEL_LABELS[normalizeMinimaxMusicModel(row.version)] || row.version || MINIMAX_MUSIC_DEFAULT_MODEL,
+      model_label: APIMART_FLOWMUSIC_VERSION_LABELS[normalizeApimartFlowMusicVersion(row.version)]
+        || row.version
+        || APIMART_FLOWMUSIC_DEFAULT_VERSION,
     }
   })
 
@@ -361,6 +379,7 @@ app.get('/', (c) => {
     .orderBy(desc(schema.musicGenerations.id))
     .limit(Math.min(500, limit * 5))
     .all()
+    .filter(row => isChannelOneMusicProvider(row.provider))
     .filter(row => canAccess(row, user, teamId))
     .slice(0, limit)
 
@@ -371,8 +390,17 @@ app.get('/', (c) => {
     if (u) owners.set(id, u)
   }
 
+  const dramaIds = [...new Set(
+    rows.map(r => r.dramaId).filter((id): id is number => Number.isFinite(id as number) && (id as number) > 0),
+  )]
+  const dramaTitles = buildDramaTitleMap(dramaIds)
+
   return success(c, {
-    items: rows.map(row => formatRow(row, owners.get(row.userId) || null)),
+    items: rows.map(row => formatChannelOneMusicRow(
+      row,
+      owners.get(row.userId) || null,
+      row.dramaId ? dramaTitles.get(row.dramaId) || null : null,
+    )),
     license_profile: {
       username: user.displayName || user.username,
       member_level: resolveMusicMemberLevel(user.role),
@@ -398,7 +426,11 @@ app.get('/:id/certificate', (c) => {
   const owner = findUser(row.userId)
   return success(c, {
     ...buildCertificate(row, owner),
-    music: formatRow(row, owner),
+    music: formatChannelOneMusicRow(
+      row,
+      owner,
+      row.dramaId ? buildDramaTitleMap([row.dramaId]).get(row.dramaId) || null : null,
+    ),
   })
 })
 
@@ -412,7 +444,11 @@ app.get('/:id', (c) => {
     .where(eq(schema.musicGenerations.id, id))
     .all()
   if (!row || !canAccess(row, user, teamId)) return notFound(c, '记录不存在')
-  return success(c, formatRow(row))
+  return success(c, formatChannelOneMusicRow(
+    row,
+    undefined,
+    row.dramaId ? buildDramaTitleMap([row.dramaId]).get(row.dramaId) || null : null,
+  ))
 })
 
 // PATCH /music/suno/:id/visibility — 管理员设置可见范围
@@ -447,7 +483,11 @@ app.patch('/:id/visibility', async (c) => {
   const [next] = db.select().from(schema.musicGenerations)
     .where(eq(schema.musicGenerations.id, id))
     .all()
-  return success(c, formatRow(next!))
+  return success(c, formatChannelOneMusicRow(
+    next!,
+    undefined,
+    next!.dramaId ? buildDramaTitleMap([next!.dramaId]).get(next!.dramaId) || null : null,
+  ))
 })
 
 // DELETE /music/suno/:id — 管理员删除失败记录
@@ -478,8 +518,8 @@ app.post('/', async (c) => {
   const teamId = resolveActiveTeamId(c, user)
   const body = await c.req.json().catch(() => ({}))
 
-  if (!isMinimaxMusicConfigured()) {
-    return badRequest(c, 'MiniMax 未配置，无法生成配乐')
+  if (!isApimartFlowMusicConfigured()) {
+    return badRequest(c, 'APIMart 未配置，无法生成配乐')
   }
 
   const prompt = String(body.prompt || '').trim()
@@ -487,10 +527,13 @@ app.post('/', async (c) => {
 
   const custom = body.custom === true || body.custom_mode === true || body.customMode === true
   const instrumental = body.instrumental === true || body.instrumental === 1 || body.instrumental === '1'
-  const version = normalizeMinimaxMusicModel(body.version || body.model)
+  const version = normalizeApimartFlowMusicVersion(body.version || body.model)
   const title = body.title != null ? String(body.title).trim() || null : null
   const style = body.style != null ? String(body.style).trim() || null : null
   const dramaId = body.drama_id != null ? Number(body.drama_id) : null
+  const sceneNote = body.scene_note != null
+    ? String(body.scene_note).trim() || null
+    : (body.sceneNote != null ? String(body.sceneNote).trim() || null : null)
 
   if (custom && !instrumental && !prompt) {
     return badRequest(c, '自定义模式请填写歌词，或勾选纯音乐')
@@ -514,9 +557,9 @@ app.post('/', async (c) => {
   }
 
   const billed = tryChargeUser(c, CREDIT_ACTIONS.MUSIC_GENERATE_SUNO, {
-    summary: 'MiniMax 配乐生成',
+    summary: 'APIMart Flow Music 配乐生成',
     resourceType: 'music_generation',
-    metadata: { version, instrumental, custom, visibility, provider: MINIMAX_MUSIC_PROVIDER },
+    metadata: { version, instrumental, custom, visibility, provider: APIMART_FLOWMUSIC_PROVIDER },
   })
   if (billed.error) return billed.error
 
@@ -525,6 +568,7 @@ app.post('/', async (c) => {
     userId: user.id,
     teamId: teamId ?? null,
     dramaId: Number.isFinite(dramaId as number) ? dramaId : null,
+    sceneNote,
     prompt,
     title,
     style,
@@ -534,7 +578,7 @@ app.post('/', async (c) => {
     customMode: custom,
     version,
     status: 'pending',
-    provider: MINIMAX_MUSIC_PROVIDER,
+    provider: APIMART_FLOWMUSIC_PROVIDER,
     creditTxId: billed.charge?.transactionId ?? null,
     visibility,
     createdAt: ts,
@@ -552,8 +596,8 @@ app.post('/', async (c) => {
     action: 'music.suno.generate',
     resourceType: 'music_generation',
     resourceId: id,
-    summary: `MiniMax 配乐 #${id}（${orderNo}）`,
-    metadata: { version, instrumental, custom, visibility, order_no: orderNo },
+    summary: `Flow Music 配乐 #${id}（${orderNo}）`,
+    metadata: { version, instrumental, custom, visibility, order_no: orderNo, scene_note: sceneNote },
   })
 
   void processMusicGeneration(id)
@@ -561,11 +605,11 @@ app.post('/', async (c) => {
   const [row] = db.select().from(schema.musicGenerations)
     .where(eq(schema.musicGenerations.id, id))
     .all()
-  return created(c, formatRow(row!, {
+  return created(c, formatChannelOneMusicRow(row!, {
     username: user.username,
     displayName: user.displayName,
     role: user.role,
-  }))
+  }, Number.isFinite(dramaId as number) ? buildDramaTitleMap([dramaId as number]).get(dramaId as number) || null : null))
 })
 
 export default app

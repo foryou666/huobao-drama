@@ -6,7 +6,11 @@ import {
   JIMENG_PLATFORM_CODE,
   JIMENG_VERSION_CODE,
 } from '../constants/jimeng-web.js'
-import type { JimengWebSession } from './jimeng-web-session.js'
+import {
+  formatShanghaiDateKey,
+  recordJimengSessionCheckIn,
+  type JimengWebSession,
+} from './jimeng-web-session.js'
 import { uploadJimengImageViaImagex, type JimengUploadCredentials } from '../utils/jimeng-imagex-upload.js'
 import { uploadJimengMediaViaVod } from '../utils/jimeng-vod-upload.js'
 
@@ -14,6 +18,7 @@ const FALLBACK_WEB_ID = String(Math.floor(Math.random() * 9e15) + 7e15)
 const FALLBACK_USER_ID = uuidv4().replace(/-/g, '')
 
 import { normalizeJimengCookie, extractJimengCookieField } from '../utils/jimeng-cookie.js'
+import { formatJimengHistoryFailureMessage } from '../utils/jimeng-failure-message.js'
 
 export { normalizeJimengCookie, extractJimengCookieField } from '../utils/jimeng-cookie.js'
 
@@ -289,6 +294,168 @@ export async function getJimengUserCredit(session: JimengWebSession): Promise<Ji
   }
 }
 
+export interface JimengCreditReceiveResult {
+  received: boolean
+  receiveQuota: number | null
+  message: string
+  credit: JimengUserCredit | null
+  checkInAt: string | null
+  alreadyCheckedIn: boolean
+}
+
+export interface JimengTodayCheckIn {
+  checkedIn: boolean
+  checkedInAt: string | null
+  receiveQuota: number | null
+  title: string | null
+  tradeSource: string | null
+}
+
+function asFiniteUnixSeconds(value: unknown): number | null {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n)
+}
+
+function isJimengFreemiumDailyReceive(rec: Record<string, unknown>): boolean {
+  const source = String(rec.trade_source || rec.tradeSource || '').trim().toUpperCase()
+  if (source === 'FREEMIUM_RECEIVE') return true
+  const title = String(rec.title || '')
+  if (/每日|登录|签到|免费领取|每日登录/.test(title) && Number(rec.amount) > 0) return true
+  return false
+}
+
+/**
+ * 从积分流水探测今日是否已签到（含真人打开网页自动签到）。
+ */
+export async function getJimengTodayCheckIn(session: JimengWebSession): Promise<JimengTodayCheckIn> {
+  const empty: JimengTodayCheckIn = {
+    checkedIn: false,
+    checkedInAt: null,
+    receiveQuota: null,
+    title: null,
+    tradeSource: null,
+  }
+  if (!session.cookie?.trim() && !session.sessionId) return empty
+  const today = formatShanghaiDateKey()
+  try {
+    const data = await jimengRequest<Record<string, unknown>>(
+      session,
+      'POST',
+      '/commerce/v1/benefits/user_credit_history',
+      {
+        data: {
+          count: 30,
+          cursor: '0',
+          history_type: 1,
+        },
+        headers: {
+          Referer: `${JIMENG_BASE_URL}/ai-tool/home`,
+        },
+        noDefaultParams: true,
+      },
+    )
+    const records = Array.isArray(data?.records) ? data.records : []
+    for (const item of records) {
+      const rec = item as Record<string, unknown>
+      if (!isJimengFreemiumDailyReceive(rec)) continue
+      const created = asFiniteUnixSeconds(rec.create_time ?? rec.createTime)
+      if (!created) continue
+      if (formatShanghaiDateKey(created) !== today) continue
+      const amount = Number(rec.amount)
+      return {
+        checkedIn: true,
+        checkedInAt: new Date(created * 1000).toISOString(),
+        receiveQuota: Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : null,
+        title: rec.title != null ? String(rec.title) : null,
+        tradeSource: rec.trade_source != null ? String(rec.trade_source) : null,
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return empty
+}
+
+/**
+ * 领取每日签到积分（即梦网页打开首页时会自动触发的同款接口）
+ * POST /commerce/v1/benefits/credit_receive
+ */
+export async function receiveJimengDailyCredit(session: JimengWebSession): Promise<JimengCreditReceiveResult> {
+  let receiveQuota: number | null = null
+  let received = false
+  let message = ''
+  let checkInAt: string | null = null
+  let alreadyCheckedIn = false
+  try {
+    const result = await jimengRequest<Record<string, unknown>>(
+      session,
+      'POST',
+      '/commerce/v1/benefits/credit_receive',
+      {
+        data: { time_zone: 'Asia/Shanghai' },
+        headers: {
+          Referer: `${JIMENG_BASE_URL}/ai-tool/home`,
+        },
+      },
+    )
+    const quota = Number(
+      result?.receive_quota
+      ?? result?.quota
+      ?? (result as any)?.data?.receive_quota
+      ?? NaN,
+    )
+    if (Number.isFinite(quota) && quota > 0) {
+      receiveQuota = Math.floor(quota)
+      received = true
+      alreadyCheckedIn = true
+      checkInAt = new Date().toISOString()
+      message = `签到成功，领取 ${receiveQuota} 积分`
+    } else {
+      // 今日已领过时上游常仍返回 ret=0，但 quota 为 0 / 空
+      received = false
+      alreadyCheckedIn = true
+      message = Number.isFinite(quota) && quota === 0
+        ? '今日已签到（无可再领积分）'
+        : '今日可能已签到，或无可领取积分'
+    }
+  } catch (err: any) {
+    const raw = String(err?.message || err || '')
+    // 常见：已领取 / 无可领
+    if (/already|已领|已签|重复|exceed|limit|无.*可领/i.test(raw)) {
+      received = false
+      alreadyCheckedIn = true
+      message = raw || '今日已签到'
+    } else {
+      throw err
+    }
+  }
+
+  if (alreadyCheckedIn && (receiveQuota == null || !checkInAt)) {
+    const history = await getJimengTodayCheckIn(session)
+    if (history.checkedIn) {
+      if (receiveQuota == null && history.receiveQuota != null) receiveQuota = history.receiveQuota
+      if (!checkInAt && history.checkedInAt) checkInAt = history.checkedInAt
+      if (!received && receiveQuota != null) {
+        message = `今日已签到（赠送 ${receiveQuota} 积分）`
+      } else if (!received) {
+        message = '今日已签到'
+      }
+    }
+  }
+
+  if (alreadyCheckedIn) {
+    recordJimengSessionCheckIn(session.id, {
+      at: checkInAt || new Date().toISOString(),
+      receiveQuota,
+      source: received ? 'api' : 'history',
+    })
+  }
+
+  const credit = await getJimengUserCredit(session)
+  return { received, receiveQuota, message, credit, checkInAt, alreadyCheckedIn }
+}
+
 export async function getJimengUploadCredentials(session: JimengWebSession, scene: 1 | 2): Promise<JimengUploadCredentials & { space_name?: string }> {
   const auth = await jimengRequest<JimengUploadCredentials & { space_name?: string }>(session, 'POST', '/mweb/v1/get_upload_token', {
     data: { scene },
@@ -386,15 +553,10 @@ export function parseJimengHistoryStatus(historyData: any): {
   const itemList = Array.isArray(historyData.item_list) ? historyData.item_list : []
 
   if (code === 30) {
-    const raw = String(historyData.fail_starling_message || historyData.fail_msg || '即梦视频生成失败').trim()
-    const failCode = String(historyData.fail_code || '').trim()
-    let error = raw
-    if (raw === 'Param' || failCode === '1001') {
-      error = '即梦参数校验失败（Param）：常见原因包括参考音频总时长超过 15 秒、参考素材数量/格式不符或提示词过长，请检查后重试'
-    } else if (raw === 'SystemBusy') {
-      error = '即梦服务繁忙，请稍后重试'
+    return {
+      status: 'failed',
+      error: formatJimengHistoryFailureMessage(historyData, '即梦视频生成失败'),
     }
-    return { status: 'failed', error }
   }
 
   if (code === 10 || code === 50) {

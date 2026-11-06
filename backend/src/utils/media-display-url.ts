@@ -2,7 +2,7 @@
  * 页面展示用媒体 URL — 默认 OSS；LOCAL_MEDIA_PREFER_DAYS>0 时近 N 天本地优先
  */
 import fs from 'fs'
-import { isOssConfigured, lookupOssObjectKey, signOssObjectKey } from './oss-upload.js'
+import { isOssConfigured, lookupOssObjectKey, resignOssPublicUrl, signOssObjectKey } from './oss-upload.js'
 import { getAbsolutePath } from './storage.js'
 
 /** 本地热数据保留天数（0 = 始终 OSS，适合线上部署） */
@@ -33,7 +33,10 @@ export function shouldPreferLocalStaticPath(staticPath: string): boolean {
 export function resolveDisplayMediaUrl(raw: string | null | undefined): string | null {
   const path = normalizeStaticPath(String(raw || ''))
   if (!path) return null
-  if (path.startsWith('http://') || path.startsWith('https://')) return path
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    const resigned = resignOssPublicUrl(path)
+    return resigned || path
+  }
 
   if (path.startsWith('static/')) {
     if (shouldPreferLocalStaticPath(path)) {

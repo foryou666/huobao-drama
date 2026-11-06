@@ -17,8 +17,8 @@ export function shouldSendSeedanceAspectRatioField(baseUrl?: string | null): boo
 
 /**
  * 规范化上游 ratio。
- * 用户选了 9:16 / 16:9 等固定比例时必须原样下发（通道2 竖屏被强制 adaptive 会跟参考图变成横屏）。
- * 仅在未指定或显式 adaptive 时用 adaptive（有参考素材时跟主素材画幅）。
+ * - 纯文生 / 图生：用户选的 9:16、16:9 等固定比例原样下发。
+ * - 含参考视频（易被上游判为视频编辑）：调用方应传入 adaptive；编辑任务强制跟源视频画幅。
  */
 export function normalizeSeedanceRatio(
   aspectRatio?: string | null,

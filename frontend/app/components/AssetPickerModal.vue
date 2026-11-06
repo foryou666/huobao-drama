@@ -1,5 +1,6 @@
 <template>
-  <div v-if="open" class="asset-picker-overlay" @click.self="close">
+  <Teleport to="body">
+    <div v-if="open" class="asset-picker-overlay" @click.self="close">
     <div class="asset-picker-dialog card">
       <div class="asset-picker-head">
         <div>
@@ -64,6 +65,7 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script setup>

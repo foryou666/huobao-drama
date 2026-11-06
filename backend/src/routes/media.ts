@@ -1,7 +1,11 @@
 import { Hono } from 'hono'
 import path from 'path'
 import { Readable } from 'stream'
-import { success, badRequest, notFound, serverError } from '../utils/response.js'
+import { eq } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
+import { success, badRequest, notFound, serverError, forbidden } from '../utils/response.js'
+import { getAuthUser } from '../middleware/auth.js'
+import { userCanAccessGeneration } from '../services/drama-shares.js'
 import { resolveDisplayMediaUrl, resolveDisplayMediaUrls } from '../utils/media-display-url.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
 import {
@@ -15,6 +19,15 @@ import {
 } from '../utils/media-download.js'
 
 const app = new Hono()
+
+function assertVideoDownloadAccess(c: any, id: number) {
+  const user = getAuthUser(c)
+  const [row] = db.select().from(schema.videoGenerations)
+    .where(eq(schema.videoGenerations.id, id)).all()
+  if (!row || row.deletedAt) return { error: notFound(c, 'file not found') as any }
+  if (!userCanAccessGeneration(row, user)) return { error: forbidden(c, '无权下载该视频') as any }
+  return { row }
+}
 
 /** GET /media/url?path=static/characters/xxx.png */
 app.get('/url', (c) => {
@@ -92,6 +105,8 @@ app.get('/download-video/:id/link', async (c) => {
   try {
     const id = Number(c.req.param('id'))
     if (!Number.isFinite(id) || id <= 0) return badRequest(c, 'invalid id')
+    const access = assertVideoDownloadAccess(c, id)
+    if (access.error) return access.error
     const filename = sanitizeDownloadFilename(c.req.query('filename') || '', `video_${id}.mp4`)
     const link = await resolveVideoGenerationDownloadLink(id, filename)
     if (!link) return notFound(c, 'file not found')
@@ -108,6 +123,8 @@ app.get('/download-video/:id', async (c) => {
   try {
     const id = Number(c.req.param('id'))
     if (!Number.isFinite(id) || id <= 0) return badRequest(c, 'invalid id')
+    const access = assertVideoDownloadAccess(c, id)
+    if (access.error) return access.error
     const filename = sanitizeDownloadFilename(c.req.query('filename') || '', `video_${id}.mp4`)
     const { stream, contentType } = await openVideoGenerationReadStream(id)
     const webStream = Readable.toWeb(stream) as ReadableStream

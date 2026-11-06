@@ -2,6 +2,7 @@ import { desc, eq, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import type { AuthUser } from '../middleware/auth.js'
+import { publicizeUpstreamModelCopy } from '../constants/blobdraw.js'
 
 export interface ActivityInput {
   action: string
@@ -153,11 +154,14 @@ export function formatActivityLogRow(
   const meta = row.metadata ? JSON.parse(row.metadata) : null
   const u = userMap.get(row.userId)
   const refundInfo = resolveActivityRefund(meta, refundByChargeId || new Map())
-  let summary = enrichActivitySummary(row.summary, userMap, row)
+  let summary = publicizeUpstreamModelCopy(enrichActivitySummary(row.summary, userMap, row) || '')
   if ((refundInfo.refunded || refundInfo.refund_partial) && summary && !/已退款|部分退款/.test(summary)) {
     summary = `${summary}（${refundInfo.refunded ? '已退款' : '部分退款'}）`
   } else if ((refundInfo.refunded || refundInfo.refund_partial) && !summary) {
     summary = refundInfo.refunded ? '已退款' : '部分退款'
+  }
+  if (meta && typeof meta === 'object' && meta.model != null) {
+    meta.model = publicizeUpstreamModelCopy(String(meta.model))
   }
   return {
     id: row.id,

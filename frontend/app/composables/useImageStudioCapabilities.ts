@@ -137,10 +137,11 @@ export function applyImageStudioCapabilitiesToComposer(
 ) {
   if (caps.max_reference_images) refs.maxImages.value = Number(caps.max_reference_images)
   refs.supportsReference.value = caps.supports_reference !== false
-  const models = Array.isArray(caps.models) && caps.models.length
+  const models = (Array.isArray(caps.models) && caps.models.length
     ? caps.models.map(String)
     : [...defaults.modelOptions]
-  refs.modelOptions.value = models
+  ).filter(id => !/dream5\.0|seedream-5\.0-pro/i.test(id))
+  refs.modelOptions.value = models.length ? models : [...defaults.modelOptions]
   refs.selectedModel.value = defaults.resolveModel(models)
 
   if (refs.resolutionOptions && refs.selectedResolution) {

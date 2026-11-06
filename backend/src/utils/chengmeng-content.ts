@@ -34,6 +34,7 @@ export async function resolveChengmengMediaUrl(
   const raw = String(value || '').trim()
   if (!raw) return null
   if (raw.startsWith('http://') || raw.startsWith('https://')) return raw
+  if (/^asset:\/\//i.test(raw)) return raw
 
   const staticPath = normalizeStaticPath(raw)
   if (staticPath) {

@@ -85,6 +85,8 @@ function patchHtmlFiles(dir, assets) {
   let patched = 0
   for (const name of listAssetDir(dir)) {
     if (name === 'director-3d') continue
+    // 闸门页必须是纯静态 HTML，禁止被改写成 Nuxt SPA 壳
+    if (name === 'go-canvas.html') continue
     const full = path.join(dir, name)
     if (name.endsWith('.html')) {
       const html = readFileSync(full, 'utf8')
@@ -111,6 +113,35 @@ const directorDeskTarget = path.join(target, 'director-3d')
 if (existsSync(directorDeskPublic)) {
   cpSync(directorDeskPublic, directorDeskTarget, { recursive: true })
   console.log(`Copied 3D director desk -> ${directorDeskTarget}`)
+}
+
+// Nuxt generate 在 ssr:false 时不一定带上 public 大资源；首页演示素材显式拷入 dist
+const homeDemosPublic = path.join(root, 'public', 'home-demos')
+const homeDemosTarget = path.join(target, 'home-demos')
+if (existsSync(homeDemosPublic)) {
+  cpSync(homeDemosPublic, homeDemosTarget, { recursive: true })
+  console.log(`Copied home demos -> ${homeDemosTarget}`)
+}
+
+const weddingShowcasePublic = path.join(root, 'public', 'wedding-showcase')
+const weddingShowcaseTarget = path.join(target, 'wedding-showcase')
+if (existsSync(weddingShowcasePublic)) {
+  cpSync(weddingShowcasePublic, weddingShowcaseTarget, { recursive: true })
+  console.log(`Copied wedding showcase -> ${weddingShowcaseTarget}`)
+}
+
+// 课程示例图（如 /course/day4/*.jpg）同样需显式拷贝
+const coursePublic = path.join(root, 'public', 'course')
+const courseTarget = path.join(target, 'course')
+if (existsSync(coursePublic)) {
+  cpSync(coursePublic, courseTarget, { recursive: true })
+  console.log(`Copied course assets -> ${courseTarget}`)
+}
+
+for (const name of ['favicon.png', 'huobao-logo.png', 'go-canvas.html']) {
+  const from = path.join(root, 'public', name)
+  const to = path.join(target, name)
+  if (existsSync(from)) cpSync(from, to)
 }
 
 console.log(`Synced ${source} -> ${target}`)

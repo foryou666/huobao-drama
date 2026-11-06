@@ -19,6 +19,7 @@ import { resolveSceneImageUrl, listSceneImages } from './scene-image-variants.js
 import { resolvePropImageUrl } from './prop-image-variants.js'
 import { parseVoiceRefs, formatVoicePromptLabel, voiceRefFromAsset, MAX_VOICE_REFS } from './voice-refs.js'
 import { isCertifiedPortraitImage } from './portrait-status.js'
+import { resolveStaticPathFromOssUrl } from './media-url.js'
 
 export {
   validatePromptImageRefs,
@@ -335,6 +336,21 @@ export function buildStudioPromptAudioHeader(voiceRefs, preservedLabels, max = M
       return buildPromptAudioSnippet(audioIndex, label)
     })
     .join('，') + '。'
+}
+
+/** 提示词中补全缺失的 @视频N（与后端 ensureJimengOmniMentions 一致） */
+export function appendMissingPromptVideoMentions(prompt, videoCount) {
+  const count = Number(videoCount) || 0
+  if (count <= 0) return String(prompt || '')
+  const text = String(prompt || '')
+  const missing = []
+  for (let i = 1; i <= count; i++) {
+    const re = new RegExp(`@?(?:视频|video)\\s*${i}(?!\\d)`, 'i')
+    if (!re.test(text)) missing.push(`@视频${i}`)
+  }
+  if (!missing.length) return text
+  const body = text.trim()
+  return body ? `${missing.join(' ')} ${body}` : missing.join(' ')
 }
 
 /** 按上传顺序生成「视频1是A，视频2是B。」前缀（VIP 等 @视频N） */
@@ -655,17 +671,16 @@ export function buildStudioContentRefs(binding, prompt, chars, scenes, props, up
       || item.tagLabel
       || item.label
       || `参考图${index + 1}`,
+    source: item.ref?.source || (item.kind === 'upload' ? 'reference' : undefined),
   }))
 
   const videoRefs = (uploadedVideoRefs || [])
     .map((item, index) => {
-      const oss = String(item?.ossUrl || '').trim()
-      const path = normalizeStripPath(item?.path)
-      const url = (oss.startsWith('http://') || oss.startsWith('https://')) ? oss : path
-      if (!url) return null
+      const path = resolveStaticPathFromOssUrl(normalizeStripPath(item?.path))
+      if (!path) return null
       return {
         type: 'video',
-        url,
+        url: path,
         role: 'reference_video',
         label: item.label || `参考视频${index + 1}`,
       }
@@ -680,6 +695,42 @@ export function buildStudioContentRefs(binding, prompt, chars, scenes, props, up
   const audioRefs = fullRefs.filter(ref => ref.type !== 'image')
 
   return { prompt: finalPrompt, contentRefs: [...imageRefs, ...videoRefs, ...audioRefs] }
+}
+
+/** 从 ledger 条目还原 content_refs（OSS URL → static/），供通道4 重试 */
+export function buildLedgerRetryContentRefs(item) {
+  const refs = []
+  const seen = new Set()
+  const push = (type, rawUrl, label) => {
+    const url = resolveStaticPathFromOssUrl(normalizeStripPath(rawUrl))
+    if (!url || seen.has(`${type}:${url}`)) return
+    seen.add(`${type}:${url}`)
+    refs.push({ type, url, label })
+  }
+
+  for (const [idx, ref] of (item?.reference_images || []).entries()) {
+    push('image', ref.path, ref.label || `参考图${idx + 1}`)
+  }
+  for (const [idx, ref] of (item?.reference_videos || []).entries()) {
+    push('video', ref.path || ref.url, ref.label || `参考视频${idx + 1}`)
+  }
+
+  const payloadRaw = item?.reference_payload || item?.referencePayload
+  if (payloadRaw) {
+    try {
+      const parsed = typeof payloadRaw === 'string' ? JSON.parse(payloadRaw) : payloadRaw
+      if (Array.isArray(parsed)) {
+        for (const ref of parsed) {
+          const raw = ref?.url || ref?.path
+          if (ref?.type === 'video' && raw && !String(raw).includes('jimeng-s25-discount-ref')) {
+            push('video', raw, ref.label)
+          }
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  return refs
 }
 
 export function validateStudioPrompt(prompt, binding, chars, scenes, props = [], uploadedRefs = []) {
@@ -886,7 +937,6 @@ export function toggleCharacterImageRef(binding, charId, url, char) {
   if (!normalized) return
   const primary = normalizeStripPath(resolveCharacterImageUrl(char, {}))
   let list = normalizeCharacterImageRefList(refs[charId])
-  if (!list.length && primary) list = [primary]
 
   const idx = list.indexOf(normalized)
   if (idx >= 0) {
@@ -1023,6 +1073,48 @@ function entityPathsIncludePath(entityPaths, path) {
   return false
 }
 
+/** 复用时严格按完整路径匹配，避免本地上传仅因文件名相同被误绑到项目素材 */
+function entityPathsIncludeExactPath(entityPaths, path) {
+  const norm = normalizeStripPath(path)
+  if (!norm) return false
+  for (const entityPath of entityPaths) {
+    if (normalizeStripPath(entityPath) === norm) return true
+  }
+  return false
+}
+
+function isPathExactOnMatchedEntity(path, matched, chars, scenes, props) {
+  if (!matched) return false
+  if (matched.source === 'character' && matched.charId != null) {
+    const char = (chars || []).find(entry => entry.id === matched.charId)
+    return entityPathsIncludeExactPath(collectStudioEntityImagePaths(char, 'character'), path)
+  }
+  if (matched.source === 'scene' && matched.sceneId != null) {
+    const scene = (scenes || []).find(entry => entry.id === matched.sceneId)
+    return entityPathsIncludeExactPath(collectStudioEntityImagePaths(scene, 'scene'), path)
+  }
+  if (matched.source === 'prop' && matched.propId != null) {
+    const prop = (props || []).find(entry => entry.id === matched.propId)
+    return entityPathsIncludeExactPath(collectStudioEntityImagePaths(prop, 'prop'), path)
+  }
+  return false
+}
+
+function shouldRestoreRefAsUpload(path, matched, label, ref, chars, scenes, props) {
+  if (isLikelyUserUploadPath(path)) return true
+  if (!matched) return true
+  if (isPathExactOnMatchedEntity(path, matched, chars, scenes, props)) return false
+  const genericLabel = isGenericReuseLabel(label) && isGenericReuseLabel(ref?.label)
+  if (genericLabel) return true
+  if (label && !isGenericReuseLabel(label)) return false
+  return true
+}
+
+function isLikelyUserUploadPath(path) {
+  const norm = normalizeStripPath(path)
+  return !!norm && (norm.includes('/uploads/') || norm.startsWith('uploads/'))
+}
+
 function buildStudioLabelCandidates(chars, scenes, props) {
   const candidates = []
   for (const char of chars || []) {
@@ -1099,21 +1191,21 @@ function matchStudioEntityByPath(path, chars, scenes, props, usedKeys) {
   for (const char of chars || []) {
     const key = characterStripKey(char.id, norm)
     if (usedKeys?.has(key)) continue
-    if (entityPathsIncludePath(collectStudioEntityImagePaths(char, 'character'), norm)) {
+    if (entityPathsIncludeExactPath(collectStudioEntityImagePaths(char, 'character'), norm)) {
       return { key, source: 'character', charId: char.id, path: norm }
     }
   }
   for (const prop of props || []) {
     const key = `prop:${prop.id}`
     if (usedKeys?.has(key)) continue
-    if (entityPathsIncludePath(collectStudioEntityImagePaths(prop, 'prop'), norm)) {
+    if (entityPathsIncludeExactPath(collectStudioEntityImagePaths(prop, 'prop'), norm)) {
       return { key, source: 'prop', propId: prop.id }
     }
   }
   for (const scene of scenes || []) {
     const key = `scene:${scene.id}`
     if (usedKeys?.has(key)) continue
-    if (entityPathsIncludePath(collectStudioEntityImagePaths(scene, 'scene'), norm)) {
+    if (entityPathsIncludeExactPath(collectStudioEntityImagePaths(scene, 'scene'), norm)) {
       return { key, source: 'scene', sceneId: scene.id }
     }
   }
@@ -1124,9 +1216,9 @@ function collectImageRefsFromVideoItem(item) {
   if (Array.isArray(item?.reference_images) && item.reference_images.length) {
     return item.reference_images
       .map(ref => ({
-        path: ref?.path || ref?.url || ref?.display_url,
+        path: ref?.path || ref?.url,
         label: ref?.label || null,
-        display_url: ref?.display_url || null,
+        display_url: ref?.display_url || ref?.displayUrl || null,
       }))
       .filter(ref => ref.path)
   }
@@ -1221,15 +1313,23 @@ export function restoreStudioBindingsFromVideoItem(item, binding, chars, scenes,
     if (!path) continue
 
     const label = resolveReuseRefLabel(ref, idx, labelByIndex)
-    // 优先按路径匹配，保证与历史 content_refs 顺序一致；同一角色多图可并存
+    // 优先按完整路径匹配；本地上传（参考图N 等通用标签）严格保留历史路径，不误绑项目素材
     let matched = matchStudioEntityByPath(path, chars, scenes, props, usedKeys)
-    if (!matched && label) {
+    if (!matched && label && !isGenericReuseLabel(label)) {
       matched = findCandidateForPromptLabel(label, candidates, usedKeys)
     }
 
+    if (shouldRestoreRefAsUpload(path, matched, label, ref, chars, scenes, props)) {
+      if (typeof addUpload === 'function' && !/^asset:\/\//i.test(path)) {
+        addUpload(path, { label: label || ref?.label || null, preview: ref.display_url || null })
+        stripOrderKeys.push(`upload:${normalizeStripPath(path)}`)
+      }
+      continue
+    }
+
     if (matched?.source === 'character' && matched.charId != null) {
-      // 路径匹配时 matched.path === 历史路径；按标签匹配时优先用角色当前图，避免旧路径失效
-      const bindPath = matched.path || path
+      const onEntity = isPathExactOnMatchedEntity(path, matched, chars, scenes, props)
+      const bindPath = onEntity ? path : (matched.path || path)
       const stripKey = characterStripKey(matched.charId, bindPath)
       usedKeys.add(matched.key)
       usedKeys.add(stripKey)
@@ -1241,7 +1341,7 @@ export function restoreStudioBindingsFromVideoItem(item, binding, chars, scenes,
       if (!(getBindingSceneIds(binding).includes(matched.sceneId))) {
         bindScene(binding, matched.sceneId, scenes)
       }
-      const onEntity = entityPathsIncludePath(collectStudioEntityImagePaths(scene, 'scene'), path)
+      const onEntity = isPathExactOnMatchedEntity(path, matched, chars, scenes, props)
       const bindPath = onEntity
         ? path
         : (normalizeStripPath(resolveSceneImageUrl(scene, 'hero') || resolveSceneStripPath(scene)) || path)
@@ -1251,15 +1351,12 @@ export function restoreStudioBindingsFromVideoItem(item, binding, chars, scenes,
       usedKeys.add(matched.key)
       bindProp(binding, matched.propId, props)
       const prop = (props || []).find(entry => entry.id === matched.propId)
-      const onEntity = entityPathsIncludePath(collectStudioEntityImagePaths(prop, 'prop'), path)
+      const onEntity = isPathExactOnMatchedEntity(path, matched, chars, scenes, props)
       const bindPath = onEntity
         ? path
         : (normalizeStripPath(resolvePropImageUrl(prop, {})) || path)
       setPropImageRef(binding, matched.propId, bindPath, prop)
       stripOrderKeys.push(`prop:${matched.propId}`)
-    } else if (typeof addUpload === 'function') {
-      addUpload(path, { label: label || null, preview: ref.display_url || null })
-      stripOrderKeys.push(`upload:${normalizeStripPath(path)}`)
     }
   }
 

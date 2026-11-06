@@ -308,7 +308,7 @@ function goBack() {
     navigateTo(`/drama/${dramaId.value}`)
     return
   }
-  navigateTo('/')
+  navigateTo('/projects')
 }
 
 async function applyCaptureToStoryboard(captures) {

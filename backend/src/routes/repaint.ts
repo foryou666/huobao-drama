@@ -6,7 +6,7 @@ import { success, badRequest, notFound, created, now } from '../utils/response.j
 import { saveUploadedFile } from '../utils/storage.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
 import { resolveMediaFilePath } from '../utils/media-path.js'
-import { getAuthUser, requireAdmin } from '../middleware/auth.js'
+import { getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
 import { ensureUserInDefaultTeam } from '../services/teams.js'
@@ -23,14 +23,14 @@ import {
 } from '../services/repaint-segments.js'
 import { mergeRepaintJobSegments } from '../services/repaint-merge.js'
 import { generateVideo } from '../services/video-generation.js'
+import { downloadViralSource } from '../services/viral-remake.js'
+import { parseShareUrl } from '../services/vidtidy-client.js'
 import { tryChargeUser, tryRefundCharge } from '../utils/credit-charge.js'
 import { getDramaImageAspectRatio } from '../utils/image-size.js'
 import { chengmengModelCreditAction } from '../constants/chengmeng.js'
 import type { VideoContentRef } from '../utils/seedance-content.js'
 
 const app = new Hono()
-
-app.use('/*', requireAdmin)
 
 const MAX_SOURCE_DURATION_SEC = 300
 
@@ -124,15 +124,71 @@ app.get('/', (c) => {
   return success(c, { items: rows.map(formatJob) })
 })
 
-// POST /repaint — 上传原片并创建任务
+async function createRepaintJobFromSource(opts: {
+  user: ReturnType<typeof getAuthUser>
+  teamId: number | null
+  sourcePath: string
+  title: string
+}) {
+  const duration = await probeVideoDuration(opts.sourcePath)
+  if (duration <= 0) throw new Error('无法读取视频时长，请确认文件有效或换一条链接')
+  if (duration > MAX_SOURCE_DURATION_SEC) {
+    throw new Error(`原片时长不能超过 ${MAX_SOURCE_DURATION_SEC / 60} 分钟（当前 ${Math.ceil(duration)} 秒）`)
+  }
+  const { dramaId, episodeId, ts } = createRepaintDrama(opts.user.id, opts.teamId, `转绘 · ${opts.title}`)
+  const res = db.insert(schema.videoRepaintJobs).values({
+    title: opts.title,
+    dramaId,
+    episodeId,
+    userId: opts.user.id,
+    teamId: opts.teamId,
+    status: 'uploaded',
+    stage: 'upload',
+    sourceVideoPath: opts.sourcePath,
+    sourceDuration: duration,
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  const jobId = Number(res.lastInsertRowid)
+  logActivity(opts.user, {
+    action: 'repaint.create',
+    summary: `创建视频转绘：${opts.title}`,
+    resourceType: 'repaint_job',
+    resourceId: jobId,
+    dramaId,
+  })
+  const [createdJob] = db.select().from(schema.videoRepaintJobs)
+    .where(eq(schema.videoRepaintJobs.id, jobId)).all()
+  return createdJob
+}
+
+// POST /repaint — 上传原片或抖音链接并创建任务
 app.post('/', async (c) => {
   const user = getAuthUser(c)
   let teamId = resolveActiveTeamId(c, user)
   if (teamId == null) teamId = ensureUserInDefaultTeam(user.id)
 
+  const contentType = String(c.req.header('content-type') || '').toLowerCase()
+  if (contentType.includes('application/json')) {
+    const json = await c.req.json().catch(() => ({}))
+    const shareUrl = String(json.url || json.share_url || '').trim()
+    if (!shareUrl) return badRequest(c, '请粘贴抖音分享链接')
+    try {
+      const parsed = await parseShareUrl(shareUrl)
+      const remoteUrl = String(parsed.data.url || '').trim()
+      if (!remoteUrl) return badRequest(c, '未解析到视频地址')
+      const title = String(json.title || parsed.data.title || parsed.data.desc || '长视频复刻').trim().slice(0, 120)
+      const sourcePath = await downloadViralSource(remoteUrl)
+      const job = await createRepaintJobFromSource({ user, teamId, sourcePath, title: title || '长视频复刻' })
+      return created(c, formatJob(job))
+    } catch (err: any) {
+      return badRequest(c, err?.message || '解析抖音链接失败')
+    }
+  }
+
   const body = await c.req.parseBody()
   const file = body['file']
-  if (!file || !(file instanceof File)) return badRequest(c, '请上传视频文件')
+  if (!file || !(file instanceof File)) return badRequest(c, '请上传视频文件，或改用抖音链接')
 
   const mime = String(file.type || '').toLowerCase()
   const lowerName = String(file.name || '').toLowerCase()
@@ -149,41 +205,12 @@ app.post('/', async (c) => {
 
   const buffer = await file.arrayBuffer()
   const path = await saveUploadedFile(buffer, 'uploads/repaint', file.name)
-  const duration = await probeVideoDuration(path)
-  if (duration <= 0) return badRequest(c, '无法读取视频时长，请确认文件有效')
-  if (duration > MAX_SOURCE_DURATION_SEC) {
-    return badRequest(c, `原片时长不能超过 ${MAX_SOURCE_DURATION_SEC / 60} 分钟（当前 ${Math.ceil(duration)} 秒）`)
+  try {
+    const job = await createRepaintJobFromSource({ user, teamId, sourcePath: path, title })
+    return created(c, formatJob(job))
+  } catch (err: any) {
+    return badRequest(c, err?.message || '创建转绘任务失败')
   }
-
-  const { dramaId, episodeId, ts } = createRepaintDrama(user.id, teamId, `转绘 · ${title}`)
-
-  const res = db.insert(schema.videoRepaintJobs).values({
-    title,
-    dramaId,
-    episodeId,
-    userId: user.id,
-    teamId,
-    status: 'uploaded',
-    stage: 'upload',
-    sourceVideoPath: path,
-    sourceDuration: duration,
-    createdAt: ts,
-    updatedAt: ts,
-  }).run()
-
-  const jobId = Number(res.lastInsertRowid)
-  logActivity(user, {
-    action: 'repaint.create',
-    summary: `创建视频转绘：${title}`,
-    resourceType: 'repaint_job',
-    resourceId: jobId,
-    dramaId,
-  })
-
-  const [createdJob] = db.select().from(schema.videoRepaintJobs)
-    .where(eq(schema.videoRepaintJobs.id, jobId)).all()
-
-  return created(c, formatJob(createdJob))
 })
 
 // GET /repaint/:id

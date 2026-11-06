@@ -1,0 +1,24 @@
+{
+  "name": "影光工场",
+  "name_zh": "影光工场",
+  "name_en": "Yingguang Studio",
+  "description": "AI short-drama video factory for WorkBuddy — authorize once, then create, generate, and poll in chat.",
+  "description_zh": "影光工场短剧视频工厂：一键授权后，在对话里用自然语言创建会话、上传素材、生成视频/图片，并回链工作室画布。",
+  "description_en": "Yingguang Studio video factory: authorize once, then create sessions, upload refs, generate video/image, and open studio canvas links.",
+  "source": "yingguang-drama",
+  "type": "mcp",
+  "version": "1.1.0",
+  "minWorkbuddyVersion": "4.24.0",
+  "examples_zh": [
+    "帮我在影光工场生一个竖屏动漫开场视频",
+    "上传这张参考图，做一条 9:16 短剧片头",
+    "查一下刚才会话的生成进度，完成后给我成片和画布链接",
+    "换一个新项目再生成一段都市情感短剧"
+  ],
+  "examples_en": [
+    "Generate a vertical anime opening video in Yingguang",
+    "Upload this reference and make a 9:16 short-drama intro",
+    "Check my session progress and give me the video plus canvas link",
+    "Switch to a new project and generate an urban romance short"
+  ]
+}

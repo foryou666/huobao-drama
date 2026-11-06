@@ -1,0 +1,278 @@
+{
+  "ok": true,
+  "drama": {
+    "id": 35,
+    "title": "动物群里混进一个人"
+  },
+  "results": [
+    {
+      "image_id": 3855,
+      "name": "光影参考·纯光效-01",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 530,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 530,
+        "entity_label": "光影参考·纯光效-01",
+        "image_path": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3856,
+      "name": "光影参考·纯光效-02",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 531,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 531,
+        "entity_label": "光影参考·纯光效-02",
+        "image_path": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3857,
+      "name": "光影参考·纯光效-03",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 532,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 532,
+        "entity_label": "光影参考·纯光效-03",
+        "image_path": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3858,
+      "name": "光影参考·纯光效-04",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 533,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 533,
+        "entity_label": "光影参考·纯光效-04",
+        "image_path": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3859,
+      "name": "光影参考·纯光效-05",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 534,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 534,
+        "entity_label": "光影参考·纯光效-05",
+        "image_path": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3860,
+      "name": "光影参考·纯光效-06",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 535,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 535,
+        "entity_label": "光影参考·纯光效-06",
+        "image_path": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3861,
+      "name": "光影参考·纯光效-07",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 536,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 536,
+        "entity_label": "光影参考·纯光效-07",
+        "image_path": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    },
+    {
+      "image_id": 3862,
+      "name": "光影参考·纯光效-08",
+      "http_status": 200,
+      "ok": true,
+      "prop_id": 537,
+      "created_entity": true,
+      "message": "success",
+      "data": {
+        "entity_type": "prop",
+        "entity_id": 537,
+        "entity_label": "光影参考·纯光效-08",
+        "image_path": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png",
+        "created_entity": true,
+        "group_id": "hero",
+        "group_label": "主图"
+      }
+    }
+  ],
+  "props": [
+    {
+      "id": 530,
+      "name": "光影参考·纯光效-01",
+      "image_url": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png",
+      "local_path": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png"
+    },
+    {
+      "id": 531,
+      "name": "光影参考·纯光效-02",
+      "image_url": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png",
+      "local_path": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png"
+    },
+    {
+      "id": 532,
+      "name": "光影参考·纯光效-03",
+      "image_url": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png",
+      "local_path": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png"
+    },
+    {
+      "id": 533,
+      "name": "光影参考·纯光效-04",
+      "image_url": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png",
+      "local_path": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png"
+    },
+    {
+      "id": 534,
+      "name": "光影参考·纯光效-05",
+      "image_url": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png",
+      "local_path": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png"
+    },
+    {
+      "id": 535,
+      "name": "光影参考·纯光效-06",
+      "image_url": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png",
+      "local_path": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png"
+    },
+    {
+      "id": 536,
+      "name": "光影参考·纯光效-07",
+      "image_url": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png",
+      "local_path": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png"
+    },
+    {
+      "id": 537,
+      "name": "光影参考·纯光效-08",
+      "image_url": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png",
+      "local_path": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png"
+    }
+  ],
+  "assets": [
+    {
+      "id": 10721,
+      "name": "光影参考·纯光效-01",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 530,
+      "url": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png",
+      "local_path": "static/images/d516b024-a194-4dca-bce2-f2a6f9519822.png"
+    },
+    {
+      "id": 10722,
+      "name": "光影参考·纯光效-02",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 531,
+      "url": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png",
+      "local_path": "static/images/15b7032b-bf3a-4224-b0f3-4c28f7fcebc6.png"
+    },
+    {
+      "id": 10723,
+      "name": "光影参考·纯光效-03",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 532,
+      "url": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png",
+      "local_path": "static/images/4bc38058-37ec-4cbc-968f-888cc1a67e0b.png"
+    },
+    {
+      "id": 10724,
+      "name": "光影参考·纯光效-04",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 533,
+      "url": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png",
+      "local_path": "static/images/99baa3ab-734e-4a14-be55-18d84f85036e.png"
+    },
+    {
+      "id": 10725,
+      "name": "光影参考·纯光效-05",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 534,
+      "url": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png",
+      "local_path": "static/images/4a67cf1d-89d8-4466-9509-d98c3e904190.png"
+    },
+    {
+      "id": 10726,
+      "name": "光影参考·纯光效-06",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 535,
+      "url": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png",
+      "local_path": "static/images/267b93cf-a106-4d58-8f7b-4bea7add5315.png"
+    },
+    {
+      "id": 10727,
+      "name": "光影参考·纯光效-07",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 536,
+      "url": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png",
+      "local_path": "static/images/96436bfd-29d2-4933-a901-f1dcfc493bbc.png"
+    },
+    {
+      "id": 10728,
+      "name": "光影参考·纯光效-08",
+      "type": "prop",
+      "source_type": "prop",
+      "source_id": 537,
+      "url": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png",
+      "local_path": "static/images/37ad7ad0-65ea-4395-bf06-5124cbe31759.png"
+    }
+  ],
+  "softDeleted": 8
+}

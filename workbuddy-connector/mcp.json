@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "yingguang-drama": {
+      "type": "streamableHttp",
+      "url": "https://ai.weikuaiche.cn/api/v1/mcp",
+      "timeout": 30000
+    }
+  }
+}

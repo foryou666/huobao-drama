@@ -21,6 +21,7 @@ import {
   type RunningHubEmotionVector,
 } from '../services/runninghub-indextts2.js'
 import { resolveStudioTtsVoice } from '../services/tts-studio.js'
+import { deleteTtsGenerationRow, tryChargeTtsGeneration } from '../services/tts-credits.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -257,12 +258,24 @@ app.post('/', async (c) => {
   }).run()
   const id = Number(insert.lastInsertRowid)
 
+  const billed = tryChargeTtsGeneration(c, {
+    ttsId: id,
+    text,
+    dramaId: body.drama_id != null ? Number(body.drama_id) || null : null,
+  })
+  if (billed.error) {
+    deleteTtsGenerationRow(id)
+    return billed.error
+  }
+
   logActivity(user, {
     action: 'tts.runninghub.generate',
     summary: 'RunningHub IndexTTS2 配音',
     resourceType: 'tts_studio',
     resourceId: id,
     dramaId: body.drama_id != null ? Number(body.drama_id) || undefined : undefined,
+    creditCost: billed.charge?.cost,
+    transactionId: billed.charge?.transactionId,
     metadata: {
       voice_name: resolved.voiceName,
       provider: RUNNINGHUB_TTS_PROVIDER,

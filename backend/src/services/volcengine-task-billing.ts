@@ -1,7 +1,7 @@
 /**
  * 通道2：火山账单实付匹配 + 本站积分扣费解析
  */
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import {
   fetchVolcengineBillDetails,
@@ -210,39 +210,27 @@ export function matchVolcengineBillToTask(
   }
 }
 
-export function resolveSiteCreditCharge(creditTransactionId?: number | null) {
-  const empty = {
-    site_credits: null as number | null,
-    site_credits_refunded: false,
-    site_credits_net: null as number | null,
-    site_credits_note: null as string | null,
-  }
-  const txId = Number(creditTransactionId)
-  if (!Number.isFinite(txId) || txId <= 0) {
-    return { ...empty, site_credits_note: '非本站提交或未扣费' }
-  }
+export type SiteCreditCharge = {
+  site_credits: number | null
+  site_credits_refunded: boolean
+  site_credits_net: number | null
+  site_credits_note: string | null
+}
 
-  const charge = db.select()
-    .from(schema.creditTransactions)
-    .where(eq(schema.creditTransactions.id, txId))
-    .all()[0]
-  if (!charge) {
-    return { ...empty, site_credits_note: `扣费记录 #${txId} 不存在` }
-  }
+const EMPTY_SITE_CREDIT: SiteCreditCharge = {
+  site_credits: null,
+  site_credits_refunded: false,
+  site_credits_net: null,
+  site_credits_note: null,
+}
 
-  const chargeAmount = Math.abs(Number(charge.amount) || 0)
-  let refundAmount = 0
-  for (const tx of db.select().from(schema.creditTransactions).all()) {
-    if (tx.type !== 'refund' || !tx.metadata) continue
-    try {
-      const meta = JSON.parse(tx.metadata)
-      if (Number(meta.charge_tx_id) === txId) {
-        refundAmount = Math.abs(Number(tx.amount) || 0)
-        break
-      }
-    } catch { /* ignore */ }
-  }
+const CHARGE_IN_CHUNK = 400
 
+function emptySiteCredit(note: string): SiteCreditCharge {
+  return { ...EMPTY_SITE_CREDIT, site_credits_note: note }
+}
+
+function siteCreditFromCharge(chargeAmount: number, refundAmount: number): SiteCreditCharge {
   const net = Math.max(0, chargeAmount - refundAmount)
   return {
     site_credits: chargeAmount,
@@ -252,4 +240,80 @@ export function resolveSiteCreditCharge(creditTransactionId?: number | null) {
       ? `已退 ${refundAmount} 积分（原扣 ${chargeAmount}）`
       : null,
   }
+}
+
+/** 按扣费 id 批量解析本站实收；退款只扫 type=refund 一次，禁止全表 .all() */
+export function resolveSiteCreditCharges(
+  creditTransactionIds: Array<number | null | undefined>,
+): Map<number, SiteCreditCharge> {
+  const result = new Map<number, SiteCreditCharge>()
+  const unique = [...new Set(
+    creditTransactionIds
+      .map(id => Number(id))
+      .filter(id => Number.isFinite(id) && id > 0),
+  )]
+  if (!unique.length) return result
+
+  const wanted = new Set(unique)
+  const charges: Array<{ id: number; amount: number }> = []
+  for (let i = 0; i < unique.length; i += CHARGE_IN_CHUNK) {
+    const chunk = unique.slice(i, i + CHARGE_IN_CHUNK)
+    charges.push(...db.select({
+      id: schema.creditTransactions.id,
+      amount: schema.creditTransactions.amount,
+    })
+      .from(schema.creditTransactions)
+      .where(inArray(schema.creditTransactions.id, chunk))
+      .all())
+  }
+  const chargeById = new Map(charges.map(row => [row.id, row]))
+
+  const refundByChargeId = new Map<number, number>()
+  const refunds = db.select({
+    amount: schema.creditTransactions.amount,
+    metadata: schema.creditTransactions.metadata,
+  })
+    .from(schema.creditTransactions)
+    .where(eq(schema.creditTransactions.type, 'refund'))
+    .all()
+  for (const tx of refunds) {
+    if (!tx.metadata) continue
+    try {
+      const chargeId = Number(JSON.parse(tx.metadata).charge_tx_id)
+      if (!wanted.has(chargeId)) continue
+      refundByChargeId.set(chargeId, Math.abs(Number(tx.amount) || 0))
+    } catch { /* ignore */ }
+  }
+
+  for (const txId of unique) {
+    const charge = chargeById.get(txId)
+    if (!charge) {
+      result.set(txId, emptySiteCredit(`扣费记录 #${txId} 不存在`))
+      continue
+    }
+    result.set(txId, siteCreditFromCharge(
+      Math.abs(Number(charge.amount) || 0),
+      refundByChargeId.get(txId) || 0,
+    ))
+  }
+  return result
+}
+
+export function siteCreditForTransaction(
+  creditTransactionId: number | null | undefined,
+  resolved: Map<number, SiteCreditCharge>,
+): SiteCreditCharge {
+  const txId = Number(creditTransactionId)
+  if (!Number.isFinite(txId) || txId <= 0) {
+    return emptySiteCredit('非本站提交或未扣费')
+  }
+  return resolved.get(txId) || emptySiteCredit(`扣费记录 #${txId} 不存在`)
+}
+
+export function resolveSiteCreditCharge(creditTransactionId?: number | null): SiteCreditCharge {
+  const txId = Number(creditTransactionId)
+  if (!Number.isFinite(txId) || txId <= 0) {
+    return emptySiteCredit('非本站提交或未扣费')
+  }
+  return siteCreditForTransaction(txId, resolveSiteCreditCharges([txId]))
 }

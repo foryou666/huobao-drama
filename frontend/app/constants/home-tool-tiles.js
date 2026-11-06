@@ -1,0 +1,73 @@
+/** 首页编辑器下方的大块工具导航 */
+export const HOME_TOOL_TILES = [
+  {
+    key: 'distribution',
+    to: '/distribution',
+    label: '全球发行',
+    desc: '上传成片，发行到国内和海外平台，并查看结算提现',
+    accent: '#38bdf8',
+  },
+  {
+    key: 'viral-remake',
+    to: '/tools/viral-remake',
+    label: '一键复刻视频',
+    desc: '贴链接换人复刻爆款，快速出片',
+    accent: '#fb7185',
+  },
+  {
+    key: 'infinite-canvas',
+    action: 'infinite-canvas',
+    label: '无限画布',
+    desc: '自由排布参考与分镜，灵感不落地就先画出来',
+    accent: '#22d3ee',
+  },
+  {
+    key: 'script-assistant',
+    to: '/script-assistant',
+    label: '剧本助手',
+    desc: '拆戏、改词、分镜思路与提示词润色',
+    accent: '#a78bfa',
+  },
+  {
+    key: 'tts',
+    to: '/tts/runninghub',
+    label: '旁白配音',
+    desc: '文本一键转旁白，适合解说与口播',
+    accent: '#4c9dff',
+  },
+  {
+    key: 'tts-ref',
+    to: '/tts/runninghub-ref',
+    label: '参考音色配音',
+    desc: '上传参考音色，更贴近角色声线',
+    accent: '#9b7bff',
+  },
+  {
+    key: 'music',
+    to: '/music',
+    label: '音乐生成通道一',
+    desc: '按情绪与风格生成 BGM',
+    accent: '#f472b6',
+  },
+  {
+    key: 'suno',
+    to: '/music/suno',
+    label: '音乐生成通道二',
+    desc: 'Suno 歌曲 / 配乐创作入口',
+    accent: '#fb7185',
+  },
+  {
+    key: 'upscale',
+    to: '/video-upscale',
+    label: '视频高清',
+    desc: '提升成片清晰度，适合交付前拉高画质',
+    accent: '#34d399',
+  },
+  {
+    key: 'subtitle-erase',
+    to: '/subtitle-erase',
+    label: '去字幕',
+    desc: '抹除画面字幕，便于二次剪辑',
+    accent: '#fbbf24',
+  },
+]

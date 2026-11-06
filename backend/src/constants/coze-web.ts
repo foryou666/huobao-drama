@@ -39,7 +39,7 @@ export const COZE_REF_LIMITS = {
 
 /** 本站按秒默认价（积分） */
 export const COZE_SEEDANCE_2_0_FAST_CREDITS_PER_SECOND = 50
-export const COZE_SEEDANCE_2_0_CREDITS_PER_SECOND = 65
+export const COZE_SEEDANCE_2_0_CREDITS_PER_SECOND = 70
 
 export function isCozeVideoModel(model?: string | null): boolean {
   return (COZE_ENABLED_VIDEO_MODELS as readonly string[]).includes(String(model || '').trim())

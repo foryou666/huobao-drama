@@ -2,7 +2,7 @@
   <div class="canvas-page">
     <header class="canvas-header">
       <div class="header-left">
-        <button type="button" class="btn btn-ghost btn-sm" @click="router.push('/canvas')">← 画布</button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="router.push('/')">← 项目</button>
         <div class="min-w-0">
           <h1 class="title">{{ board?.title || '生产线画布' }}</h1>
           <p class="dim meta">
@@ -34,6 +34,15 @@
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reloadAll">刷新</button>
         <button type="button" class="btn btn-sm" :disabled="syncing || !focusEpisodeId" @click="syncFromProject">
           {{ syncing ? '同步中…' : '同步本集' }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          :disabled="!focusEpisodeId"
+          title="用无限画布打开当前集（自动填充角色/场景/分镜）"
+          @click="openFocusInInfiniteCanvas"
+        >
+          无限画布打开本集
         </button>
         <button type="button" class="btn btn-sm" @click="addNote">便签</button>
         <button type="button" class="btn btn-sm btn-primary" :disabled="!dirty || saving" @click="saveLayout">
@@ -319,6 +328,7 @@ import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { canvasAPI } from '~/composables/useApi'
 import { useCanvasStudio } from '~/composables/useCanvasStudio'
 import { mediaDisplayUrl, prefetchMediaUrls } from '~/utils/media-url.js'
+import { openInfiniteCanvasWithEpisode } from '~/utils/open-infinite-canvas.js'
 import { toast } from 'vue-sonner'
 
 const route = useRoute()
@@ -343,6 +353,16 @@ const viewportRef = ref(null)
 
 const focusEpisodeId = computed(() => Number(board.value?.focus_episode_id) || 0)
 const dramaId = computed(() => board.value?.drama?.id || null)
+
+function openFocusInInfiniteCanvas() {
+  const id = focusEpisodeId.value
+  if (!id) {
+    toast.warning('请先选择当前集')
+    return
+  }
+  toast.message('正在打开无限画布并填充本集…')
+  openInfiniteCanvasWithEpisode(id)
+}
 const episodeIdRef = computed(() => focusEpisodeId.value || null)
 
 const {

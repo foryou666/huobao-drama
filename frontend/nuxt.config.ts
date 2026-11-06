@@ -3,6 +3,7 @@ const devApiTarget = process.env.NUXT_DEV_API_TARGET || 'http://localhost:5679'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { COLOR_THEME_BOOT_SCRIPT } from './app/utils/color-theme'
 
 const rootDir = fileURLToPath(new URL('.', import.meta.url))
 const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'))
@@ -39,9 +40,22 @@ export default defineNuxtConfig({
     head: {
       title: '影光工场',
       meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+      script: [
+        {
+          key: 'color-theme-boot',
+          innerHTML: COLOR_THEME_BOOT_SCRIPT,
+        },
+      ],
       link: [
         { rel: 'icon', type: 'image/png', href: '/favicon.png' },
         { rel: 'shortcut icon', type: 'image/png', href: '/favicon.png' },
+        // Non-blocking fonts (never @import inside studio.css — that stalls theme vars → black-on-dark FOUC)
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Noto+Serif+SC:wght@400;500;600;700&display=swap',
+        },
       ],
     },
   },

@@ -12,11 +12,14 @@ const SCRIPT_WHITELIST_DOMAINS = [
   'bytetos.com',
 ]
 
-const BLOCKED_RESOURCE_TYPES = new Set(['image', 'font', 'stylesheet', 'media'])
+const BLOCKED_RESOURCE_TYPES = new Set(['image', 'font', 'stylesheet', 'media', 'ping', 'manifest'])
 const SESSION_IDLE_TIMEOUT_MS = 10 * 60 * 1000
-const BDMS_READY_TIMEOUT_MS = 30_000
-const JIMENG_HOME = `${JIMENG_BASE_URL}/ai-tool/generate?type=video`
-const FETCH_MAX_ATTEMPTS = 2
+const BDMS_READY_TIMEOUT_MS = 20_000
+/** 首页比 /ai-tool/generate 轻，足够加载 bdms 签名脚本 */
+const JIMENG_HOME = `${JIMENG_BASE_URL}/`
+const FETCH_MAX_ATTEMPTS = 3
+const CREATE_PAGE_TIMEOUT_MS = 45_000
+const GOTO_MAX_ATTEMPTS = 2
 
 interface BrowserSession {
   context: BrowserContext
@@ -34,7 +37,7 @@ function sessionKey(session: JimengWebSession): string {
 
 function isClosedBrowserError(err: unknown): boolean {
   const message = String((err as Error)?.message || err || '')
-  return /Target page, context or browser has been closed|Browser has been closed|Session closed|Protocol error.*Target closed/i.test(message)
+  return /Target page, context or browser has been closed|Browser has been closed|Session closed|Protocol error.*Target closed|Page crashed|page crashed|has been closed|Target closed|net::ERR_ABORTED|Navigation failed/i.test(message)
 }
 
 function isPageAlive(page: Page | null | undefined): boolean {
@@ -42,6 +45,19 @@ function isPageAlive(page: Page | null | undefined): boolean {
     return !!page && !page.isClosed()
   } catch {
     return false
+  }
+}
+
+async function waitForBdms(page: Page) {
+  try {
+    await page.waitForFunction(() => {
+      const w = window as any
+      return !!w.bdms?.init
+        || !!w.byted_acrawler
+        || !String(window.fetch).includes('[native code]')
+    }, { timeout: BDMS_READY_TIMEOUT_MS })
+  } catch {
+    // bdms 偶发加载慢，仍尝试签名
   }
 }
 
@@ -63,11 +79,25 @@ class JimengBrowserService {
     }
   }
 
+  private async closeBrowser() {
+    for (const key of [...this.sessions.keys()]) {
+      await this.closeSession(key)
+    }
+    const browser = this.browser
+    this.browser = null
+    if (browser) {
+      try {
+        await browser.close()
+      } catch { /* ignore */ }
+    }
+  }
+
   private async ensureBrowser(): Promise<Browser> {
     if (this.browser?.isConnected()) return this.browser
     if (this.launching) return this.launching
 
     this.launching = (async () => {
+      await this.closeBrowser()
       const { chromium } = await this.loadPlaywright()
       const launchOptions: Parameters<typeof chromium.launch>[0] = {
         headless: true,
@@ -77,6 +107,12 @@ class JimengBrowserService {
           '--disable-dev-shm-usage',
           '--disable-gpu',
           '--no-first-run',
+          '--disable-extensions',
+          '--disable-background-networking',
+          '--disable-background-timer-throttling',
+          '--disable-renderer-backgrounding',
+          '--disable-breakpad',
+          '--mute-audio',
         ],
       }
       const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim()
@@ -124,57 +160,77 @@ class JimengBrowserService {
     }, SESSION_IDLE_TIMEOUT_MS)
   }
 
+  private async openSignedPage(context: BrowserContext): Promise<Page> {
+    let lastError: unknown
+    for (let attempt = 1; attempt <= GOTO_MAX_ATTEMPTS; attempt++) {
+      const page = await context.newPage()
+      page.setDefaultTimeout(CREATE_PAGE_TIMEOUT_MS)
+      try {
+        await page.goto(JIMENG_HOME, { waitUntil: 'commit', timeout: CREATE_PAGE_TIMEOUT_MS })
+        await waitForBdms(page)
+        return page
+      } catch (err) {
+        lastError = err
+        try { await page.close() } catch { /* ignore */ }
+        if (!isClosedBrowserError(err) || attempt >= GOTO_MAX_ATTEMPTS) {
+          throw err
+        }
+        await new Promise(r => setTimeout(r, 400 * attempt))
+      }
+    }
+    throw lastError
+  }
+
   private async createSession(key: string, session: JimengWebSession): Promise<BrowserSession> {
     const browser = await this.ensureBrowser()
+    if (!browser.isConnected()) {
+      throw new Error('Browser has been closed')
+    }
     const cookie = session.cookie?.trim()
     if (!cookie) {
       throw new Error('即梦 Session 缺少 Cookie，无法启动浏览器签名')
     }
 
-    const context = await browser.newContext({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
-      viewport: { width: 1920, height: 1080 },
-      locale: 'zh-CN',
-    })
-
-    await context.addCookies(parseJimengCookiesForBrowser(cookie))
-
-    await context.route('**/*', route => {
-      const request = route.request()
-      const resourceType = request.resourceType()
-      const url = request.url()
-      if (BLOCKED_RESOURCE_TYPES.has(resourceType)) return route.abort()
-      if (resourceType === 'script') {
-        const allowed = SCRIPT_WHITELIST_DOMAINS.some(domain => url.includes(domain))
-        if (!allowed) return route.abort()
-      }
-      return route.continue()
-    })
-
-    const page = await context.newPage()
-    await page.goto(JIMENG_HOME, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-
+    let context: BrowserContext | null = null
     try {
-      await page.waitForFunction(() => {
-        const w = window as any
-        return !!w.bdms?.init
-          || !!w.byted_acrawler
-          || !String(window.fetch).includes('[native code]')
-      }, { timeout: BDMS_READY_TIMEOUT_MS })
-    } catch {
-      // bdms 偶发加载慢，仍尝试签名
-    }
+      context = await browser.newContext({
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
+        viewport: { width: 1280, height: 720 },
+        locale: 'zh-CN',
+      })
 
-    const created: BrowserSession = {
-      context,
-      page,
-      lastUsed: Date.now(),
-      idleTimer: null,
-      inFlight: 0,
+      await context.addCookies(parseJimengCookiesForBrowser(cookie))
+
+      await context.route('**/*', route => {
+        const request = route.request()
+        const resourceType = request.resourceType()
+        const url = request.url()
+        if (BLOCKED_RESOURCE_TYPES.has(resourceType)) return route.abort()
+        if (resourceType === 'script') {
+          const allowed = SCRIPT_WHITELIST_DOMAINS.some(domain => url.includes(domain))
+          if (!allowed) return route.abort()
+        }
+        return route.continue()
+      })
+
+      const page = await this.openSignedPage(context)
+
+      const created: BrowserSession = {
+        context,
+        page,
+        lastUsed: Date.now(),
+        idleTimer: null,
+        inFlight: 0,
+      }
+      this.resetIdleTimer(key, created)
+      this.sessions.set(key, created)
+      return created
+    } catch (err) {
+      if (context) {
+        try { await context.close() } catch { /* ignore */ }
+      }
+      throw err
     }
-    this.resetIdleTimer(key, created)
-    this.sessions.set(key, created)
-    return created
   }
 
   private async getOrCreateSession(session: JimengWebSession, forceNew = false): Promise<BrowserSession> {
@@ -309,6 +365,8 @@ class JimengBrowserService {
             throw err
           }
           await this.closeSession(key)
+          await this.closeBrowser()
+          await new Promise(r => setTimeout(r, 1200 * attempt))
         }
       }
       throw lastError
@@ -322,15 +380,7 @@ class JimengBrowserService {
   }
 
   async close() {
-    for (const key of [...this.sessions.keys()]) {
-      await this.closeSession(key)
-    }
-    if (this.browser) {
-      try {
-        await this.browser.close()
-      } catch { /* ignore */ }
-      this.browser = null
-    }
+    await this.closeBrowser()
   }
 }
 

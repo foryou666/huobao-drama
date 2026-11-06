@@ -10,6 +10,7 @@ import { getAuthUser, type AuthVariables } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
 import { getTeamMemberUserIds } from '../services/team-audit.js'
+import { userCanAccessGeneration } from '../services/drama-shares.js'
 import {
   mimeForStaticPath,
   openMediaReadStream,
@@ -23,7 +24,10 @@ import {
   CREDIT_ACTIONS,
   resolveVideoUpscaleSeedvr2CreditCost,
   resolveVideoUpscaleFunshion2kCreditCost,
+  resolveVideoUpscaleVolcEnhanceCreditCost,
+  resolveSubtitleEraseCreditCost,
   VIDEO_UPSCALE_SEEDVR2_CREDITS_PER_SECOND,
+  VIDEO_UPSCALE_VOLC_ENHANCE_CREDITS_PER_SECOND,
 } from '../constants/credit-actions.js'
 import {
   RUNNINGHUB_SEEDVR2_INSTANCE_TYPE,
@@ -32,9 +36,38 @@ import {
   SEEDVR2_MAX_FILES_PER_BATCH,
 } from '../constants/runninghub-seedvr2.js'
 import {
+  VOLC_ENHANCE_DEFAULT_RESOLUTION,
+  VOLC_ENHANCE_MAX_DURATION_SEC,
+  VOLC_ENHANCE_MAX_FILE_BYTES,
+  VOLC_ENHANCE_MAX_FILES_PER_BATCH,
+  VOLC_ENHANCE_RESOLUTIONS,
+  VOLC_MEDIAKIT_ENHANCE_GENERATIVE_PROVIDER,
+  encodeVolcEnhanceInstanceType,
+  isVolcEnhanceGenerativeInstance,
+  resolveVideoUpscaleEngine,
+  resolveVolcEnhanceResolution,
+} from '../constants/volc-video-enhance.js'
+import { hasVolcOfficialSubtitleEraseConfig } from '../services/volc-subtitle-erase-mediakit.js'
+import { hasFunshionVideoResHint } from '../services/funshion-web-client.js'
+import {
   FUNSHION_ENHANCE_CLARITY,
   FUNSHION_ENHANCE_INSTANCE_TYPE,
+  FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE,
+  FUNSHION_SUBTITLE_ERASE_TIP,
+  FUNSHION_SUBTITLE_ERASE_FREE_WINDOW_MS,
 } from '../constants/funshion-web.js'
+import {
+  RUNNINGHUB_SUBTITLE_ERASE_PROVIDER,
+  RUNNINGHUB_VOLC_SUBTITLE_ERASE_PRO_PROVIDER,
+  SUBTITLE_ERASE_MAX_FILE_BYTES,
+  VIDEO_UPSCALE_RH_SUBTITLE_ERASE_INSTANCE_TYPES,
+  VIDEO_UPSCALE_SUBTITLE_ERASE_INSTANCE_TYPE,
+  VIDEO_UPSCALE_VOLC_SUBTITLE_ERASE_INSTANCE_TYPE,
+  isVideoUpscaleRhSubtitleEraseInstance,
+  resolveSubtitleEraseEngine,
+  resolveSubtitleEraseMaxDurationSec,
+  resolveVideoUpscaleSubtitleEraseInstanceType,
+} from '../constants/runninghub-subtitle-erase.js'
 import { resolveRunningHubIndexTts2Config } from '../services/runninghub-indextts2-config.js'
 import {
   AVG_UPSCALE_JOB_SEC,
@@ -74,32 +107,78 @@ function assertAccess(c: Parameters<typeof getAuthUser>[0], row: typeof schema.v
   return null
 }
 
-function resolveCreditsPerSecond() {
+function resolveSeedvr2CreditsPerSecond() {
   return getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_SEEDVR2, 1) || VIDEO_UPSCALE_SEEDVR2_CREDITS_PER_SECOND
+}
+
+function resolveVolcEnhanceCreditsPerSecond() {
+  return getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_VOLC_ENHANCE, 1) || VIDEO_UPSCALE_VOLC_ENHANCE_CREDITS_PER_SECOND
+}
+
+function resolveCreditsPerSecond(engine?: string | null) {
+  if (resolveVideoUpscaleEngine(engine) === 'volc_enhance') return resolveVolcEnhanceCreditsPerSecond()
+  return resolveSeedvr2CreditsPerSecond()
+}
+
+function resolveSeedvr2Ready(): { ready: boolean; detail: string } {
+  try {
+    resolveRunningHubIndexTts2Config()
+    return { ready: true, detail: '已就绪' }
+  } catch {
+    return { ready: false, detail: 'SeedVR2 暂未就绪，请联系管理员' }
+  }
 }
 
 // GET /video-upscale/meta
 app.get('/meta', (c) => {
-  let ready = false
-  let detail = '服务暂未就绪，请联系管理员'
-  try {
-    resolveRunningHubIndexTts2Config()
-    ready = true
-    detail = '已就绪'
-  } catch {
-    detail = '服务暂未就绪，请联系管理员'
-  }
-  const creditsPerSecond = resolveCreditsPerSecond()
+  const seedvr2 = resolveSeedvr2Ready()
+  const volcReady = hasVolcOfficialSubtitleEraseConfig()
+  const ready = seedvr2.ready || volcReady
+  const detail = ready
+    ? '已就绪'
+    : '服务暂未就绪：SeedVR2 需 RunningHub；火山大模型需 MEDIAKIT_API_KEY'
+  const creditsPerSecond = resolveSeedvr2CreditsPerSecond()
   const concurrency = getRunningHubConcurrencySnapshot()
   return success(c, {
     ready,
     detail,
+    default_engine: 'seedvr2',
     max_files: SEEDVR2_MAX_FILES_PER_BATCH,
     max_duration_sec: SEEDVR2_MAX_DURATION_SEC,
+    max_duration_sec_by_engine: {
+      seedvr2: SEEDVR2_MAX_DURATION_SEC,
+      volc_enhance: VOLC_ENHANCE_MAX_DURATION_SEC,
+    },
     max_file_bytes: SEEDVR2_MAX_FILE_BYTES,
+    max_file_bytes_by_engine: {
+      seedvr2: SEEDVR2_MAX_FILE_BYTES,
+      volc_enhance: VOLC_ENHANCE_MAX_FILE_BYTES,
+    },
     credits_per_second: creditsPerSecond,
+    credits_per_second_by_engine: {
+      seedvr2: creditsPerSecond,
+      volc_enhance: resolveVolcEnhanceCreditsPerSecond(),
+    },
+    resolutions: VOLC_ENHANCE_RESOLUTIONS,
+    default_resolution: VOLC_ENHANCE_DEFAULT_RESOLUTION,
     accept: 'video/mp4,.mp4',
     avg_job_sec: AVG_UPSCALE_JOB_SEC,
+    engines: [
+      {
+        value: 'seedvr2',
+        label: 'SeedVR2',
+        description: 'RunningHub SeedVR2 超分',
+        ready: seedvr2.ready,
+        max_duration_sec: SEEDVR2_MAX_DURATION_SEC,
+      },
+      {
+        value: 'volc_enhance',
+        label: '火山大模型版',
+        description: '火山 AI MediaKit 画质增强（大模型版）；需 MEDIAKIT_API_KEY',
+        ready: volcReady,
+        max_duration_sec: VOLC_ENHANCE_MAX_DURATION_SEC,
+      },
+    ],
     concurrency: {
       upscale_limit: RUNNINGHUB_CONCURRENCY.upscale,
       tts_limit: RUNNINGHUB_CONCURRENCY.tts,
@@ -114,9 +193,14 @@ app.get('/meta', (c) => {
 // GET /video-upscale/balance — 当前积分（页面「账户剩余」）
 app.get('/balance', (c) => {
   const user = getAuthUser(c)
+  const engine = resolveVideoUpscaleEngine(c.req.query('engine'))
   return success(c, {
     balance: getUserBalance(user.id),
-    credits_per_second: resolveCreditsPerSecond(),
+    credits_per_second: resolveCreditsPerSecond(engine),
+    credits_per_second_by_engine: {
+      seedvr2: resolveSeedvr2CreditsPerSecond(),
+      volc_enhance: resolveVolcEnhanceCreditsPerSecond(),
+    },
   })
 })
 
@@ -179,19 +263,37 @@ app.get('/', (c) => {
 // POST /video-upscale — 上传并提交（支持多文件，字段名 files）
 app.post('/', async (c) => {
   const user = getAuthUser(c)
-  try {
-    resolveRunningHubIndexTts2Config()
-  } catch (err: any) {
-    return badRequest(c, '服务暂未就绪，请联系管理员')
+  const body = await c.req.parseBody({ all: true })
+  const engine = resolveVideoUpscaleEngine(typeof body.engine === 'string' ? body.engine : null)
+  const resolution = resolveVolcEnhanceResolution(typeof body.resolution === 'string' ? body.resolution : null)
+  const isVolc = engine === 'volc_enhance'
+
+  if (isVolc) {
+    if (!hasVolcOfficialSubtitleEraseConfig()) {
+      return badRequest(c, '火山大模型增强未配置 MEDIAKIT_API_KEY，请联系管理员')
+    }
+  } else {
+    try {
+      resolveRunningHubIndexTts2Config()
+    } catch {
+      return badRequest(c, '服务暂未就绪，请联系管理员')
+    }
   }
 
-  const body = await c.req.parseBody({ all: true })
+  const maxFiles = isVolc ? VOLC_ENHANCE_MAX_FILES_PER_BATCH : SEEDVR2_MAX_FILES_PER_BATCH
+  const maxBytes = isVolc ? VOLC_ENHANCE_MAX_FILE_BYTES : SEEDVR2_MAX_FILE_BYTES
+  const maxDuration = isVolc ? VOLC_ENHANCE_MAX_DURATION_SEC : SEEDVR2_MAX_DURATION_SEC
+  const creditAction = isVolc ? CREDIT_ACTIONS.VIDEO_UPSCALE_VOLC_ENHANCE : CREDIT_ACTIONS.VIDEO_UPSCALE_SEEDVR2
+  const instanceType = isVolc
+    ? encodeVolcEnhanceInstanceType(resolution)
+    : RUNNINGHUB_SEEDVR2_INSTANCE_TYPE
+
   const rawFiles = body.files ?? body.file
   const fileList = Array.isArray(rawFiles) ? rawFiles : (rawFiles ? [rawFiles] : [])
   const files = fileList.filter((f): f is File => f instanceof File)
   if (!files.length) return badRequest(c, '请上传 MP4 视频')
-  if (files.length > SEEDVR2_MAX_FILES_PER_BATCH) {
-    return badRequest(c, `单次最多 ${SEEDVR2_MAX_FILES_PER_BATCH} 个文件`)
+  if (files.length > maxFiles) {
+    return badRequest(c, `单次最多 ${maxFiles} 个文件`)
   }
 
   const teamId = resolveActiveTeamId(c, user)
@@ -202,29 +304,33 @@ app.post('/', async (c) => {
     if (!/\.mp4$/i.test(name) && file.type && !file.type.includes('mp4')) {
       return badRequest(c, `仅支持 MP4：${name}`)
     }
-    if (file.size > SEEDVR2_MAX_FILE_BYTES) {
+    if (file.size > maxBytes) {
       return badRequest(c, `文件过大（上限 500MB）：${name}`)
     }
 
     const buffer = await file.arrayBuffer()
     const path = await saveUploadedFile(buffer, 'uploads/video-upscale', name)
     const duration = await probeVideoDuration(path)
-    if (duration > SEEDVR2_MAX_DURATION_SEC) {
-      return badRequest(c, `单个文件时长不能超过 3 分钟：${name}`)
+    if (duration > maxDuration) {
+      return badRequest(c, `单个文件时长不能超过 ${Math.floor(maxDuration / 60)} 分钟：${name}`)
     }
 
     const billedSeconds = Math.max(1, Math.ceil(duration || 1))
-    const cost = getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_SEEDVR2, billedSeconds)
-      || resolveVideoUpscaleSeedvr2CreditCost(duration)
-    const charged = tryChargeUser(c, CREDIT_ACTIONS.VIDEO_UPSCALE_SEEDVR2, {
-      summary: `视频超分 ${name}`,
+    const cost = getActionCost(creditAction, billedSeconds)
+      || (isVolc
+        ? resolveVideoUpscaleVolcEnhanceCreditCost(duration)
+        : resolveVideoUpscaleSeedvr2CreditCost(duration))
+    const charged = tryChargeUser(c, creditAction, {
+      summary: isVolc ? `视频超分·火山大模型 ${name}` : `视频超分 ${name}`,
       quantity: billedSeconds,
       flatCost: cost,
       metadata: {
         filename: name,
         duration_sec: duration,
         billing_unit: 'second',
-        provider: 'runninghub_seedvr25',
+        provider: isVolc ? VOLC_MEDIAKIT_ENHANCE_GENERATIVE_PROVIDER : 'runninghub_seedvr25',
+        engine,
+        resolution: isVolc ? resolution : undefined,
       },
     })
     if (charged.error) return charged.error
@@ -238,7 +344,7 @@ app.post('/', async (c) => {
       sourceVideoPath: path,
       durationSec: duration || null,
       fileSize: file.size,
-      instanceType: RUNNINGHUB_SEEDVR2_INSTANCE_TYPE,
+      instanceType,
       creditTransactionId: charged.charge.transactionId ?? null,
       progress: 0,
       createdAt: ts,
@@ -248,8 +354,8 @@ app.post('/', async (c) => {
     createdJobs.push(id)
 
     logActivity(user, {
-      action: 'video.upscale.seedvr25.submit',
-      summary: `提交视频超分 #${id}`,
+      action: isVolc ? 'video.upscale.volc_enhance.submit' : 'video.upscale.seedvr25.submit',
+      summary: isVolc ? `提交火山大模型增强 #${id}` : `提交视频超分 #${id}`,
       resourceType: 'video_upscale',
       resourceId: id,
       creditCost: cost,
@@ -278,20 +384,14 @@ function canAccessVideoGeneration(
   row: typeof schema.videoGenerations.$inferSelect,
 ) {
   const user = getAuthUser(c)
-  if (user.role === 'admin') return user
-  if (row.userId === user.id) return user
-  const teamId = resolveActiveTeamId(c, user)
-  if (teamId != null && row.dramaId) {
-    const [drama] = db.select().from(schema.dramas)
-      .where(eq(schema.dramas.id, row.dramaId))
+  if (userCanAccessGeneration(row, user)) return user
+  // 历史记录可能没有 user_id，按积分流水归属
+  if (row.creditTransactionId) {
+    const [tx] = db.select({ userId: schema.creditTransactions.userId })
+      .from(schema.creditTransactions)
+      .where(eq(schema.creditTransactions.id, row.creditTransactionId))
       .all()
-    if (drama?.teamId === teamId) {
-      const members = getTeamMemberUserIds(teamId)
-      const ownerId = Number(row.userId)
-      if ((Number.isFinite(ownerId) && members.includes(ownerId)) || members.includes(user.id)) {
-        return user
-      }
-    }
+    if (tx && Number(tx.userId) === Number(user.id)) return user
   }
   return null
 }
@@ -330,21 +430,86 @@ async function resolveUpscaleSourceFromGeneration(
   throw new Error('视频文件不可用，请稍后重试')
 }
 
-function latestUpscaleJobForGeneration(videoGenerationId: number) {
-  return db.select().from(schema.videoUpscaleJobs)
+function resolveSourceFromCompletedUpscaleJob(
+  job: typeof schema.videoUpscaleJobs.$inferSelect,
+  videoGenerationId: number,
+): { sourcePath: string; fileSize: number } {
+  if (Number(job.videoGenerationId) !== Number(videoGenerationId)) {
+    throw new Error('源任务与当前视频不匹配')
+  }
+  if (String(job.status || '') !== 'completed') {
+    throw new Error('源任务尚未完成')
+  }
+  if (!isSubtitleEraseInstanceType(job.instanceType)) {
+    throw new Error('高清仅支持基于去字幕成品继续处理')
+  }
+  const raw = String(job.outputVideoPath || '').trim()
+  if (!raw) throw new Error('去字幕成品文件不可用')
+  const normalized = raw.replace(/^\/+/, '')
+  const sourcePath = normalized.startsWith('static/') ? normalized : `static/${normalized}`
+  const abs = resolveMediaFilePath(sourcePath)
+  if (!abs || !fs.existsSync(abs)) throw new Error('去字幕成品文件不存在')
+  return { sourcePath, fileSize: fs.statSync(abs).size }
+}
+
+function latestUpscaleJobForGeneration(
+  videoGenerationId: number,
+  opts?: {
+    instanceTypes?: string[]
+    excludeInstanceTypes?: string[]
+    match?: (instanceType: string) => boolean
+  },
+) {
+  const rows = db.select().from(schema.videoUpscaleJobs)
     .where(and(
       eq(schema.videoUpscaleJobs.videoGenerationId, videoGenerationId),
       isNull(schema.videoUpscaleJobs.deletedAt),
     ))
     .orderBy(desc(schema.videoUpscaleJobs.id))
-    .limit(1)
-    .all()[0] || null
+    .all()
+
+  const include = opts?.instanceTypes?.map(s => s.toLowerCase()) || null
+  const exclude = new Set((opts?.excludeInstanceTypes || []).map(s => s.toLowerCase()))
+
+  for (const row of rows) {
+    const t = String(row.instanceType || '').trim().toLowerCase()
+    if (opts?.match) {
+      if (!opts.match(t)) continue
+    } else if (include && !include.includes(t)) {
+      continue
+    }
+    if (exclude.has(t)) continue
+    return row
+  }
+  return null
 }
 
-// GET /video-upscale/for-generations?ids=1,2,3 — 批量查视频生成关联的最新超分任务
+function isSeedvr2CardUpscaleInstance(instanceType?: string | null): boolean {
+  const t = String(instanceType || '').trim().toLowerCase()
+  if (!t) return false
+  if (isSubtitleEraseInstanceType(t)) return false
+  if (isVolcEnhanceGenerativeInstance(t)) return false
+  if (t === FUNSHION_ENHANCE_INSTANCE_TYPE) return false
+  return t === String(RUNNINGHUB_SEEDVR2_INSTANCE_TYPE).toLowerCase() || t === 'plus'
+}
+
+function isSubtitleEraseInstanceType(instanceType?: string | null): boolean {
+  const t = String(instanceType || '').trim().toLowerCase()
+  return t === FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE || isVideoUpscaleRhSubtitleEraseInstance(t)
+}
+
+// GET /video-upscale/for-generations?ids=1,2,3&kind=upscale|subtitle_erase&engine=ltx|volc_pro|seedvr2|volc_enhance
 app.get('/for-generations', (c) => {
   const user = getAuthUser(c)
   const raw = String(c.req.query('ids') || '').trim()
+  const kind = String(c.req.query('kind') || 'upscale').trim().toLowerCase()
+  const engineRaw = String(c.req.query('engine') || '').trim()
+  const subtitleEngineFilter = kind === 'subtitle_erase' && engineRaw
+    ? resolveSubtitleEraseEngine(engineRaw)
+    : null
+  const upscaleEngineFilter = kind !== 'subtitle_erase' && engineRaw
+    ? resolveVideoUpscaleEngine(engineRaw)
+    : null
   const ids = [...new Set(
     raw.split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0),
   )].slice(0, 100)
@@ -364,6 +529,27 @@ app.get('/for-generations', (c) => {
   for (const row of rows) {
     const key = String(row.videoGenerationId || '')
     if (!key || seen.has(key)) continue
+    const instanceType = String(row.instanceType || '').trim().toLowerCase()
+    if (kind === 'subtitle_erase') {
+      if (!isSubtitleEraseInstanceType(instanceType)) continue
+      if (subtitleEngineFilter === 'ltx') {
+        if (
+          instanceType !== VIDEO_UPSCALE_SUBTITLE_ERASE_INSTANCE_TYPE
+          && instanceType !== FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE
+        ) continue
+      } else if (subtitleEngineFilter === 'volc_pro') {
+        if (instanceType !== VIDEO_UPSCALE_VOLC_SUBTITLE_ERASE_INSTANCE_TYPE) continue
+      }
+    } else if (isSubtitleEraseInstanceType(instanceType)) {
+      continue
+    } else if (upscaleEngineFilter === 'volc_enhance') {
+      if (!isVolcEnhanceGenerativeInstance(instanceType)) continue
+    } else if (upscaleEngineFilter === 'seedvr2') {
+      if (!isSeedvr2CardUpscaleInstance(instanceType) && instanceType !== FUNSHION_ENHANCE_INSTANCE_TYPE) continue
+    } else if (isVolcEnhanceGenerativeInstance(instanceType)) {
+      // 未指定引擎时保持旧行为：不把火山高清当成 SeedVR2 任务
+      continue
+    }
     if (user.role !== 'admin' && row.userId !== user.id) {
       if (teamId == null || row.teamId !== teamId) continue
     }
@@ -379,14 +565,25 @@ app.get('/for-generations', (c) => {
 })
 
 // POST /video-upscale/from-generation — 从通道视频生成记录提交超分（留在原页）
+// body.engine: seedvr2（默认）| volc_enhance；通道8 funshion 仍走橙星超分2K
 app.post('/from-generation', async (c) => {
   const user = getAuthUser(c)
 
-  const body = await c.req.json().catch(() => ({})) as { video_generation_id?: number }
+  const body = await c.req.json().catch(() => ({})) as {
+    video_generation_id?: number
+    engine?: string
+    resolution?: string
+    /** 可选：基于已完成的去字幕任务成品继续高清 */
+    source_job_id?: number
+  }
   const videoGenerationId = Number(body.video_generation_id)
   if (!Number.isFinite(videoGenerationId) || videoGenerationId <= 0) {
     return badRequest(c, '缺少 video_generation_id')
   }
+  const engine = resolveVideoUpscaleEngine(body.engine)
+  const resolution = resolveVolcEnhanceResolution(body.resolution)
+  const isVolc = engine === 'volc_enhance'
+  const sourceJobId = Number(body.source_job_id)
 
   const [video] = db.select().from(schema.videoGenerations)
     .where(eq(schema.videoGenerations.id, videoGenerationId))
@@ -396,7 +593,15 @@ app.post('/from-generation', async (c) => {
   if (video.status !== 'completed') return badRequest(c, '仅已完成的视频可超分')
 
   const isFunshion = String(video.provider || '').trim() === 'funshion_web'
-  if (!isFunshion) {
+  if (isFunshion && isVolc) {
+    return badRequest(c, '通道8请使用本页超分2K')
+  }
+
+  if (isVolc) {
+    if (!hasVolcOfficialSubtitleEraseConfig()) {
+      return badRequest(c, '火山高清未配置 MEDIAKIT_API_KEY，请联系管理员')
+    }
+  } else if (!isFunshion) {
     try {
       resolveRunningHubIndexTts2Config()
     } catch {
@@ -404,7 +609,17 @@ app.post('/from-generation', async (c) => {
     }
   }
 
-  const existing = latestUpscaleJobForGeneration(videoGenerationId)
+  const existing = isFunshion
+    ? latestUpscaleJobForGeneration(videoGenerationId, {
+      instanceTypes: [FUNSHION_ENHANCE_INSTANCE_TYPE],
+    })
+    : isVolc
+      ? latestUpscaleJobForGeneration(videoGenerationId, {
+        match: (t) => isVolcEnhanceGenerativeInstance(t),
+      })
+      : latestUpscaleJobForGeneration(videoGenerationId, {
+        match: (t) => isSeedvr2CardUpscaleInstance(t),
+      })
   if (existing && (ACTIVE_UPSCALE_STATUSES as readonly string[]).includes(existing.status)) {
     return success(c, {
       item: formatVideoUpscaleJob(existing),
@@ -415,22 +630,42 @@ app.post('/from-generation', async (c) => {
 
   let sourcePath = ''
   let fileSize = 0
-  try {
-    const resolved = await resolveUpscaleSourceFromGeneration(video)
-    sourcePath = resolved.sourcePath
-    fileSize = resolved.fileSize
-  } catch (err: any) {
-    if (!isFunshion) {
-      return badRequest(c, String(err?.message || '视频文件不可用'))
+  let sourceFromEraseJobId: number | null = null
+  if (!isFunshion && Number.isFinite(sourceJobId) && sourceJobId > 0) {
+    const [sourceJob] = db.select().from(schema.videoUpscaleJobs)
+      .where(and(
+        eq(schema.videoUpscaleJobs.id, sourceJobId),
+        isNull(schema.videoUpscaleJobs.deletedAt),
+      ))
+      .all()
+    if (!sourceJob) return badRequest(c, '指定的去字幕任务不存在')
+    try {
+      const resolved = resolveSourceFromCompletedUpscaleJob(sourceJob, videoGenerationId)
+      sourcePath = resolved.sourcePath
+      fileSize = resolved.fileSize
+      sourceFromEraseJobId = sourceJob.id
+    } catch (err: any) {
+      return badRequest(c, String(err?.message || '无法使用去字幕成品'))
     }
-    // 通道8 超分走橙星资源 ID，本地文件仅用于对比；缺失时仍可提交
-    sourcePath = String(video.localPath || video.videoUrl || '').replace(/^\/+/, '')
-    if (sourcePath && !sourcePath.startsWith('static/') && !/^https?:\/\//i.test(sourcePath)) {
-      sourcePath = `static/${sourcePath}`
+  } else {
+    try {
+      const resolved = await resolveUpscaleSourceFromGeneration(video)
+      sourcePath = resolved.sourcePath
+      fileSize = resolved.fileSize
+    } catch (err: any) {
+      if (!isFunshion) {
+        return badRequest(c, String(err?.message || '视频文件不可用'))
+      }
+      sourcePath = String(video.localPath || video.videoUrl || '').replace(/^\/+/, '')
+      if (sourcePath && !sourcePath.startsWith('static/') && !/^https?:\/\//i.test(sourcePath)) {
+        sourcePath = `static/${sourcePath}`
+      }
     }
   }
 
-  if (!isFunshion && fileSize > SEEDVR2_MAX_FILE_BYTES) {
+  const maxBytes = isVolc ? VOLC_ENHANCE_MAX_FILE_BYTES : SEEDVR2_MAX_FILE_BYTES
+  const maxDuration = isVolc ? VOLC_ENHANCE_MAX_DURATION_SEC : SEEDVR2_MAX_DURATION_SEC
+  if (!isFunshion && fileSize > maxBytes) {
     return badRequest(c, '视频文件过大（上限 500MB）')
   }
 
@@ -439,18 +674,26 @@ app.post('/from-generation', async (c) => {
     : 0
   const fallbackDuration = Number(video.duration) || 0
   const effectiveDuration = duration > 0 ? duration : fallbackDuration
-  if (!isFunshion && effectiveDuration > SEEDVR2_MAX_DURATION_SEC) {
+  if (!isFunshion && effectiveDuration > maxDuration) {
     return badRequest(c, '单个文件时长不能超过 3 分钟')
   }
 
   const title = isFunshion
     ? `通道8超分2K #${videoGenerationId}.mp4`
-    : `通道视频 #${videoGenerationId}.mp4`
+    : isVolc
+      ? (sourceFromEraseJobId
+        ? `火山高清(去字幕后) #${videoGenerationId}.mp4`
+        : `火山高清 #${videoGenerationId}.mp4`)
+      : (sourceFromEraseJobId
+        ? `SeedVR2高清(去字幕后) #${videoGenerationId}.mp4`
+        : `通道视频 #${videoGenerationId}.mp4`)
 
   let cost = 0
   let charged: ReturnType<typeof tryChargeUser>
+  let instanceType: string
 
   if (isFunshion) {
+    instanceType = FUNSHION_ENHANCE_INSTANCE_TYPE
     cost = getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_FUNSHION_2K, 1)
       || resolveVideoUpscaleFunshion2kCreditCost()
     charged = tryChargeUser(c, CREDIT_ACTIONS.VIDEO_UPSCALE_FUNSHION_2K, {
@@ -468,7 +711,30 @@ app.post('/from-generation', async (c) => {
         source: 'channel8_card',
       },
     })
+  } else if (isVolc) {
+    instanceType = encodeVolcEnhanceInstanceType(resolution)
+    const billedSeconds = Math.max(1, Math.ceil(effectiveDuration || 1))
+    cost = getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_VOLC_ENHANCE, billedSeconds)
+      || resolveVideoUpscaleVolcEnhanceCreditCost(effectiveDuration)
+    charged = tryChargeUser(c, CREDIT_ACTIONS.VIDEO_UPSCALE_VOLC_ENHANCE, {
+      summary: `火山高清 ${title}`,
+      quantity: billedSeconds,
+      flatCost: cost,
+      resourceType: 'video_generation',
+      resourceId: videoGenerationId,
+      metadata: {
+        video_generation_id: videoGenerationId,
+        duration_sec: effectiveDuration,
+        billing_unit: 'second',
+        provider: VOLC_MEDIAKIT_ENHANCE_GENERATIVE_PROVIDER,
+        engine: 'volc_enhance',
+        resolution,
+        source: 'studio_card',
+        ...(sourceFromEraseJobId ? { source_erase_job_id: sourceFromEraseJobId } : {}),
+      },
+    })
   } else {
+    instanceType = RUNNINGHUB_SEEDVR2_INSTANCE_TYPE
     const billedSeconds = Math.max(1, Math.ceil(effectiveDuration || 1))
     cost = getActionCost(CREDIT_ACTIONS.VIDEO_UPSCALE_SEEDVR2, billedSeconds)
       || resolveVideoUpscaleSeedvr2CreditCost(effectiveDuration)
@@ -483,7 +749,9 @@ app.post('/from-generation', async (c) => {
         duration_sec: effectiveDuration,
         billing_unit: 'second',
         provider: 'runninghub_seedvr25',
+        engine: 'seedvr2',
         source: 'channel2_card',
+        ...(sourceFromEraseJobId ? { source_erase_job_id: sourceFromEraseJobId } : {}),
       },
     })
   }
@@ -500,7 +768,7 @@ app.post('/from-generation', async (c) => {
     sourceVideoPath: sourcePath || null,
     durationSec: effectiveDuration || null,
     fileSize: fileSize || null,
-    instanceType: isFunshion ? FUNSHION_ENHANCE_INSTANCE_TYPE : RUNNINGHUB_SEEDVR2_INSTANCE_TYPE,
+    instanceType,
     creditTransactionId: charged.charge.transactionId ?? null,
     progress: 0,
     createdAt: ts,
@@ -509,10 +777,16 @@ app.post('/from-generation', async (c) => {
   const id = Number(insert.lastInsertRowid)
 
   logActivity(user, {
-    action: isFunshion ? 'video.upscale.funshion.2k.submit' : 'video.upscale.seedvr25.submit',
+    action: isFunshion
+      ? 'video.upscale.funshion.2k.submit'
+      : isVolc
+        ? 'video.upscale.volc_enhance.submit'
+        : 'video.upscale.seedvr25.submit',
     summary: isFunshion
       ? `提交通道8超分2K #${id}（源视频 #${videoGenerationId}）`
-      : `提交视频超分 #${id}（源视频 #${videoGenerationId}）`,
+      : isVolc
+        ? `提交火山高清 #${id}（源视频 #${videoGenerationId}）`
+        : `提交视频超分 #${id}（源视频 #${videoGenerationId}）`,
     resourceType: 'video_upscale',
     resourceId: id,
     creditCost: cost,
@@ -527,6 +801,234 @@ app.post('/from-generation', async (c) => {
   return created(c, {
     item: formatVideoUpscaleJob(job),
     reused: false,
+    balance: getUserBalance(user.id),
+  })
+})
+
+function parseVideoCreatedAtMs(video: typeof schema.videoGenerations.$inferSelect): number {
+  const raw = String(video.completedAt || video.createdAt || video.updatedAt || '').trim()
+  if (!raw) return 0
+  const ms = Date.parse(raw.includes('T') ? raw : raw.replace(' ', 'T'))
+  return Number.isFinite(ms) ? ms : 0
+}
+
+// POST /video-upscale/subtitle-erase-from-generation — 通道卡片去字幕
+// body.engine: ltx（原 LTX2.3，默认）| volc_pro（火山精细版）；通道8仍走橙星免费链路
+app.post('/subtitle-erase-from-generation', async (c) => {
+  const user = getAuthUser(c)
+
+  const body = await c.req.json().catch(() => ({})) as {
+    video_generation_id?: number
+    engine?: string
+  }
+  const videoGenerationId = Number(body.video_generation_id)
+  if (!Number.isFinite(videoGenerationId) || videoGenerationId <= 0) {
+    return badRequest(c, '缺少 video_generation_id')
+  }
+  const engine = resolveSubtitleEraseEngine(body.engine || 'ltx')
+
+  const [video] = db.select().from(schema.videoGenerations)
+    .where(eq(schema.videoGenerations.id, videoGenerationId))
+    .all()
+  if (!video) return notFound(c, '视频不存在')
+  if (!canAccessVideoGeneration(c, video)) return forbidden(c, '无权操作该视频')
+  if (video.status !== 'completed') return badRequest(c, '仅已完成的视频可去字幕')
+
+  const isFunshion = String(video.provider || '').trim() === 'funshion_web'
+  // 通道8：默认仍走橙星免费去字幕；显式 engine=volc_pro 时走火山官方精细版
+  const useFunshionFreeErase = isFunshion && engine !== 'volc_pro'
+
+  if (useFunshionFreeErase) {
+    if (!hasFunshionVideoResHint(video)) {
+      return badRequest(c, '该成片没有橙星资源 ID（常见于其他通道成片回填），无法走免费去字幕，请改用火山去字幕')
+    }
+    const existing = latestUpscaleJobForGeneration(videoGenerationId, {
+      instanceTypes: [FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE],
+    })
+    if (existing && (ACTIVE_UPSCALE_STATUSES as readonly string[]).includes(existing.status)) {
+      return success(c, {
+        item: formatVideoUpscaleJob(existing),
+        reused: true,
+        tip: FUNSHION_SUBTITLE_ERASE_TIP,
+        within_free_window: true,
+        balance: getUserBalance(user.id),
+      })
+    }
+
+    const createdAtMs = parseVideoCreatedAtMs(video)
+    const withinFreeWindow = createdAtMs > 0
+      ? (Date.now() - createdAtMs) <= FUNSHION_SUBTITLE_ERASE_FREE_WINDOW_MS
+      : true
+
+    let sourcePath = ''
+    try {
+      const resolved = await resolveUpscaleSourceFromGeneration(video)
+      sourcePath = resolved.sourcePath
+    } catch {
+      sourcePath = String(video.localPath || video.videoUrl || '').replace(/^\/+/, '')
+      if (sourcePath && !sourcePath.startsWith('static/') && !/^https?:\/\//i.test(sourcePath)) {
+        sourcePath = `static/${sourcePath}`
+      }
+    }
+
+    const title = `通道8去字幕 #${videoGenerationId}.mp4`
+    const teamId = resolveActiveTeamId(c, user)
+    const ts = now()
+    const insert = db.insert(schema.videoUpscaleJobs).values({
+      title,
+      userId: user.id,
+      teamId: teamId ?? null,
+      videoGenerationId,
+      status: 'queued',
+      sourceVideoPath: sourcePath || null,
+      durationSec: Number(video.duration) || null,
+      fileSize: null,
+      instanceType: FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE,
+      creditTransactionId: null,
+      progress: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    }).run()
+    const id = Number(insert.lastInsertRowid)
+
+    logActivity(user, {
+      action: 'video.subtitle_erase.funshion.submit',
+      summary: `提交通道8去字幕 #${id}（源视频 #${videoGenerationId}）`,
+      resourceType: 'video_upscale',
+      resourceId: id,
+      creditCost: 0,
+    })
+
+    void processVideoUpscaleJob(id)
+
+    const [job] = db.select().from(schema.videoUpscaleJobs)
+      .where(eq(schema.videoUpscaleJobs.id, id))
+      .all()
+
+    return created(c, {
+      item: formatVideoUpscaleJob(job),
+      reused: false,
+      tip: FUNSHION_SUBTITLE_ERASE_TIP,
+      within_free_window: withinFreeWindow,
+      balance: getUserBalance(user.id),
+    })
+  }
+
+  if (engine === 'volc_pro') {
+    try {
+      const { resolveVolcOfficialSubtitleEraseConfig } = await import('../services/volc-subtitle-erase-mediakit.js')
+      resolveVolcOfficialSubtitleEraseConfig()
+    } catch (err: any) {
+      return badRequest(c, String(err?.message || '火山精细版未配置 MEDIAKIT_API_KEY'))
+    }
+  } else {
+    try {
+      resolveRunningHubIndexTts2Config()
+    } catch {
+      return badRequest(c, 'LTX 去字幕服务暂未就绪，请联系管理员')
+    }
+  }
+
+  const instanceType = resolveVideoUpscaleSubtitleEraseInstanceType(engine)
+  const maxDuration = resolveSubtitleEraseMaxDurationSec(engine)
+  const engineLabel = engine === 'volc_pro' ? '火山精细版' : 'LTX2.3'
+
+  const existing = latestUpscaleJobForGeneration(videoGenerationId, {
+    instanceTypes: [instanceType],
+  })
+  if (existing && (ACTIVE_UPSCALE_STATUSES as readonly string[]).includes(existing.status)) {
+    return success(c, {
+      item: formatVideoUpscaleJob(existing),
+      reused: true,
+      engine,
+      balance: getUserBalance(user.id),
+    })
+  }
+
+  let sourcePath = ''
+  let fileSize = 0
+  try {
+    const resolved = await resolveUpscaleSourceFromGeneration(video)
+    sourcePath = resolved.sourcePath
+    fileSize = resolved.fileSize
+  } catch (err: any) {
+    return badRequest(c, String(err?.message || '视频文件不可用'))
+  }
+
+  if (fileSize > SUBTITLE_ERASE_MAX_FILE_BYTES) {
+    return badRequest(c, '视频文件过大（上限 500MB）')
+  }
+
+  const duration = sourcePath && !/^https?:\/\//i.test(sourcePath)
+    ? await probeVideoDuration(sourcePath)
+    : 0
+  const fallbackDuration = Number(video.duration) || 0
+  const effectiveDuration = duration > 0 ? duration : fallbackDuration
+  if (effectiveDuration > maxDuration) {
+    return badRequest(c, `${engineLabel}单个文件时长不能超过 ${maxDuration} 秒`)
+  }
+
+  const billedSeconds = Math.max(1, Math.ceil(effectiveDuration || 1))
+  const cost = getActionCost(CREDIT_ACTIONS.SUBTITLE_ERASE, billedSeconds)
+    || resolveSubtitleEraseCreditCost(effectiveDuration)
+  const provider = engine === 'volc_pro'
+    ? RUNNINGHUB_VOLC_SUBTITLE_ERASE_PRO_PROVIDER
+    : RUNNINGHUB_SUBTITLE_ERASE_PROVIDER
+  const charged = tryChargeUser(c, CREDIT_ACTIONS.SUBTITLE_ERASE, {
+    summary: `视频去字幕·${engineLabel} #${videoGenerationId}.mp4`,
+    quantity: billedSeconds,
+    flatCost: cost,
+    resourceType: 'video_generation',
+    resourceId: videoGenerationId,
+    metadata: {
+      video_generation_id: videoGenerationId,
+      duration_sec: effectiveDuration,
+      billing_unit: 'second',
+      provider,
+      engine,
+      source: 'channel_card',
+    },
+  })
+  if (charged.error) return charged.error
+
+  const title = `视频去字幕·${engineLabel} #${videoGenerationId}.mp4`
+  const teamId = resolveActiveTeamId(c, user)
+  const ts = now()
+  const insert = db.insert(schema.videoUpscaleJobs).values({
+    title,
+    userId: user.id,
+    teamId: teamId ?? null,
+    videoGenerationId,
+    status: 'queued',
+    sourceVideoPath: sourcePath || null,
+    durationSec: effectiveDuration || null,
+    fileSize: fileSize || null,
+    instanceType,
+    creditTransactionId: charged.charge.transactionId ?? null,
+    progress: 0,
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  const id = Number(insert.lastInsertRowid)
+
+  logActivity(user, {
+    action: 'video.subtitle_erase.submit',
+    summary: `提交视频去字幕 #${id}（${engineLabel}，源视频 #${videoGenerationId}）`,
+    resourceType: 'video_upscale',
+    resourceId: id,
+    creditCost: cost,
+  })
+
+  void processVideoUpscaleJob(id)
+
+  const [job] = db.select().from(schema.videoUpscaleJobs)
+    .where(eq(schema.videoUpscaleJobs.id, id))
+    .all()
+
+  return created(c, {
+    item: formatVideoUpscaleJob(job),
+    reused: false,
+    engine,
     balance: getUserBalance(user.id),
   })
 })

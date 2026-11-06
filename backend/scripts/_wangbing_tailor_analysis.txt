@@ -1,0 +1,911 @@
+users [
+  {
+    id: 1,
+    username: 'admin',
+    display_name: '杨过',
+    role: 'admin',
+    credits_balance: 99844
+  },
+  {
+    id: 7,
+    username: 'wangbing',
+    display_name: '王斌',
+    role: 'user',
+    credits_balance: 994
+  }
+]
+
+=== completed by user/model ===
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":45,"ok":45}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":27,"ok":27}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":15,"ok":15}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":30,"aspect_ratio":"9:16","c":14,"ok":14}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"funshion_web","model":"funshion-video-seedance-2.0","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":13,"ok":13}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":12,"ok":12}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":12,"ok":12}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":11,"ok":11}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":12,"aspect_ratio":"9:16","c":11,"ok":11}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":30,"aspect_ratio":"9:16","c":10,"ok":10}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":10,"ok":10}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":30,"aspect_ratio":"9:16","c":10,"ok":10}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":14,"aspect_ratio":"9:16","c":10,"ok":10}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":10,"aspect_ratio":"9:16","c":9,"ok":9}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":8,"ok":8}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":7,"ok":7}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":30,"aspect_ratio":"9:16","c":7,"ok":7}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":6,"aspect_ratio":"9:16","c":7,"ok":7}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":7,"ok":7}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":20,"aspect_ratio":"9:16","c":5,"ok":5}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":11,"aspect_ratio":"9:16","c":5,"ok":5}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":9,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":10,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":16,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"spark_hub","model":"doubao_seedance_2","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":20,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":13,"aspect_ratio":"9:16","c":4,"ok":4}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":18,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":25,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":10,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":13,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":21,"username":"jiangheng","display_name":"姜恒","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":3,"ok":3}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":12,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":10,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":12,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":12,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"spark_hub","model":"doubao_seedance_2_5","resolution":"480p","duration":30,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":12,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":13,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":5,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":16,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":28,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.0","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":13,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":5,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":18,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":4,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":5,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":9,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":14,"aspect_ratio":"9:16","c":2,"ok":2}
+{"user_id":3,"username":"cheng","display_name":"程","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":11,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":5,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":13,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":7,"username":"wangbing","display_name":"王斌","provider":"jimeng_web","model":"jimeng-video-seedance-2.5","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.0","resolution":"480p","duration":5,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":8,"username":"huangzhen","display_name":"皇朕","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":17,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":8,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":8,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":9,"username":"yangrenfei","display_name":"杨仁飞","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":25,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":7,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":8,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":6,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":8,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":20,"username":"zhuyuanzhe","display_name":"朱渊哲","provider":"spark_hub","model":"doubao_seedance_2_fast","resolution":"480p","duration":11,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":21,"username":"jiangheng","display_name":"姜恒","provider":"funshion_web","model":"funshion-video-seedance-2.0-fast","resolution":"480p","duration":15,"aspect_ratio":"9:16","c":1,"ok":1}
+{"user_id":21,"username":"jiangheng","display_name":"姜恒","provider":"funshion_web","model":"funshion-video-seedance-2.5","resolution":"480p","duration":16,"aspect_ratio":"9:16","c":1,"ok":1}
+
+=== wangbing sample prompts ===
+
+----- video 8443 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1281
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（禁止胸口位置衣服出现污渍） | image:江若雪的面部特写 | image:江若雪黑色皮包 | image:6人物初始位置和动作参考(遮挡) | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪（禁止胸口位置衣服出现污渍）。@图片5是江若雪的面部特写。@图片6是黑色提包（放在桌上）。@图片7是人物初始位置和动作参考。@音频1是江若雪说话的音色。@音频2是林辰说话的音色。
+[分镜编号]：3-3C｜生日宴前三天·堂妹疑影
+时长：约 14-15s｜镜头数：6 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。江若雪站在桌前，林辰在桌对面。桌上放着提包、几沓钱、那张写着几行字的纸。空气从真相揭晓转入危险的寂静，像一根线被越绷越紧。
+[人物站位与轴线]
+林辰：站于桌旁，身体重新站直，眼神平静地落在江若雪脸上。
+江若雪：站于桌对面，情绪先疑惑，后震惊。
+轴线：以林辰与江若雪的正面对视为主轴。镜头在林辰的揭示与江若雪不断收紧的情绪之间交替推进。
+[人物、动作与台词]
+【镜头1·林辰站直说前半句 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪背对镜头的肩部虚化，中景林辰语气严肃的说，像把一个问题轻轻放在她面前｜焦点锁林辰眼睛】
+林辰（严肃，告知真相）：“生日宴前三天，谁有机会单独碰这件衣服……”
+
+【镜头2·江若雪脸瞬间僵住 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速轻推｜前景林辰背对镜头的肩部虚化，中景江若雪的脸瞬间僵住，眼睛一动，仿佛某个念头刚刚被点燃，还来不及成形｜焦点锁江若雪眼睛】
+江若雪的表情瞬间僵住，表情疑惑又震惊。
+
+【镜头3·林辰说出后半句 / 特写】
+【100mm微距｜正面偏侧机位，拍林辰面部｜常速定机｜前景无，中景林辰稍稍一顿，把话说完，声音不高，却像锤子一样落下来｜焦点锁林辰面部】
+林辰（严肃，告知真相）：“你自己想。”
+
+【镜头4·江若雪垂眼思考 / 特写】
+【100mm微距｜俯机位，拍江若雪面部｜常速定机｜前景无，中景江若雪眼睛垂下开始思考，呼吸变浅｜焦点锁江若雪面部】
+江若雪眼睛垂下开始思考。
+
+【镜头5·江若雪猛然抬头 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪猛地抬头，瞳孔一缩，呼吸明显急促起来，嘴唇说出那个名字｜焦点锁江若雪睁大的眼睛】
+江若雪随后猛地抬头。
+江若雪（声音发抖，震惊）：“堂妹.......”
+
+【镜头6·江若雪脱口而出 / 特写】
+【100mm微距｜侧机位，拍江若雪侧脸｜常速定机｜前景无，中景江若雪呼吸加快，声音发抖，几个字像从喉咙深处挤出来，尾音几乎断开｜焦点锁江若雪侧脸】
+江若雪（声音发抖，震惊）：“是我堂妹！”
+
+
+[镜头语言]
+林辰前半句 → 江若雪僵住 → 林辰后半句 → 江若雪垂眼捏紧礼服思考 → 猛然抬头说出名字 → 发抖说出“堂妹” 。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8441 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1764
+refs image:巷子口周记杂货店和小隔间（小隔间门口摆摊） | image:林辰 | image:林辰的面部特写 | image:老周 | image:苏婉清（遮挡） | image:周相 | image:周相助理 | image:寒铁剪刀 | audio:周相的声音 | audio:老周说话的音色的声音 | audio:苏婉清说话的音色的声音
+@图片1是巷子口。@图片2是林辰。@图片3是林辰的面部特写。@图片4是老周。@图片5是苏婉清。@图片6是周相。@图片7是助理。@音频1是周相说话的音色。@图片8是寒铁剪刀。@音频2是老周说话的音色。@音频3是苏婉清说话的音色。
+[分镜编号]：3-4A｜巷口长队·周相隔望·苏婉清沦落
+时长：约 14-15s｜镜头数：7 个
+
+[场景空间]
+日，外景，巷子口。林辰的改衣小摊前，桌椅临街，桌上放着各种丝锦布料、衣服、尺、线卷、大头针、针线、寒铁剪刀，队伍从摊前一路排到巷子口。几辆颜色深浅不一的豪车停在街边。空气喧闹、沸腾，人群声浪此起彼伏，像一场没有预告的热潮。
+[人物站位与轴线]
+林辰：坐于摊位桌子后的椅子上，有条不紊的做着衣服，身影被等待的人群半围住。
+老周：站于桌旁，半俯身，贴着林辰说话。
+周相：从黑色豪华轿车后座下车，站在离摊约二十米的街侧，被车尾遮住半个身体。
+助理：周相身侧，稍后半步。
+苏婉清：街对面电线杆后，藏身暗处，面向小摊方向。
+轴线：镜头以“摊前长队—周相—苏婉清”三组空间关系为移动轴线，像一次从热闹到寂静、再到扭曲的推移。
+[人物、动作与台词]
+【镜头1·长队排到巷口·老周拍手说林辰火了 / 中景】
+【50mm标准定焦｜侧机位，拍老周与林辰及长队｜常速轻推｜前景排队人群虚化，中景老周看着这么长的队伍，激动得直拍手，扭头俯身对椅子上坐着的林辰笑，长队顺着街边延伸｜焦点锁老周】
+老周看着这么长的队伍在桌子旁激动得直拍手，扭头俯身对椅子上坐着的林辰笑着说：
+老周（高兴）：“辰子！你火了！你看这队伍，都排到巷子口了！”
+
+【镜头2·林辰在长队前坐定 / 近景】
+【85mm中长焦｜正侧机位，俯拍林辰｜常速定机｜前景老周背对镜头的胳膊虚化，中景林辰坐在椅子上，手里还拿着针线改着衣服，抬头看了一眼队伍，神情平静，像热闹不是他的｜焦点锁林辰】
+林辰坐在椅子上，手里还拿着针线，抬头看了一眼长队，神情平静。
+
+【镜头3·黑色豪华轿车停住·周相下车 / 中景】
+【50mm标准定焦｜正面偏侧机位，拍轿车与周相｜常速定机｜前景无，中景黑色豪华轿车停在巷口街边，周相缓缓从车后排开门下车，周相朝小摊缓缓走了两步，又停住站定，看向远处林辰的摊位，衣摆被风吹动，助理从驾驶位下车走到周相身后侧候着，｜焦点锁周相】
+
+
+【镜头4·周相隔着人群看 / 近景】
+【85mm中长焦｜侧机位，仰拍周相｜常速轻推｜前景来往路人虚化，中景周相没有靠近，隔着喧嚣人群看林辰的摊位，衣领在风里轻轻动，目光像在称量什么｜焦点锁周相的视线方向】
+周相没有靠近，只是隔着人群看着小摊。
+
+【镜头5·周相转身上车·助理跟随 / 中景】
+【50mm标准定焦｜侧机位，拍周相与助理｜常速定机｜前景无，中景周相张嘴对身侧的助理侧头说了几句（听不清），声音被风吹散，随后转身缓缓走向轿车后排打开车门进去，助理也回到轿车前排驾驶位｜焦点锁周相】
+周相对身边的助理说了句什么，转身上车走了。
+
+【镜头6·地上折起的名片 / 特写】
+【100mm微距｜俯机位，拍地面名片｜常速慢推｜前景无，中景镜头推近周相刚才站的位置，地上留着一张折起的名片，纸张边缘微微翘起，只露出一个姓：“周”｜焦点锁名片上的“周”字】
+
+【镜头7·苏婉清电线杆后脸色惨白·喃喃 / 近景收尾】
+【85mm中长焦｜正面偏侧机位，拍苏婉清｜常速定机｜前景无，中景人群外远处街对面，苏婉清站在电线杆后面，探出半张脸，表情气愤脸色难看地看向小摊方向，呼吸像被什么拉住，最后几字从牙缝里渗出｜焦点锁苏婉清】
+苏婉清（喃喃，咬牙切齿）：“不可能……那个窝囊废，怎么可能……”
+
+[镜头语言]
+长队热闹 → 老周拍手说林辰火了 → 林辰平静看队 → 黑色轿车停驻 → 周相下车隔望 → 周相对助理低语后上车离开 → 地面折起的“周”字名片 → 苏婉清藏身电线杆后脸色难看低语落空，脸扭曲，切黑。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。全片最后在苏婉清面部，切黑。
+
+[光影氛围]
+巷口清晨阳光斜打，长队与摊位在明处，街面人气蓬勃。黑色轿车停驻处树影斑驳，周相身体半明半暗，面目清晰却神志难测。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8438 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1789
+refs image:巷子口周记杂货店和小隔间（小隔间门口摆摊） | image:林辰 | image:林辰的面部特写 | image:老周 | image:苏婉清（遮挡） | image:周相 | image:周相助理 | image:寒铁剪刀 | audio:周相的声音 | audio:老周说话的音色的声音 | audio:苏婉清说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是老周。@图片5是苏婉清。@图片6是周相。@图片7是助理。@音频1是周相说话的音色。@图片8是寒铁剪刀。@音频2是老周说话的音色。@音频3是苏婉清说话的音色。
+[分镜编号]：3-4A｜巷口长队·周相隔望·苏婉清沦落
+时长：约 14-15s｜镜头数：7 个
+
+[场景空间]
+日，外景，巷子口。林辰的改衣小摊前，桌椅临街，桌上放着各种丝锦布料、衣服、尺、线卷、大头针、针线、寒铁剪刀，队伍从摊前一路排到巷子口。几辆颜色深浅不一的豪车停在街边。空气喧闹、沸腾，人群声浪此起彼伏，像一场没有预告的热潮。
+[人物站位与轴线]
+林辰：坐于摊位桌子后的椅子上，有条不紊的做着衣服，身影被等待的人群半围住。
+老周：站于桌旁，半俯身，贴着林辰说话。
+周相：从黑色豪华轿车后座下车，站在离摊约二十米的街侧，被车尾遮住半个身体。
+助理：周相身侧，稍后半步。
+苏婉清：街对面电线杆后，藏身暗处，面向小摊方向。
+轴线：镜头以“摊前长队—周相—苏婉清”三组空间关系为移动轴线，像一次从热闹到寂静、再到扭曲的推移。
+[人物、动作与台词]
+【镜头1·长队排到巷口·老周拍手说林辰火了 / 中景】
+【50mm标准定焦｜侧机位，拍老周与林辰及长队｜常速轻推｜前景排队人群虚化，中景老周看着这么长的队伍，激动得直拍手，扭头俯身对椅子上坐着的林辰笑，长队顺着街边延伸｜焦点锁老周】
+老周看着这么长的队伍在桌子旁激动得直拍手，扭头俯身对椅子上坐着的林辰笑着说：
+老周（高兴）：“辰子！你火了！你看这队伍，都排到巷子口了！”
+
+【镜头2·林辰在长队前坐定 / 近景】
+【85mm中长焦｜正侧机位，俯拍林辰｜常速定机｜前景老周背对镜头的胳膊虚化，中景林辰坐在椅子上，手里还拿着针线改着衣服，抬头看了一眼队伍，神情平静，像热闹不是他的｜焦点锁林辰】
+林辰坐在椅子上，手里还拿着针线，抬头看了一眼长队，神情平静。
+
+【镜头3·黑色豪华轿车停住·周相下车 / 中景】
+【50mm标准定焦｜正面偏侧机位，拍轿车与周相｜常速定机｜前景无，中景黑色豪华轿车停在巷口街边，周相从车后排开门下车，周相走了两步，又停住站定，看向远处林辰的摊位，衣摆被风吹动，助理从驾驶位下车走到周相身后侧候着，｜焦点锁周相】
+一辆黑色轿车停在巷口街边。周相从车后排开门下车，走了两步，又停住站定，
+
+【镜头4·周相隔着人群看 / 近景】
+【85mm中长焦｜侧机位，仰拍周相｜常速轻推｜前景来往路人虚化，中景周相没有靠近，隔着喧嚣人群看林辰的摊位，衣领在风里轻轻动，目光像在称量什么｜焦点锁周相的视线方向】
+周相没有靠近，只是隔着人群看着小摊。
+
+【镜头5·周相转身上车·助理跟随 / 中景】
+【50mm标准定焦｜侧机位，拍周相与助理｜常速定机｜前景无，中景周相对身侧的助理侧头说了句什么，声音被风吹散，随后转身走向轿车后排打开车门进去，助理也回到轿车前排驾驶位｜焦点锁周相】
+周相对身边的助理说了句什么，转身上车走了。
+
+【镜头6·地上折起的名片 / 特写】
+【100mm微距｜俯机位，拍地面名片｜常速慢推｜前景无，中景镜头推近周相刚才站的位置，地上留着一张折起的名片，纸张边缘微微翘起，只露出一个姓：“周”｜焦点锁名片上的“周”字】
+
+【镜头7·苏婉清电线杆后脸色惨白·喃喃 / 近景收尾】
+【85mm中长焦｜正面偏侧机位，拍苏婉清｜常速定机｜前景无，中景人群外远处街对面，苏婉清站在电线杆后面，探出半张脸，表情气愤脸色难看地看向小摊方向，呼吸像被什么拉住，最后几字从牙缝里渗出｜焦点锁苏婉清】
+苏婉清（喃喃，咬牙切齿）：“不可能……那个窝囊废，怎么可能……”
+
+[镜头语言]
+长队热闹 → 老周拍手说林辰火了 → 林辰平静看队 → 黑色轿车停驻 → 周相下车隔望 → 周相对助理低语后上车离开 → 地面折起的“周”字名片 → 苏婉清藏身电线杆后脸色难看低语落空，脸扭曲，切黑。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。全片最后在苏婉清面部，切黑。
+
+[光影氛围]
+巷口清晨阳光斜打，长队与摊位在明处，街面人气蓬勃。黑色轿车停驻处树影斑驳，周相身体半明半暗，面目清晰却神志难测。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8436 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1381
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（真丝礼服） | image:江若雪的面部特写 | image:江若雪黑色皮包 | image:5人物初始位置和动作参考(遮挡) | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪（禁止胸口位置衣服出现污渍）。@图片5是江若雪的面部特写。@图片6是黑色提包（放在桌上）。@图片7是人物初始位置和动作参考。@音频1是江若雪说话的音色。@音频2是林辰说话的音色
+[分镜编号]：3-3B｜纸面真相·洞系人为
+时长：约 14-15s｜镜头数：6 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。江若雪身穿真丝礼服站在桌前，林辰在桌对面。桌上放着一款豪华女士提包。空气从上一场的松弛转为微妙的紧绷，像有什么东西被轻轻翻开。
+[人物站位与轴线]
+江若雪：站于桌前，面朝林辰，身体因愣神而微微定住，随后被林辰推来的纸吸引，低头看纸。
+林辰：站于桌对面，右手举着几张钱，身体先俯后直，动作不疾不徐，每一句都落得极稳。
+轴线：以林辰与江若雪的正面关系为主轴，镜头在林辰的揭示动作与江若雪的反应之间来回切换，推动真相落定。
+[人物、动作与台词]
+【镜头1·江若雪愣住打量林辰 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪愣住，她第一次认真地看这个人——他不卑不亢，也不多拿一分不该拿的钱，目光里的温度变了｜焦点锁江若雪】
+
+
+【镜头2·林辰收钱拿纸说 / 中景】
+【50mm标准定焦｜侧机位，拍林辰与桌面｜常速定机｜前景江若雪侧影虚化，中景林辰将右手举着的钱放入口袋，又从口袋内拿出一张叠着的写着几行证据的A4纸放在桌上，把桌上那张纸摊开推到江若雪面前，纸边在桌面上轻轻滑过，他突然认真开口｜焦点锁林辰】
+
+林辰（突然认真）：“还有一件事。”
+
+【镜头3·江若雪低头看 / 特写】
+【100mm微距｜正面偏侧机位，仰拍江若雪面部｜常速定机｜前景无，中景江若雪低下头，表情疑惑，视线落到画面外的纸上｜焦点锁江若雪面部】
+
+林辰（严肃，告知真相）：“这个洞不是你自己勾的。边缘有两道平行的压痕，是被人用剪尖挑开又往两边撕的。而且是从里面往外弄破的。”
+
+【镜头4·林辰前倾接着说 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪背对镜头的肩部虚化，中景林辰身体微微前倾，目光锁住江若雪，语气严肃，一字一句说出｜焦点锁林辰眼睛】
+
+
+【镜头5·江若雪反应看礼服 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速轻推｜前景林辰背对镜头的肩部虚化，中景江若雪瞳孔微缩，下意识低头看向自己的胸口位置（衣服上禁止出现异样），呼吸停了一瞬｜焦点锁江若雪】
+
+
+【镜头6·林辰站直收尾 / 中景收尾】
+【50mm标准焦｜侧机位，拍林辰与江若雪｜常速定机｜前景无，中景林辰身体重新站直，语气依旧严肃，把最后一句说完，目光冷静落在江若雪身上，桌上仍放那张纸、提包和几沓钱｜焦点锁林辰姿态与江若雪反应】
+
+
+[镜头语言]
+江若雪愣住重新打量林辰 → 林辰收钱拿纸推纸说 → 江若雪低头看纸 → 林辰前倾点明“不是你自己勾的” → 江若雪反应看胸口 → 林辰站直说破。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8434 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1364
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（真丝礼服） | image:江若雪的面部特写 | image:江若雪黑色皮包 | image:5人物初始位置和动作参考(遮挡) | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪。@图片5是江若雪的面部特写。@图片6是黑色提包（放在桌上）。@图片7是人物初始位置和动作参考。@音频1是江若雪说话的音色。@音频2是林辰说话的音色
+[分镜编号]：3-3B｜纸面真相·洞系人为
+时长：约 14-15s｜镜头数：6 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。江若雪身穿真丝礼服站在桌前，林辰在桌对面。桌上放着一款豪华女士提包。空气从上一场的松弛转为微妙的紧绷，像有什么东西被轻轻翻开。
+[人物站位与轴线]
+江若雪：站于桌前，面朝林辰，身体因愣神而微微定住，随后被林辰推来的纸吸引，低头看纸。
+林辰：站于桌对面，右手举着几张钱，身体先俯后直，动作不疾不徐，每一句都落得极稳。
+轴线：以林辰与江若雪的正面关系为主轴，镜头在林辰的揭示动作与江若雪的反应之间来回切换，推动真相落定。
+[人物、动作与台词]
+【镜头1·江若雪愣住打量林辰 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪愣住，她第一次认真地看这个人——他不卑不亢，也不多拿一分不该拿的钱，目光里的温度变了｜焦点锁江若雪】
+
+
+【镜头2·林辰拿纸说“还有一件事” / 中景】
+【50mm标准定焦｜侧机位，拍林辰与桌面｜常速定机｜前景江若雪侧影虚化，中景林辰将右手的钱放入口袋，又从口袋内拿出一张叠着的写着几行证据的A4纸放在桌上，把桌上那张纸摊开推到江若雪面前，纸边在桌面上轻轻滑过，他突然认真开口｜焦点锁林辰】
+
+林辰（突然认真）：“还有一件事。”
+
+【镜头3·江若雪低头看纸 / 特写】
+【100mm微距｜正面偏侧机位，仰拍江若雪面部｜常速定机｜前景无，中景江若雪低下头，表情疑惑，视线落到画面外桌上的纸上｜焦点锁江若雪面部】
+
+林辰（严肃，告知真相）：“这个洞不是你自己勾的。边缘有两道平行的压痕，是被人用剪尖挑开又往两边撕的。而且是从里面往外弄破的。”
+
+【镜头4·林辰前倾接着说 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪背对镜头的肩部虚化，中景林辰身体微微前倾，目光锁住江若雪，语气严肃，一字一句说出｜焦点锁林辰眼睛】
+
+
+【镜头5·江若雪反应看礼服 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速轻推｜前景林辰背对镜头的肩部虚化，中景江若雪瞳孔微缩，下意识低头看向自己穿着的礼服的胸口位置，呼吸停了一瞬｜焦点锁江若雪紧张的眼睛与落在胸口的手】
+
+
+【镜头6·林辰站直收尾 / 中景收尾】
+【50mm标准焦｜侧机位，拍林辰与江若雪｜常速定机｜前景无，中景林辰身体重新站直，语气依旧严肃，把最后一句说完，目光冷静落在江若雪身上｜焦点锁林辰姿态与江若雪反应】
+
+
+[镜头语言]
+江若雪愣住重新打量林辰 → 林辰收钱拿纸推纸说 → 江若雪低头看纸 → 林辰前倾点明“不是你自己勾的” → 江若雪反应看胸口 → 林辰站直说破。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8432 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1364
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（真丝礼服） | image:江若雪的面部特写 | image:江若雪黑色皮包 | image:5人物初始位置和动作参考(遮挡) | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪。@图片5是江若雪的面部特写。@图片6是黑色提包（放在桌上）。@图片7是人物初始位置和动作参考。@音频1是江若雪说话的音色。@音频2是林辰说话的音色
+[分镜编号]：3-3B｜纸面真相·洞系人为
+时长：约 14-15s｜镜头数：6 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。江若雪身穿真丝礼服站在桌前，林辰在桌对面。桌上放着一款豪华女士提包。空气从上一场的松弛转为微妙的紧绷，像有什么东西被轻轻翻开。
+[人物站位与轴线]
+江若雪：站于桌前，面朝林辰，身体因愣神而微微定住，随后被林辰推来的纸吸引，低头看纸。
+林辰：站于桌对面，右手举着几张钱，身体先俯后直，动作不疾不徐，每一句都落得极稳。
+轴线：以林辰与江若雪的正面关系为主轴，镜头在林辰的揭示动作与江若雪的反应之间来回切换，推动真相落定。
+[人物、动作与台词]
+【镜头1·江若雪愣住打量林辰 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪愣住，她第一次认真地看这个人——他不卑不亢，也不多拿一分不该拿的钱，目光里的温度变了｜焦点锁江若雪】
+
+
+【镜头2·林辰拿纸说“还有一件事” / 中景】
+【50mm标准定焦｜侧机位，拍林辰与桌面｜常速定机｜前景江若雪侧影虚化，中景林辰将右手的钱放入口袋，又从口袋内拿出一张叠着的写着几行证据的A4纸放在桌上，把桌上那张纸摊开推到江若雪面前，纸边在桌面上轻轻滑过，他突然认真开口｜焦点锁林辰】
+
+林辰（突然认真）：“还有一件事。”
+
+【镜头3·江若雪低头看纸 / 特写】
+【100mm微距｜正面偏侧机位，仰拍江若雪面部｜常速定机｜前景无，中景江若雪低下头，表情疑惑，视线落到画面外桌上的纸上｜焦点锁江若雪面部】
+
+林辰（严肃，告知真相）：“这个洞不是你自己勾的。边缘有两道平行的压痕，是被人用剪尖挑开又往两边撕的。而且是从里面往外弄破的。”
+
+【镜头4·林辰前倾接着说 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪背对镜头的肩部虚化，中景林辰身体微微前倾，目光锁住江若雪，语气严肃，一字一句说出｜焦点锁林辰眼睛】
+
+
+【镜头5·江若雪反应看礼服 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速轻推｜前景林辰背对镜头的肩部虚化，中景江若雪瞳孔微缩，下意识低头看向自己穿着的礼服的胸口位置，呼吸停了一瞬｜焦点锁江若雪紧张的眼睛与落在胸口的手】
+
+
+【镜头6·林辰站直收尾 / 中景收尾】
+【50mm标准焦｜侧机位，拍林辰与江若雪｜常速定机｜前景无，中景林辰身体重新站直，语气依旧严肃，把最后一句说完，目光冷静落在江若雪身上｜焦点锁林辰姿态与江若雪反应】
+
+
+[镜头语言]
+江若雪愣住重新打量林辰 → 林辰收钱拿纸推纸说 → 江若雪低头看纸 → 林辰前倾点明“不是你自己勾的” → 江若雪反应看胸口 → 林辰站直说破。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。
+
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8429 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1421
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（真丝礼服） | image:江若雪的面部特写 | image:江若雪黑色皮包 | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪。@图片5是江若雪的面部特写。@图片6是黑色提包。@音频1是江若雪说话的音色。@音频2是林辰说话的音色
+[分镜编号]：3-3A｜镜前试衣·五百够了
+时长：约 14-15s｜镜头数：7 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。桌上放着江若雪的黑色提包和一张写着几行字的纸，林辰站在桌旁。
+[人物站位与轴线]
+江若雪：站在墙边镜子前，面朝镜面，随后转身面向林辰。
+林辰：站于桌旁，身体自然放松，目光随江若雪移动。
+轴线：以镜前江若雪与桌旁林辰的对视关系为主轴，镜头先正面跟江若雪，再切林辰，最后回到两人互动。
+[人物、动作与台词]
+【镜头1·江若雪镜前注目·捂嘴震动 / 中近景】
+【70mm标准定焦｜侧机位，拍江若雪｜常速慢推｜前景无，中景江若雪对着镜子看了很久，她慢慢捂住嘴，表情为不可思议，眼眶微微变红｜焦点锁江若雪】
+江若雪已经穿上了真丝礼服，不可思议地对着镜子看了很久，慢慢捂住嘴震惊，眼眶微微变红但未流出眼泪。
+
+【镜头2·林辰在桌旁看着 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪面对镜头的肩部虚化，中景林辰在桌旁看着镜前的江若雪，眼神温和，没有丝毫催促｜焦点锁林辰平静的侧脸】
+林辰在桌旁看着。桌上放着一款黑色提包和一张写着几行字的纸。
+
+【镜头3·江若雪转身问话 / 中景】
+【50mm标准定焦｜正面偏侧机位，拍江若雪转身｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪转过身看向林辰，手仍放在胸口位置，语气里是藏不住的震惊与惊喜｜焦点锁江若雪】
+江若雪转身看向林辰。
+江若雪（震惊，惊喜）：“完全看不出来……你是怎么做到的？”
+
+【镜头4·江若雪台词 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景无，中景江若雪眼眶仍微微泛红，嘴角却扬了起来，望向林辰的眼神像在看一个奇迹｜焦点锁江若雪】
+
+【镜头5·林辰笑应 / 特写】
+【100mm微距｜正面偏侧机位，拍林辰面部｜常速定机｜前景无，中景林辰微微一笑，笑意不张扬，温声回了一句，目光干净｜焦点锁林辰面部】
+林辰（温声）：“一点小手艺。”
+
+【镜头6·江若雪掏钱放桌上 / 近景】
+【85mm中长焦｜侧机位，跟拍江若雪｜常速跟拍｜前景无，中景江若雪走近桌边打开桌上的包从内掏出一沓钱，放在桌上后出声，是一万块美金，动作带着感激｜焦点锁江若雪】
+江若雪走近桌边，打开桌上的包从内掏出一沓钱放在桌上，是一万块美金。
+江若雪（感谢，欣赏）：“林师傅，一点心意。”
+
+【镜头7·林辰抽五张·举起回应 / 中景收尾】
+【50mm标准焦｜侧机位，拍林辰与江若雪｜常速定机｜前景无，中景林辰伸出右手，只从那沓钱中抽了五张拿着，然后将五张钱举到胸前，语气和善｜焦点锁林辰与江若雪】
+林辰伸出右手，只从那沓钱中抽了五张拿着，随后举起那五张钱。
+林辰（和善）：“改衣服，五百够了。”
+
+[镜头语言]
+江若雪镜前捂嘴 → 林辰桌旁注目 → 江若雪转身 → 惊喜发问 → 林辰温声回应 → 江若雪放下一万 → 林辰只取五百举起。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。
+
+[风格]
+好莱坞电影级写实、女性向权力感、高级克制、镜头语言叙事优先。
+---END---
+
+----- video 8428 ep 3 funshion_web funshion-video-seedance-2.0 480p 15s prompt_len=1417
+refs image:江家别墅内衣帽间 | image:林辰 | image:林辰的面部特写 | image:江若雪（真丝礼服） | image:江若雪的面部特写 | image:江若雪黑色皮包 | audio:江若雪说话的音色的声音 | audio:林辰说话的音色的声音
+@图片1是江家别墅内衣帽间。@图片2是林辰。@图片3是林辰的面部特写。@图片4是江若雪。@图片5是江若雪的面部特写。@图片6是黑色提包。@音频1是江若雪说话的音色。@音频2是林辰说话的音色
+[分镜编号]：3-3A｜镜前试衣·五百够了
+时长：约 14-15s｜镜头数：7 个
+
+[场景空间]
+日，内景，江家别墅内衣帽间。宽敞衣帽间，窗户自然光偏散，空间干净高级。桌上放着江若雪的黑色提包和一张写着几行字的纸，林辰站在桌旁。
+[人物站位与轴线]
+江若雪：站在墙边镜子前，面朝镜面，随后转身面向林辰。
+林辰：站于桌旁，身体自然放松，目光随江若雪移动。
+轴线：以镜前江若雪与桌旁林辰的对视关系为主轴，镜头先正面跟江若雪，再切林辰，最后回到两人互动。
+[人物、动作与台词]
+【镜头1·江若雪镜前注目·捂嘴震动 / 中近景】
+【70mm标准定焦｜侧机位，拍江若雪｜常速慢推｜前景无，中景江若雪对着镜子看了很久，她慢慢捂住嘴，表情为不可思议，眼眶微微变红｜焦点锁江若雪】
+江若雪已经穿上了真丝礼服，不可思议地对着镜子看了很久，慢慢捂住嘴震惊，眼眶微微变红但未流出眼泪。
+
+【镜头2·林辰在桌旁看着 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景江若雪面对镜头的肩部虚化，中景林辰在桌旁看着镜前的江若雪，眼神温和，没有丝毫催促｜焦点锁林辰平静的侧脸】
+林辰在桌旁看着。桌上放着一款黑色提包和一张写着几行字的纸。
+
+【镜头3·江若雪转身问话 / 中景】
+【50mm标准定焦｜正面偏侧机位，拍江若雪转身｜常速定机｜前景林辰背对镜头的肩部虚化，中景江若雪转过身看向林辰，手仍放在胸口位置，语气里是藏不住的震惊与惊喜｜焦点锁江若雪】
+江若雪转身看向林辰。
+江若雪（震惊，惊喜）：“完全看不出来……你是怎么做到的？”
+
+【镜头4·江若雪台词 / 近景】
+【85mm中长焦｜正面偏侧机位，拍江若雪｜常速定机｜前景无，中景江若雪眼眶仍微微泛红，嘴角却扬了起来，望向林辰的眼神像在看一个奇迹｜焦点锁江若雪】
+
+【镜头5·林辰笑应 / 特写】
+【100mm微距｜正面偏侧机位，拍林辰面部｜常速定机｜前景无，中景林辰微微一笑，笑意不张扬，温声回了一句，目光干净｜焦点锁林辰面部】
+林辰（温声）：“一点小手艺。”
+
+【镜头6·江若雪掏钱放桌上 / 近景】
+【85mm中长焦｜侧机位，跟拍江若雪｜常速跟拍｜前景无，中景江若雪走近桌边打开桌上的包从内掏出一沓钱，放在桌上后出声，是一万块，动作带着感激｜焦点锁江若雪】
+江若雪走近桌边，打开桌上的包从内掏出一沓钱放在桌上，是一万块。
+江若雪（感谢，欣赏）：“林师傅，一点心意。”
+
+【镜头7·林辰抽五张·举起回应 / 中景收尾】
+【50mm标准焦｜侧机位，拍林辰与江若雪｜常速定机｜前景无，中景林辰伸出右手，只从那沓钱中抽了五张拿着，然后将五张钱举到胸前，语气和善｜焦点锁林辰与江若雪】
+林辰伸出右手，只从那沓钱中抽了五张拿着，随后举起那五张钱。
+林辰（和善）：“改衣服，五百够了。”
+
+[镜头语言]
+江若雪镜前捂嘴 → 林辰桌旁注目 → 江若雪转身 → 惊喜发问 → 林辰温声回应 → 江若雪放下一万 → 林辰只取五百举起。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。
+
+[光影氛围]
+别墅内衣帽间自然光偏散，客厅显得空而静。
+
+[风格]
+好莱坞电影级写实、女性向权力感、高级克制、镜头语言叙事优先。
+---END---
+
+=== existing unique shots for 21/22 ===
+ep 21 21-1A ok=1/1, 21-2A ok=1/1, 21-3A ok=5/5, 21-3B ok=1/1, 21-3C ok=5/6, 21-4A ok=1/1
+ep 22 22-1A ok=1/1
+
+=== characters/scenes/props ===
+CHAR 744 林辰 男主 static/assets/47326a43-5fe4-44fc-81ef-3570bcad8589.png
+CHAR 745 林辰的面部特写 男主特写 static/assets/1b7322fe-d144-4e8a-a77c-17c0385126c4.png
+CHAR 746 苏婉清 前未婚妻 static/assets/817a2646-3585-40af-8c54-3cac973bb7d5.png
+CHAR 747 赵磊 反派 static/assets/916bc5d8-c4bf-4b76-8375-b9609dc6bd0e.png
+CHAR 756 苏婉清（遮挡） 前未婚妻 static/uploads/e3c4c3ca-6ebf-4305-9d2c-d79ce3c65481.png
+CHAR 757 老周（拄拐） 配角 static/assets/99cee346-1658-4484-bc35-72b5e54e121e.png
+CHAR 758 周相 null static/assets/0059e1fa-e105-49bd-b726-fd4cb5aba431.png
+CHAR 759 顾客B null static/assets/345e377f-4fac-47a3-b393-b2ae835db3d2.png
+CHAR 760 顾客A null static/assets/122ae5e5-5d69-47fc-b468-9e06906ddc9c.png
+CHAR 761 江父 null static/assets/1db68a0c-5425-449a-9cdd-3dd3cca8d676.png
+CHAR 762 供应商甲 null static/assets/20acaab4-95a0-4eca-bc7e-d76c204081c6.png
+CHAR 763 供应商乙 null static/assets/b9d9e456-3715-44b3-98f6-132e3722d725.png
+CHAR 764 老奎 null static/assets/4669c32f-d42d-4b35-bf8d-c26be5aad157.png
+CHAR 765 街坊群像 null static/assets/e35f7d38-da66-4b93-85e6-8615eb70141d.png
+CHAR 766 美容院客人群像 null static/assets/29a89065-d947-4606-985f-0b5f40d00b38.png
+CHAR 767 江若雪 null static/assets/49b252bb-d02d-46e8-a42d-242fca96c118.png
+CHAR 768 老周 null static/assets/19edae98-c744-4fd9-911f-05b611436855.png
+CHAR 769 选手B  null
+CHAR 770 大赛门口工作人员  null
+CHAR 771 顾老  null
+CHAR 772 江若雪结婚 null static/assets/19877aa4-d2e7-440f-8266-8dd548c1f5a8.png
+CHAR 773 国家博物馆馆长  null
+CHAR 774 博物馆馆长 null static/assets/56213441-f0ed-4684-93a7-8338c3471537.jpg
+CHAR 775 选手C  null
+CHAR 776 裁缝铺-夜 null static/assets/8bd230ee-0359-4d8b-a545-bad1ae4acf9e.png
+CHAR 777 香港李振华  null
+CHAR 778 选手A  null
+CHAR 779 评委主席 null static/assets/6d07b85c-5779-4095-919c-ee9045d9d146.png
+CHAR 780 海归评委 null static/assets/91c42269-68e8-4290-b01a-0d15d99a1c1c.png
+CHAR 781 严明远  null
+CHAR 782 马老板（前期） null static/assets/fa922a1b-95bb-4ffe-b4e5-633e307e64e0.png
+CHAR 783 马老板（后期） null static/assets/9e50aac6-af4f-4516-a3e8-1a7fc4c24089.png
+CHAR 784 江若雪的面部特写 null static/assets/71033d00-3da5-4865-9324-7811d99b7158.png
+CHAR 785 全国大赛主持人 null static/assets/9f3fbf2f-c37e-40c2-9f60-fec6cc6fe8eb.png
+CHAR 786 全国大赛负责人 null static/assets/1e507c26-974f-4450-87df-7157973cb2b2.png
+CHAR 787 苏婉清的手机 null static/assets/b808a59e-4d3e-4e9f-918c-4d19b4007573.png
+CHAR 788 马老板助理 null static/assets/7d2f3368-2520-4eb9-b9e2-052cb1121690.png
+CHAR 789 陈老（退休副省长） null static/assets/b51d650c-f65e-4025-b0b1-b4e2ced6683e.png
+CHAR 790 董事甲 null static/assets/5925bc62-1b7c-430e-9ab4-aecd05339d10.png
+CHAR 791 董事乙 null static/assets/869c5058-91d0-4cbe-9e9e-88a9dad0e96a.png
+CHAR 792 周相助理 null static/assets/d74d26f3-d3a2-4df3-a4bd-a0b0103233fe.png
+CHAR 793 记者 null static/assets/82cdf3eb-69bc-407f-82c5-28368163a6e8.png
+CHAR 794 男人 null static/assets/ffb375be-9303-41b6-a290-6cbb2fd1c777.png
+CHAR 795 张大师 null static/assets/39c1ccb3-290f-4f87-8db3-b3dc47a9587d.png
+CHAR 815 周相儿子 null static/assets/427b902a-802e-436b-b0b5-38f0bb8c811f.png
+CHAR 816 徒弟甲 null static/assets/300bc493-d56a-4f12-be27-abd1c2f3cd8f.png
+CHAR 817 徒弟乙 null static/assets/7a87ac56-fecf-487c-a60b-9711cbde7865.png
+CHAR 818 林辰婚礼 null static/assets/f261a564-f831-4fee-be42-8751e32270ce.png
+CHAR 819 婚礼现场宾客 null static/assets/6ea01205-2e64-467a-b057-d8f95711f326.png
+CHAR 820 赵磊老婆孩子 null static/assets/642d19ac-de02-4237-9db1-f6a4c2371249.png
+CHAR 821 周相风衣 null static/assets/e9fc27af-0579-48fa-9d26-3392234d771e.png
+CHAR 822 画面左侧是张大师，白色衬衫是林辰 null static/assets/3086226f-4a33-49a6-bc4e-d79d7aaa1a89.png
+CHAR 823 老周婚礼 null static/assets/f90523c0-16e8-49ce-bb38-06131c254a70.png
+CHAR 824 评委 null static/assets/392799d1-a4a7-473d-aa28-bbfec5756ca8.png
+CHAR 825 人物位置 null static/assets/67381d6f-ee7e-4818-8213-ef43953e88c2.png
+CHAR 826 人物位置动作 null static/assets/a5a2efde-cfb5-4fe6-b30b-d3ae49728249.png
+CHAR 827 记者a null static/assets/4213bb98-7f49-4636-85f8-bbf751fd08e9.png
+CHAR 831 陈老 null static/assets/1678bd89-1996-4417-9cf7-f5a72c6d156a.png
+CHAR 832 省里领导 null static/assets/a373e296-6538-45f7-94b8-9bf42ff89827.png
+CHAR 833 协会会长 null static/assets/227e9579-1ef0-46f5-9b25-409312e5b04c.png
+CHAR 840 美容院 null static/assets/951b3439-778e-4701-b60e-442ad3078ee6.png
+CHAR 841 江若雪的管家 null static/assets/53d19eb2-666a-4c72-a768-24daaee26f87.png
+CHAR 842 江家别墅衣帽间 null static/assets/07dff02e-076f-43c9-a8fb-45bacf786bcf.png
+CHAR 843 江若雪（真丝礼服） null static/assets/b445b0fd-70a1-42cb-adf2-e1e75a739eed.png
+SCENE 537 林记裁缝铺  static/assets/c2da15b6-eeb1-49a6-aa78-484695674b68.png
+SCENE 538 原林记裁缝铺 夜 static/uploads/1b9f2a55-ec5e-43f3-abba-666e0f61dd70.png
+SCENE 539 建国服装批发店铺门面外景 夜 static/assets/07478f5c-5146-401c-89b2-c580ff884d09.png
+SCENE 540 小隔间 黄昏 static/assets/95768ba4-6df7-4418-8ab0-e00419bc0b04.png
+SCENE 541 小隔间 日 static/assets/9aa7df58-6ff0-456f-9ab5-199334cff226.png
+SCENE 542 小隔间 夜 static/assets/6c4920b4-d301-4401-a108-d3cf698bca7f.png
+SCENE 543 巷子口周记杂货店和小隔间  static/uploads/b2793155-532b-47a5-bba5-f11744c6a485.png
+SCENE 544 巷子口周记杂货店和小隔间 夜 static/uploads/ffc103bf-63e9-4a3f-8f8a-86599793bfea.png
+SCENE 545 巷子口周记杂货店和小隔间 日 static/assets/39548dc7-0a82-435a-8cbb-51cb5f60b86d.png
+SCENE 546 建国服装批发店铺门面外景 日 static/assets/b21341ae-8058-4cf2-bab9-85cdf5b08462.png
+SCENE 547 内-后台 白 static/assets/c4cb18e1-68a1-4be7-a02c-570fb8a7de8e.png
+SCENE 548 内-周氏大厦顶层 夜 static/assets/6b9eb8f3-50bd-4962-89fa-7f8be71ab388.png
+SCENE 549 内-马老板作坊 白 static/assets/8399e2a9-6030-40f2-9169-16a63f3b0ef9.png
+SCENE 550 内-省会展会中心 比赛现场白天 static/assets/27bd559a-772f-499f-aeca-1be4a97d42c5.png
+SCENE 551 外-拘留所门口 夜 static/assets/45c26e0e-326e-46fd-be38-da7f3c0ebb79.png
+SCENE 552 外-小区门口 白 static/assets/b64c80ea-d371-4734-b34e-efb10ccdcaf9.png
+SCENE 553 内-布料市场 白 static/assets/5f3f18a4-d4f0-4452-b8ae-bc12fe104236.png
+SCENE 554 江氏集团会议室  static/assets/50d1bc3b-8af2-4c0f-974b-1a794767782c.png
+SCENE 555 裁缝铺内景  static/assets/0374b01c-32e7-4855-a9ea-c0ae9faec1f5.png
+SCENE 556 周总办公室  static/assets/149a25b1-a436-4804-9b7d-d48694f69987.png
+SCENE 557 新闻发布会  static/assets/0c271acb-7002-4c07-9c7a-54d554b37e27.png
+SCENE 558 裁缝铺内-夜  static/assets/a1ac85fc-b898-4472-81a4-f1807a45568d.png
+SCENE 559 省城会所  static/assets/bb1ec597-0ef7-479f-b520-68ff8b4bf42a.png
+SCENE 560 苏州老宅-1  static/assets/68b1af36-a24c-4cd6-abbc-45a09a0b228d.png
+SCENE 561 苏州老宅-2  static/assets/f92f15c9-7545-4b2b-bd1b-50d8d78a548d.png
+SCENE 562 会所发打视角  static/assets/b067e621-c4f5-4a84-92ea-87e77a7f0ce3.png
+SCENE 563 医院  static/assets/9ff42917-f5b4-4cc3-bd13-3c2f9d30cdac.png
+SCENE 564 医生办公室  static/assets/6d8e3132-7069-42f8-b58f-8b3c267a0fa4.png
+SCENE 565 医生门口  static/assets/a60f7750-159e-4d82-a2d3-a0550b593f36.png
+SCENE 566 全国大赛门口  static/assets/f614a866-6327-466d-b90c-767caf9d6f35.png
+SCENE 567 全国大赛门口-2  static/assets/d0378ed4-f3e5-4cea-bd31-b502d2de9d92.png
+SCENE 568 全国大赛门口-1  static/assets/b8025b77-7613-47bd-a5d8-bfef92810c51.png
+SCENE 569 全国大赛现场  static/assets/4b416344-ff9e-41f6-8e50-22369470c3c9.png
+SCENE 570 林辰裁缝店-深处仓库  static/assets/6eaace07-c2e3-4411-8cdd-7ab32599a1a1.png
+SCENE 571 媒体办公室  static/assets/b029f2f4-5198-47b0-b7d1-be5f483e5ce8.jpg
+SCENE 572 鉴定会  static/assets/92ce35dd-d299-4445-8ae7-e8934cfb9c7c.png
+SCENE 580 婚礼现场  static/assets/6f297271-2255-4f86-a01d-d551b648117b.png
+SCENE 581 美容院  static/assets/675c84b0-2323-4972-8a34-89b2180c461c.png
+SCENE 582 省级赛事组委会办公场所  static/assets/c8803d73-6314-433a-b03a-1c8e00f330db.png
+SCENE 583 展馆门口  static/assets/1382f6a0-074e-4d18-82e4-4f483afc2766.png
+SCENE 584 张大师工作室  static/assets/0d4aced4-9a37-4d92-abf7-bac7f38e89ed.png
+SCENE 585 江家别墅试衣间  static/assets/fee8fce5-43f1-4d42-981c-8b351012dd5d.png
+PROP 546 寒铁剪刀 日常 static/uploads/626fa9c1-ecad-4be3-b19c-5bc359d43825.png
+PROP 547 天衣谱 日常 static/uploads/be06932b-20d3-40b5-bd18-7212fd38bde7.png
+PROP 548 店铺转让协议 日常 static/uploads/d31c5f9f-768b-4ead-b360-77f797356833.png
+PROP 549 苏婉清的提包 日常 static/uploads/358ac96d-2fce-4511-ba8c-644a22cc4cf9.png
+PROP 550 旧牌匾 日常 static/uploads/78f1c99c-1af2-4b00-83bd-c3ca635b51ea.png
+PROP 551 旧布包 日常 static/uploads/c6cf8eb6-6dfa-44bd-8030-da64c33235c8.png
+PROP 552 口红 日常 static/uploads/4596007e-870d-4372-8b77-08cb15985307.png
+PROP 553 布料参考 日常 static/uploads/9f4ed489-8e55-4911-9343-ab14b2471b2d.png
+PROP 554 苏婉清的手机 null static/assets/f5a25e8a-945c-472a-aa30-ae01f7dd6da6.png
+PROP 555 香港人的锦盒 null static/assets/fd90f5e8-99e7-4271-bd2b-293fde522214.jpg
+PROP 556 香港人锦盒里的龙袍 null static/assets/30cba915-a1a5-4730-a990-2b1b5422d854.jpg
+PROP 557 百鸟朝凤长匣 null static/assets/fa39a58e-56e1-4caf-b2a9-21942d6af578.png
+PROP 558 百鸟朝凤长匣里面的衣服 null static/assets/0d084175-66d1-483a-9a99-999bde3e48f5.png
+PROP 559 百鸟朝凤长匣里的信 null static/assets/6225b693-75ec-4223-87f6-44d827112d26.png
+PROP 560 信封里的信 null static/assets/206051cc-428d-42e1-86d3-b7a6ddad3e75.png
+PROP 561 苏婉清直播设备 null static/assets/4845bf59-2a48-4cf0-819a-83c5116ecd8b.png
+PROP 562 黑色手机 null static/assets/2aa6b308-fe10-4e87-9949-7ae572a5f1cf.png
+PROP 563 整套裁缝工具 null static/assets/828e030a-814c-47d9-8f4f-67a73957e857.png
+PROP 564 林辰改衣摆摊木板 null static/assets/ccb8e7c2-5c9e-4860-bd70-7499034e76e8.png
+PROP 565 37集 null static/images/c49408a7-3c96-4d72-898d-fcab77ea6f31.png
+PROP 566 一半 null static/assets/edf7f899-3438-4359-99cf-0ad27956ec27.png
+PROP 567 苏婉清的手机直播设备 null static/assets/f1a7cd5a-54df-46e3-b2e9-c44c5081b6c1.png
+PROP 568 匹湖绸 null static/assets/507e617c-ce31-45b0-8e81-603da8c9a93b.png
+PROP 569 烫金请帖 null static/assets/b0b36bfd-88ad-4e1d-8748-69684867c2d3.png
+PROP 576 法国真丝礼服（破损） null static/assets/9da0ffbb-242b-43c4-bf87-8a6f90ea5880.png
+PROP 577 江若雪黑色皮包 null static/assets/4f5a3e0c-b6e0-46e7-9774-6b21ca24b8a0.png
+assets [
+  { type: 'character', c: 58 },
+  { type: 'prop', c: 24 },
+  { type: 'reference', c: 329 },
+  { type: 'scene', c: 40 },
+  { type: 'voice', c: 20 }
+]
+
+=== unique completed shot codes per episode ===
+ep1 videos=30 unique=5 codes=01-1A,01-1B,1-2A,1-3A,1-4A durs=4,30,5,13,12,16,15 models=jimeng_web|jimeng-video-seedance-2.5,spark_hub|doubao_seedance_2_5,funshion_web|funshion-video-seedance-2.5,funshion_web|funshion-video-seedance-2.0-fast
+ep2 videos=10 unique=4 codes=2-1A,2-1B,2-1C,2-2A durs=30 models=funshion_web|funshion-video-seedance-2.5
+ep3 videos=13 unique=7 codes=3-1A,3-1B,3-2A,3-3A,3-3B,3-3C,3-4A durs=15 models=funshion_web|funshion-video-seedance-2.0
+ep9 videos=30 unique=7 codes=9-1A,9-2A,9-2B,9-2C,9-3A,9-3C,9-4A durs=15,25,20,4,16,18,30,28,5 models=funshion_web|funshion-video-seedance-2.5,funshion_web|funshion-video-seedance-2.0
+ep10 videos=18 unique=6 codes=10-1A,10-2A,10-2B,10-2C,10-3A,10-3B durs=17,16,15,5,20,30,4 models=funshion_web|funshion-video-seedance-2.5,spark_hub|doubao_seedance_2,funshion_web|funshion-video-seedance-2.0
+ep11 videos=5 unique=4 codes=11-1A,11-2A,11-3A,11-4A durs=20,30,15 models=funshion_web|funshion-video-seedance-2.5,funshion_web|funshion-video-seedance-2.0-fast
+ep12 videos=13 unique=6 codes=12-1A,12-1B,12-2A,12-3A,12-3B,12-4A durs=15,12,13,28 models=funshion_web|funshion-video-seedance-2.0-fast,funshion_web|funshion-video-seedance-2.5
+ep13 videos=9 unique=5 codes=13-1A,13-2A,13-3A,13-3B,13-4A durs=12,15,30,5,4,20 models=funshion_web|funshion-video-seedance-2.0-fast,funshion_web|funshion-video-seedance-2.5
+ep17 videos=14 unique=5 codes=17-1A,17-2A,17-2B,17-3A,17-4A durs=15,30,4 models=funshion_web|funshion-video-seedance-2.5
+ep18 videos=12 unique=6 codes=18-1A,18-2A,18-2B,18-3A,18-4A,18-5A durs=20,30,18,4,5 models=funshion_web|funshion-video-seedance-2.5,funshion_web|funshion-video-seedance-2.0
+ep19 videos=14 unique=6 codes=19-1A,19-1B,19-1C,19-1D,19-1E,19-1F durs=30,15,25,8 models=funshion_web|funshion-video-seedance-2.5,spark_hub|doubao_seedance_2_fast
+ep20 videos=9 unique=5 codes=20-1A,20-2A,20-3A,20-3B,20-3C durs=13,30,15,20 models=funshion_web|funshion-video-seedance-2.0-fast,funshion_web|funshion-video-seedance-2.5
+ep21 videos=14 unique=6 codes=21-1A,21-2A,21-3A,21-3B,21-3C,21-4A durs=30,20,15,4,18 models=funshion_web|funshion-video-seedance-2.5,funshion_web|funshion-video-seedance-2.0-fast,spark_hub|doubao_seedance_2_fast
+ep22 videos=1 unique=1 codes=22-1A durs=8 models=funshion_web|funshion-video-seedance-2.0-fast
+ep25 videos=25 unique=0 codes= durs=8,9,15,12,11,10,6,5,4,7 models=funshion_web|funshion-video-seedance-2.0-fast,spark_hub|doubao_seedance_2_fast
+ep26 videos=28 unique=0 codes= durs=15,6,10,13,12,11,8,14 models=funshion_web|funshion-video-seedance-2.0-fast,spark_hub|doubao_seedance_2_fast
+ep27 videos=11 unique=0 codes= durs=15,13,10,12,11 models=spark_hub|doubao_seedance_2_fast,funshion_web|funshion-video-seedance-2.0-fast
+ep28 videos=17 unique=11 codes=28-10,28-11,28-12,28-13,28-14,28-4,28-5,28-6,28-7,28-8,28-9 durs=13,6,15,14,12 models=funshion_web|funshion-video-seedance-2.0-fast
+ep29 videos=14 unique=10 codes=29-1,29-10,29-2,29-3,29-4,29-5,29-6,29-7,29-8,29-9 durs=15,14,12,10 models=funshion_web|funshion-video-seedance-2.0-fast
+ep30 videos=25 unique=20 codes=30-1,30-10,30-11,30-12,30-13,30-14,30-15,30-16,30-17,30-18,30-19,30-2,30-20,30-3,30-4,30-5,30-6,30-7,30-8,30-9 durs=14,12,15,9,4 models=funshion_web|funshion-video-seedance-2.0-fast,spark_hub|doubao_seedance_2_fast
+ep37 videos=6 unique=6 codes=37-1A,37-2A,37-2B,37-2C,37-3A,37-3B durs=15 models=funshion_web|funshion-video-seedance-2.0-fast
+ep38 videos=11 unique=7 codes=38-1A,38-1B,38-2A,38-2B,38-2C,38-3A,38-3B durs=15,10,12,9 models=funshion_web|funshion-video-seedance-2.0-fast
+ep39 videos=10 unique=4 codes=39-1A,39-2A,39-2B,39-2C durs=9,11,10,15,12 models=funshion_web|funshion-video-seedance-2.0-fast
+ep40 videos=11 unique=10 codes=40-1A,40-1B,40-1C,40-2A,40-2B,40-2C,40-2D,40-2E,40-3A,40-3B durs=15,10 models=funshion_web|funshion-video-seedance-2.0-fast
+ep41 videos=15 unique=11 codes=41-1A,41-2A,41-2B,41-2C,41-2D,41-3A,41-3B,41-4A,41-4B,41-5A,41-5B durs=15,12,10 models=spark_hub|doubao_seedance_2_fast
+
+=== storyboard counts per target episode ===
+ep4 storyboards=0 clip_source_video_studio=0
+ep5 storyboards=0 clip_source_video_studio=0
+ep6 storyboards=0 clip_source_video_studio=0
+ep7 storyboards=0 clip_source_video_studio=0
+ep8 storyboards=0 clip_source_video_studio=0
+ep14 storyboards=0 clip_source_video_studio=0
+ep15 storyboards=0 clip_source_video_studio=0
+ep16 storyboards=0 clip_source_video_studio=0
+ep21 storyboards=15 clip_source_video_studio=15
+ep22 storyboards=1 clip_source_video_studio=1
+ep23 storyboards=0 clip_source_video_studio=0
+ep24 storyboards=0 clip_source_video_studio=0
+ep31 storyboards=0 clip_source_video_studio=0
+ep32 storyboards=0 clip_source_video_studio=0
+ep33 storyboards=0 clip_source_video_studio=0
+ep34 storyboards=0 clip_source_video_studio=0
+ep35 storyboards=0 clip_source_video_studio=0
+ep36 storyboards=0 clip_source_video_studio=0
+
+=== dump 21 last + 22-1A + a completed ep prompt ===
+dump ids { id: 8427 } { id: 8445 } { id: 8002 }
+
+##### FULL 8427 funshion_web funshion-video-seedance-2.5 480p 18 9:16
+REFS [{"type":"image","role":"reference_image","label":"周相助理","url":"static/assets/d74d26f3-d3a2-4df3-a4bd-a0b0103233fe.png"},{"type":"image","role":"reference_image","label":"周相","url":"static/assets/0059e1fa-e105-49bd-b726-fd4cb5aba431.png"},{"type":"audio","role":"reference_audio","label":"周总助理的声音","url":"static/assets/54071278-5035-49ab-8e9f-d515d16b425f.mp3"},{"type":"audio","role":"reference_audio","label":"周相的声音","url":"static/assets/415a2be2-97f5-4769-bf1e-67d3fc808b1e.mp3"}]
+@图片1是助理。@图片2是周相。@音频1是助理说话打的音色。@音频2是周相说话的音色。
+[分镜编号]：21-4A｜暗招未中·杯裂渗色
+时长：约16-18s｜镜头数：9个
+
+[场景空间]
+日，内景，省城会展中心·休息区。藤椅、茶几、茶具，侧窗透入偏暖光，侧门通道可闻台上动静。整体光线偏暖但压抑，休息区与赛场热闹形成反差。
+
+[人物站位与轴线]
+周相：坐于藤椅上，面前茶几，茶杯置于手边，茶未动过。
+助理：立于周相侧前方，身体微倾，低声汇报。
+轴线：以周相与助理的对话关系为主，镜头在周相面部、手部、茶杯、助理之间切换，最后收于杯口裂纹。
+
+[人物、动作与台词]
+【镜头1·周相坐藤椅茶未动 / 中景】
+【50mm中焦｜侧机位｜常速定机｜前景藤椅扶手虚化，中景周相坐在藤椅上，面前那杯茶没动过，侧窗光落在他半侧脸上，神色不显｜焦点锁周相与茶杯】
+动作：休息区的藤椅上，周相坐着，面前那杯茶没动过。
+
+【镜头2·台上消息传出 / 中近景】
+【70mm中长焦｜侧机位，带侧门方向｜常速轻推｜前景休息区绿植虚化，中景侧门方向有人影走动，低声议论，消息从侧门传出来｜焦点锁侧门方向与周相侧脸】
+动作：台上那块料子的事，已经从侧门传了出来。
+
+【镜头3·助理低声汇报 / 近景】
+【85mm中长焦｜正侧机位，拍助理｜常速轻推｜前景周相肩线虚化，中景助理立于侧前方，身体微倾，压低声音｜焦点锁助理面部与嘴部】
+助理（小声）："周总，暗伤这招，他没中。他还把料子送去查验了。"
+
+【镜头4·周相放下杯子 / 中近景】
+【70mm中长焦｜侧机位，带手部动作｜常速缓推｜前景助理虚化，中景周相放下杯子，杯底轻磕茶几，语气平｜焦点锁周相手部与杯子】
+周相（放下杯子）："查不出我的。料是从组委会仓库出的。"
+
+【镜头5·助理顿住 / 近景】
+【85mm中长焦｜正侧机位，拍助理｜常速定机｜前景无，中景助理顿了一下，喉结微动，眼神压低｜焦点锁助理面部】
+动作：助理顿了一下。
+
+【镜头6·助理道出批次漏洞 / 近景】
+【85mm中长焦｜继续拍助理｜常速轻推｜前景周相手部虚化，中景助理声音更低，视线微垂｜焦点锁助理嘴唇与眼神】
+助理（低声）："可查批次，就能查到底是谁把料子单独换出来的。"
+
+【镜头7·周相手指停杯沿 / 特写】
+【100mm微距｜手部与杯沿特写｜常速轻推｜前景无，中景周相的手指在杯沿上停住，指腹压住杯口边缘｜焦点锁手指与杯沿】
+动作：周相的手指在杯沿上停住。
+
+【镜头8·周相定计 / 近景】
+【85mm中长焦｜正侧机位，拍周相面部｜常速轻推｜前景茶杯虚化，中景周相神色很平，眼神没有波动｜焦点锁周相眼睛】
+周相（很平）："那就换一招。"
+
+【镜头9·放杯与裂纹渗色 / 微距特写收尾】
+【100mm微距｜杯口裂纹特写｜常速慢推｜前景无，中景他把杯子放回桌上，镜头贴近杯口，一道极细的裂纹正慢慢渗出一线茶色｜焦点锁裂纹与渗出的茶色】
+动作：他把杯子放回桌上。镜头贴近：杯口有一道极细的裂纹，正慢慢渗出一线茶色。
+
+[镜头语言]
+周相坐藤椅茶未动 → 台上消息从侧门传出 → 助理低声汇报暗伤未中 → 周相放杯说查不出 → 助理顿住 → 助理道出批次漏洞 → 周相手指停杯沿 → 周相定计换一招 → 放杯回桌，杯口裂纹渗茶色收尾。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。无BGM。
+
+[光影氛围]
+休息区侧窗偏暖光，周相面部半侧光，眼神平静压暗。助理面部低调光，压低声音时阴影加重。茶杯与手指特写时高光落在杯沿，裂纹渗茶色时微距光集中，茶色一线暗红，暗示阴谋与裂痕。整体光比克制，暖中带冷。
+
+[风格]
+好莱坞电影级写实、暗黑复仇史诗、高级克制、镜头语言叙事优先。
+##### END
+
+
+##### FULL 8445 funshion_web funshion-video-seedance-2.0-fast 480p 8 9:16
+REFS [{"type":"image","role":"reference_image","label":"内-省会展会中心 · 比赛现场白天","url":"static/assets/27bd559a-772f-499f-aeca-1be4a97d42c5.png"},{"type":"image","role":"reference_image","label":"林辰的面部特写","url":"static/assets/1b7322fe-d144-4e8a-a77c-17c0385126c4.png"},{"type":"image","role":"reference_image","label":"林辰","url":"static/assets/47326a43-5fe4-44fc-81ef-3570bcad8589.png"},{"type":"image","role":"reference_image","label":"选手A","url":"static/images/acb793d9-5f37-4bde-b075-0ce07f548dd8.png"},{"type":"audio","role":"reference_audio","label":"选手A说话的音色的声音","url":"static/assets/e04d6133-e43d-4241-af20-0fbea8f26b3d.mp3"}]
+@图片1是省赛现场。@图片2是林辰面部特写。@图片3是林辰。@图片4是选手A。@音频1是选手A说话的音色。
+[分镜编号]：22-1A｜图毁墨浸·笑讽
+时长：约 7-8s｜镜头数：4个
+
+[场景空间]
+日，内景，省赛现场。
+
+[人物站位与轴线]
+林辰：站立于工作台前，手拿图袋，面向台面。
+选手A：旁边工作台前，探头看向林辰。
+轴线：以林辰与选手A之间的侧向视线关系为主，镜头围绕工作台与选手A方向切换。
+
+[人物、动作与台词]
+【镜头1·林辰打开图袋 / 中近景】
+【70mm中长焦｜侧机位，拍林辰手部与上身｜常速轻推｜前景工作台边缘虚化，中景林辰打开图袋，动作沉稳，目光落向袋内｜焦点锁图袋与林辰手部】
+△ 第二轮，创意设计。林辰打开图袋。
+
+【镜头2·袋内碎纸墨糊 / 特写】
+【100mm微距｜俯拍图袋内部｜常速慢推｜前景袋口边缘，中景一堆碎纸片被墨浸透，糊成一团，纸屑黏连发黑｜焦点锁碎纸与墨迹】
+△ 袋子里，一堆碎纸片，被墨浸透，糊成一团。
+
+【镜头3·选手A笑讽 / 近景】
+【85mm中长焦｜正侧机位，拍选手A面部｜常速轻推｜前景邻台布料虚化，中景选手A探头，嘴角扬起，语气带笑｜焦点锁选手A表情】
+选手A（笑）：“哎哟，林师傅的设计图呢？这下可怎么比啊？”
+
+【镜头4·林辰反应 / 近景】
+【85mm中长焦｜侧机位，拍林辰面部与手｜常速定机｜前景图袋虚化，中景林辰手指停在袋口，目光从碎纸移向选手A，神色冷而克制，未发一言｜焦点锁林辰眼神】
+△ 林辰没有接话，手停在图袋边缘，目光平静地看向选手A。
+
+[镜头语言]
+林辰打开图袋 → 袋内碎纸墨糊特写 → 选手A笑讽 → 林辰冷眼反应。
+
+[视觉特效/UI]
+无 UI、无字幕。无特效。无BGM。
+
+[光影氛围]
+严格按照场景基准。
+
+[风格]
+好莱坞电影级写实、暗黑复仇史诗、高级克制、镜头语言叙事优先、行业竞技压迫感。
+##### END
+
+
+##### FULL 8002 funshion_web funshion-video-seedance-2.5 480p 30 9:16
+REFS [{"type":"image","role":"reference_image","label":"巷子口周记杂货店和小隔间（小隔间门口摆摊）","url":"static/uploads/b6d6a29e-b08b-49aa-8ee5-e296eb5b469c.png"},{"type":"image","role":"reference_image","label":"桌椅区域近景参考","url":"static/uploads/0739f200-6134-46ae-b7aa-011d2f011d7f.png"},{"type":"image","role":"reference_image","label":"林辰","url":"static/uploads/7d6b10e0-0a47-4da3-9100-b6067fadb8b9.png"},{"type":"image","role":"reference_image","label":"林辰的面部特写","url":"static/uploads/9f5ccf99-2a58-4a01-9ea5-e1a272ca7984.png"},{"type":"image","role":"reference_image","label":"老周","url":"static/uploads/fd9f2875-e723-4db7-b05f-dfd3d40d360b.png"},{"type":"image","role":"reference_image","label":"苏婉清（遮挡）","url":"static/uploads/1a2a14d1-6fa5-453a-9112-e792ed9d13dd.png"},{"type":"image","role":"reference_image","label":"美容院客人群像","url":"static/uploads/2ca15ec1-ebb2-4ea3-939c-159ed3f1e4c3.png"},{"type":"image","role":"reference_image","label":"街坊群像","url":"static/uploads/c88989c2-2702-4e16-a837-4a5317f34619.png"},{"type":"image","role":"reference_image","label":"改裤脚的大妈","url":"static/uploads/1a279880-67c8-40fd-9859-431e1ff441e9.png"},{"type":"image","role":"reference_image","label":"林辰改衣摆摊木板","url":"static/uploads/134792e7-e94e-4915-9a3b-0899b7c78e1e.png"},{"type":"image","role":"reference_image","label":"整套裁缝工具","url":"static/uploads/9d5ac97a-f102-46f9-9958-39a3885084f0.png"},{"type":"image","role":"reference_image","label":"寒铁剪刀","url":"static/uploads/8eb99de8-15f4-449c-bdb4-184dd5996d14.png"},{"type":"image","role":"reference_image","label":"布料参考","url":"static/uploads/8a2404ad-a1bf-4d71-aaf1-6b22b2241f61.png"},{"type":"image","role":"reference_image","label":"苏婉清的提包","url":"static/uploads/f1b52ee8-7fc5-4564-845c-0cf5c5352635.png"},{"type":"image","role":"reference_image","label":"手机直播设备","url":"static/uploads/6fc475e3-8e5c-4b54-b2db-4978ff5189ae.png"}]
+@图片1是巷子口周记杂货店和小隔间（小隔间门前摆着摊）。@图片2是小隔间前摆摊桌椅区域特写。@图片3是林辰。@图片4是林辰的面部特写。@图片5是老周。@图片6是苏婉清。@图片7是美容院客人群像参考。@图片8是路人群像参考。@图片9是改裤脚的大妈。@图片10是手写木牌。@图片11是裁缝工具参考（一直在木桌上整齐放着）。@图片12是寒铁剪刀（一直在木桌上放着）。@图片13是布料参考。@图片14是苏婉清的提包（一直被苏婉清左手拎着）。@图片15是苏婉清的手机和自拍杆直播设备（一直被苏婉清右手所持，手机屏幕那一面始终朝着苏婉清）。
+[分镜编号]：2-1A｜巷口摆摊·直播羞辱
+时长：约 28-30s｜镜头数：17 个
+
+[场景空间]
+日，外景，巷子口老周杂货店和小隔间前。林辰的改衣小摊在杂货店旁边小隔间前，一张旧木桌，一张木椅子，桌上整齐摆放寒铁剪刀、各种裁缝工具、各种丝锦和衣服布料。阳光照着巷口和小摊，空气里有种市井的烟火气。
+[人物站位与轴线]
+林辰：将木牌光在桌子挂钩后坐于木桌后椅子，面朝巷口街道。
+老周：开始时在从杂货店门口走向林辰，站于桌旁
+苏婉清：带着三四个女人从巷口远端走来，站在桌前，先背对林辰直播，后转身用后置摄像头对准林辰
+围观路人：陆续驻足，在摊位外围聚成松散半圆
+轴线：以林辰的摊位为轴心，苏婉清从巷口远端进入，镜头以林辰视角与苏婉清视角交替为主
+[人物、动作与台词]
+【镜头1·林辰挂木牌开摊 / 中景】
+【35mm广角｜正面偏侧机位，固定横移跟拍｜常速轻推｜前景无，中景林辰手中拿着手写木牌@图片10，弯腰将手写木牌挂在桌前挂钩上后直起身走到桌后椅子上坐着，桌上寒铁剪刀与各色丝锦布料、裁缝工具可见｜焦点锁林辰】
+林辰将手写的木牌挂在小隔间门口前桌子前面的挂钩上后直起身走到桌后椅子上坐着。桌上摆放寒铁剪刀、裁缝工具和丝锦布料。
+【镜头2·木牌与上午冷清 / 特写】
+【100mm微距｜正机位，拍木牌与桌面｜常速缓推｜前景无，中景随着时间来到中午，阳光下木牌字迹被越发照亮，桌角日影逐渐拉短，暗示一上午无人问津｜焦点锁木牌】
+△ 时间在光影中流逝。一个上午，木牌前只有风。
+【镜头3·大妈来改裤腿，林辰快速改完 / 中景】
+【50mm标准焦｜侧机位，跟拍｜常速轻推｜前景无，中景一位大妈拎着一条裤子走到摊前，林辰站起来接过，量了量裤腿，坐下抄起寒铁剪刀快速裁剪，拿起针线走线如飞，十分钟收针改好｜焦点锁林辰】
+△ 临近中午，一个改裤腿的大妈走来。林辰接过裤子，量腿、裁剪、走线，十分钟改完。针脚细密。
+【镜头4·大妈离开，林辰恭送 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景大门离去的身影虚化，中景大妈递给林辰五块钱后离开，林辰站起笑着欠身相送，收下的五块钱握在手心，目送大妈走远后，笑容慢慢收了，眼里浮起一抹落寞，又重新坐回椅子上｜焦点锁林辰】
+林辰收下五块，站起来笑着恭送大妈离开，笑容中带着些许落寞，重新坐回椅子。
+【镜头5·老周从杂货店门口走来 / 中景】
+【35mm广角｜侧机位，跟拍老周｜常速跟拍｜前景大妈离去的身影虚化，中景老周看了看离去的大妈背影，从杂货店门口迈步向林辰走来｜焦点锁老周】
+老周看着离开的大妈，从杂货店门口走过来安慰林辰。
+【镜头6·老周俯身安慰 / 近景】
+【70mm中长焦｜正面偏侧机位，微仰拍老周｜常速定机｜前景林辰坐在椅子上背对镜头的肩部虚化，中景老周俯下身，眼神温和，语气放软｜焦点锁老周】
+老周（温声、安慰）："辰子，别急，刚开张都这样。"
+【镜头7·林辰回应 / 近景】
+【85mm中长焦｜正面偏侧机位，拍林辰｜常速定机｜前景老周背对镜头的手臂虚化，中景林辰抬头朝老周笑了笑，落寞情绪被压下去，眼神里重新有了定力｜焦点锁林辰】
+林辰（友善，整理落寞情绪）："我不急。急的是他们。"
+【镜头8·苏婉清带女人远处走来 / 中远景】
+【35mm广角｜正机位，拍巷口方向｜常速定机｜前景无，中景苏婉清带着三四个美容院客人从巷口走来，右手举着自拍杆，手机高高在上，开着直播，左手拎着提包，步伐张扬｜焦点锁苏婉清一行人】
+远处，苏婉清带着三四个女人走过来。苏婉清右手拿着自拍杆，将手机举得高高的，开着直播，左手拎着提包。
+【镜头9·苏婉清背对林辰开播 / 中近景】
+【50mm标准｜正面偏侧机位，拍苏婉清与林辰同框｜常速定机｜前景无，中景苏婉清走到摊前，刷地转身背对着林辰，把手机前置摄像头对准自己和身后的林辰，林辰坐在桌后表情冷峻没动｜焦点锁苏婉清与身后林辰】
+苏婉清表情嚣张，转身背对林辰，将手机前置摄像头对着自己和身后的林辰。
+苏婉清（嚣张，轻蔑）："家人们看看，这就是我那个前未婚夫！我跟你们说过吧——守着祖上那点破手艺，一个月挣几千块，连个包都给我买不起。"
+【镜头10·手机直播画面 / 特写】
+【100mm微距｜正机位，展示直播画面｜常速定机｜前景无，中景直播画面里苏婉清笑得招摇，林辰在苏婉清身后偏过头无视，左下角评论弹幕不断滚动｜焦点锁屏幕画面与评论弹幕】
+直播画面中，左下角评论区域弹幕不断滚动。画面里，苏婉清在前，林辰在后。
+【镜头11·林辰无视 / 近景】
+【85mm中长焦｜侧面机位，拍林辰｜常速定机｜前景苏婉清的身影虚化，中景林辰头也不抬，坐在椅子上，拿针一针一线缝着桌上的衣服扣子，手指极稳｜焦点锁林辰】
+林辰坐在椅子上，表情冷峻，头也不抬。针尖穿过扣眼，一线一线，极稳。
+【镜头12·苏婉清转身后置镜头对林辰 / 中近景】
+【50mm标准｜正面偏侧机位，跟拍苏婉清｜常速跟拍｜前景无，中景苏婉清说完转身，把右手中自拍杆上手机后置摄像头对准林辰，表情更加嚣张轻蔑，下巴高抬｜焦点锁苏婉清】
+苏婉清转身看向林辰，将手机后置摄像头对着林辰。
+苏婉清（嚣张，轻蔑，厉声）："林辰，你要不要脸？在这儿摆摊，丢的是我的脸。你求我一句，我让赵磊给你安排个搬运工的活。一个月四千，比在这儿晒太阳强。"
+【镜头13·苏婉清嘲讽笑 / 近景】
+【85mm中长焦｜正面偏侧机位，微仰拍苏婉清｜常速定机｜前景自拍杆上手机虚化一角，中景苏婉清露出嘲讽轻蔑的笑，嘴唇勾起，偏了偏头｜焦点锁苏婉清】
+苏婉清露出嘲讽轻蔑的笑。
+【镜头14·围观人群与女伴看笑话 / 中景】
+【50mm标准｜反打机位，拍摊外路边人群｜常速定机｜前景苏婉清面对镜头的肩部虚化，中景苏婉清身后的几个美容院客人女人们交头接耳，一脸看笑话的表情，路过的几个行人也停下来驻足围观｜焦点锁人群反应】
+苏婉清身后的女人们一脸要看笑话的表情。路过的几个行人也开始驻足围观。
+【镜头15·老周气愤瞪视 / 近景】
+【85mm中长焦｜正面偏侧机位，拍老周｜常速定机｜前景苏婉清的侧影虚化，中景老周站在桌旁，牙关咬紧，呼吸急促，胸口起伏，死死瞪着苏婉清｜焦点锁老周】
+老周牙关咬紧，一脸气愤，呼吸急促，瞪着苏婉清。
+【镜头16·林辰缝完最后一针 / 特写转中近景】
+【100mm微距｜俯拍，拍手部特写→上摇至面部｜常速轻抬｜前景无，中景林辰手指收线，缝完最后一针，把针慢慢放好在桌上，再缓缓抬起头，目光冷峻直视苏婉清｜焦点先锁针线，后转林辰】
+缝完最后一针，林辰才将针放好，慢慢抬起头，看着桌前站着的苏婉清。
+【镜头17·林辰冷声开口 / 中景】
+【35mm广角｜正面偏侧机位，平拍桌子周围几人｜常速定机｜前景无，中景林辰坐在椅子上，背挺得很直，眼神平静而冷漠，直视桌前站着的苏婉清，苏婉清仍右手拿着自拍杆用手机后置摄像头拍着林辰，老周站在桌边一脸气愤的看着苏婉清｜焦点锁众人】
+林辰（沉声，冷漠，带着一丝狠厉）："苏小姐，我给你看三样东西。"
+[镜头语言]
+挂木牌开摊 → 木牌与时间流逝（冷清一上午）→ 大妈改裤腿 → 恭送落寞 → 老周走来 → 老周安慰 → 林辰回应 → 苏婉清一行远处入场 → 背对林辰开直播→ 直播画面弹幕特写 → 林辰缝扣子→ 苏婉清转身后置镜头对林辰 → 苏婉清嘲讽笑→ 围观人群与女伴→ 老周气愤 → 林辰收针抬头 → 林辰宣示性台词收尾。
+[视觉特效/UI]
+镜头10 手机屏幕内直播 UI：画面左下角评论弹幕滚动，屏幕边缘有直播间边框与爱心点赞飘动。
+[光影氛围]
+白天户外自然光，偏上午近午的清亮光感。木牌特写处明暗交替暗示上午时间流逝。林辰摊位处光线偏暖，衬托小摊的市井气。
+[风格]
+好莱坞电影级写实、现代都市商业电影质感、男频爽感、剪辑利落、高级克制、镜头语言叙事优先。
+##### END
+

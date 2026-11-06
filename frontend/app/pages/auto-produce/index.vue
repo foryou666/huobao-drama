@@ -5,7 +5,7 @@
         <h1 class="page-title">一键出片</h1>
         <p class="page-desc">粘贴剧本 → 自动拆镜 → 批量生视频 → 拼接成片</p>
       </div>
-      <NuxtLink to="/canvas" class="btn">前往画布</NuxtLink>
+      <NuxtLink to="/projects" class="btn">前往项目</NuxtLink>
     </div>
 
     <div class="layout">

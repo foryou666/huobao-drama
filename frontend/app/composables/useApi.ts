@@ -3,11 +3,24 @@ import { getActiveTeamId } from '~/utils/team-context'
 
 const BASE = '/api/v1'
 
-async function readJsonResponse(resp: Response) {
+function timeoutHint(path = '') {
+  if (/generate-cover|cover-candidates|apply-cover/.test(path)) {
+    return '封面生成请求中断，任务可能仍在后台进行，请稍后刷新查看结果，或重试'
+  }
+  if (/storyboard|break|拆解/.test(path)) {
+    return '请求超时：分镜拆解耗时较长，请稍后刷新页面查看结果，或重试'
+  }
+  if (/script-assistant\/chat/.test(path)) {
+    return '生成时间较长，任务可能仍在进行；请稍后在对话中查看结果'
+  }
+  return '请求超时或连接中断，请稍后刷新查看结果，或重试'
+}
+
+async function readJsonResponse(resp: Response, path = '') {
   const text = await resp.text()
   if (!text.trim()) {
     if (resp.status === 504 || resp.status === 502 || resp.status === 408) {
-      throw new Error('请求超时：分镜拆解耗时较长，请稍后刷新页面查看结果，或重试')
+      throw new Error(timeoutHint(path))
     }
     throw new Error(`服务器返回空响应 (HTTP ${resp.status})`)
   }
@@ -34,14 +47,18 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
 
   try {
     const resp = await fetch(`${BASE}${path}`, opts)
-    const json = await readJsonResponse(resp)
+    const json = await readJsonResponse(resp, path)
     const ms = Math.round(performance.now() - start)
 
     if (!resp.ok || (json.code && json.code >= 400)) {
       console.log(`%c[API] %c${method} ${path} %c${resp.status} %c${ms}ms`, 'color:#888', 'color:#ef5350', 'color:#ef5350;font-weight:bold', 'color:#888', json.message || '')
-      if (resp.status === 401 && !path.startsWith('/auth/login')) {
+      if (resp.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/register') && !path.startsWith('/auth/invite/')) {
         clearAuthSession()
-        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        if (
+          typeof window !== 'undefined'
+          && !window.location.pathname.startsWith('/login')
+          && !window.location.pathname.startsWith('/join')
+        ) {
           window.location.href = '/login'
         }
       }
@@ -54,7 +71,7 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
     const ms = Math.round(performance.now() - start)
     const msg = String(err?.message || err || '')
     if (msg.includes('Unexpected end of JSON input') || msg.includes('Failed to execute \'json\'')) {
-      throw new Error('请求超时或连接中断：分镜拆解耗时较长，请稍后刷新查看是否已保存，或重试')
+      throw new Error(timeoutHint(path))
     }
     if (!msg.match(/^\d{3}$/)) {
       console.log(`%c[API] %c${method} ${path} %cERROR %c${ms}ms`, 'color:#888', 'color:#ef5350', 'color:#ef5350;font-weight:bold', 'color:#888', msg)
@@ -129,15 +146,17 @@ export const dramaAPI = {
       }>
     }>(`/dramas/${id}/cover-candidates`),
   applyCover: (id: number, data: {
-    covers: Partial<Record<'3:4' | '4:3', string>>
-    primary_aspect_ratio?: '3:4' | '4:3'
+    covers: Partial<Record<'3:4' | '4:3' | '2:3' | '7:10', string>>
+    primary_aspect_ratio?: '3:4' | '4:3' | '2:3' | '7:10'
   }) =>
     api.post<{
       thumbnail?: string
       cover_url?: string
       cover_3_4?: string | null
       cover_4_3?: string | null
-      covers?: Partial<Record<'3:4' | '4:3', string | null>>
+      cover_2_3?: string | null
+      cover_7_10?: string | null
+      covers?: Partial<Record<'3:4' | '4:3' | '2:3' | '7:10', string | null>>
     }>(
       `/dramas/${id}/apply-cover`,
       data,
@@ -358,19 +377,140 @@ export const uploadAPI = {
     }
     return uploadForm('/upload/image', form)
   },
-  video: (file: File, dramaId?: number | null) => {
+  video: (file: File, dramaId?: number | null, opts?: { onProgress?: (percent: number) => void }) => {
     const form = new FormData()
     form.append('file', file)
     if (dramaId != null && Number.isFinite(Number(dramaId)) && Number(dramaId) > 0) {
       form.append('drama_id', String(dramaId))
     }
-    return uploadForm('/upload/video', form)
+    return uploadForm('/upload/video', form, opts)
   },
   audio: (file: File) => {
     const form = new FormData()
     form.append('file', file)
     return uploadForm('/upload/audio', form)
   },
+}
+
+export const reviewAPI = {
+  access: () => api.get<{
+    can_use_review: boolean
+    opc_team_id: number | null
+    opc_team_name: string
+    capabilities?: Record<string, boolean>
+  }>('/review/access'),
+  dramas: () => api.get<{ items: any[]; summary: any }>('/review/dramas'),
+  pending: (limit = 80) => api.get<{ items: any[]; total: number }>(`/review/pending?limit=${limit}`),
+  notifications: (limit = 50) => api.get<{ items: any[]; unread: number }>(`/review/notifications?limit=${limit}`),
+  readNotifications: (ids?: number[] | null) => api.post('/review/notifications/read', { ids: ids || null }),
+  starDrama: (dramaId: number, starred: boolean) => api.put(`/review/dramas/${dramaId}/star`, { starred }),
+  drama: (dramaId: number) => api.get<{
+    drama: any
+    items: any[]
+    packages?: any[]
+    settings?: any
+    statuses?: any[]
+    comment_tags?: any[]
+    activity?: any[]
+  }>(`/review/dramas/${dramaId}`),
+  updateDramaSettings: (dramaId: number, d: {
+    color_mark?: string | null
+    brand_name?: string | null
+    brand_logo?: string | null
+  }) => api.put(`/review/dramas/${dramaId}/settings`, d),
+  createStatus: (dramaId: number, d: { key?: string; label: string; color?: string | null }) =>
+    api.post<{ items: any[] }>(`/review/dramas/${dramaId}/statuses`, d),
+  deleteStatus: (dramaId: number, key: string) => api.del(`/review/dramas/${dramaId}/statuses/${encodeURIComponent(key)}`),
+  createTag: (dramaId: number, d: { name: string; color?: string | null }) =>
+    api.post<{ item: any; items: any[] }>(`/review/dramas/${dramaId}/tags`, d),
+  deleteTag: (tagId: number) => api.del(`/review/tags/${tagId}`),
+  createPackage: (dramaId: number, d: { title: string; note?: string | null; submission_ids: number[] }) =>
+    api.post<{ item: any }>(`/review/dramas/${dramaId}/packages`, d),
+  getPackage: (packageId: number) => api.get<{ item: any }>(`/review/packages/${packageId}`),
+  deletePackage: (packageId: number) => api.del(`/review/packages/${packageId}`),
+  episodes: (dramaId: number) => api.get<{ drama: any; items: any[] }>(`/review/dramas/${dramaId}/episodes`),
+  episode: (dramaId: number, episodeId: number) => api.get<any>(`/review/dramas/${dramaId}/episodes/${episodeId}`),
+  createSubmission: (dramaId: number, episodeId: number, d: {
+    video_path: string
+    video_url?: string | null
+    thumbnail_url?: string | null
+    duration_sec?: number | null
+    title?: string | null
+  }) => api.post(`/review/dramas/${dramaId}/episodes/${episodeId}/submissions`, d),
+  deleteSubmission: (submissionId: number) => api.del(`/review/submissions/${submissionId}`),
+  restoreSubmission: (submissionId: number) => api.post<{ item: any }>(`/review/submissions/${submissionId}/restore`),
+  purgeSubmission: (submissionId: number) => api.del(`/review/submissions/${submissionId}/purge`),
+  trash: (dramaId: number) => api.get<{ items: any[] }>(`/review/dramas/${dramaId}/trash`),
+  setStatus: (submissionId: number, d: { status: string; note?: string | null; color_mark?: string | null }) =>
+    api.put(`/review/submissions/${submissionId}/status`, d),
+  updateSubmissionMeta: (submissionId: number, d: { title?: string | null; color_mark?: string | null }) =>
+    api.put(`/review/submissions/${submissionId}/meta`, d),
+  exportComments: (submissionId: number, format: 'csv' | 'json' | 'html' = 'csv') =>
+    `/api/v1/review/submissions/${submissionId}/export?format=${format}`,
+  comments: (submissionId: number) => api.get<{ items: any[] }>(`/review/submissions/${submissionId}/comments`),
+  addComment: (submissionId: number, d: {
+    time_sec: number
+    body: string
+    drawing_json?: string | null
+    parent_id?: number | null
+    visibility?: 'internal' | 'external'
+    tags?: string[]
+  }) => api.post(`/review/submissions/${submissionId}/comments`, d),
+  resolveComment: (commentId: number, resolved: boolean) =>
+    api.put(`/review/comments/${commentId}/resolved`, { resolved }),
+  deleteComment: (commentId: number) => api.del(`/review/comments/${commentId}`),
+  shares: (dramaId: number) => api.get<{ items: any[] }>(`/review/dramas/${dramaId}/shares`),
+  createShare: (submissionId: number, d?: {
+    permission?: 'view' | 'comment'
+    expires_days?: number | null
+    title?: string | null
+    password?: string | null
+    allow_download?: boolean
+    enable_watermark?: boolean
+    watermark_text?: string | null
+    enable_autoplay?: boolean
+    max_view_count?: number | null
+  }) => api.post<{ item: any }>(`/review/submissions/${submissionId}/shares`, d || {}),
+  revokeShare: (shareId: number) => api.del(`/review/shares/${shareId}`),
+  publicBundle: (token: string, password?: string | null) =>
+    api.get<any>(`/review/public/${encodeURIComponent(token)}${password ? `?password=${encodeURIComponent(password)}` : ''}`),
+  unlockPublic: (token: string, password: string) =>
+    api.post<any>(`/review/public/${encodeURIComponent(token)}/unlock`, { password }),
+  publicComment: (token: string, d: {
+    time_sec: number
+    body: string
+    drawing_json?: string | null
+    author_name?: string | null
+    password?: string | null
+    parent_id?: number | null
+  }) => api.post<{ item: any }>(`/review/public/${encodeURIComponent(token)}/comments`, d),
+  todo: (status = 'pending', limit = 80) =>
+    api.get<{ items: any[]; total: number; pending: number }>(`/review/todo?status=${encodeURIComponent(status)}&limit=${limit}`),
+  decideTodo: (taskId: number, d: { decision: 'approved' | 'rejected'; note?: string | null }) =>
+    api.post<{ instance: any }>(`/review/todo/${taskId}/decide`, d),
+  reports: (dramaId?: number | null) =>
+    api.get<any>(`/review/reports${dramaId ? `?drama_id=${dramaId}` : ''}`),
+  members: (dramaId: number) => api.get<{ items: any[]; acl: any; opc_members: any[] }>(`/review/dramas/${dramaId}/members`),
+  upsertMember: (dramaId: number, d: {
+    user_id: number
+    role?: string
+    can_upload?: boolean
+    can_download?: boolean
+    can_share?: boolean
+    can_delete?: boolean
+    can_manage_flow?: boolean
+  }) => api.put<{ item: any; items: any[] }>(`/review/dramas/${dramaId}/members`, d),
+  removeMember: (dramaId: number, userId: number) => api.del(`/review/dramas/${dramaId}/members/${userId}`),
+  flows: (dramaId: number) => api.get<{ items: any[] }>(`/review/dramas/${dramaId}/flows`),
+  createFlow: (dramaId: number, d: {
+    name: string
+    is_default?: boolean
+    nodes?: Array<{ name: string; sign_mode?: string; target_status?: string | null }>
+  }) => api.post<{ item: any; items: any[] }>(`/review/dramas/${dramaId}/flows`, d),
+  deleteFlow: (flowId: number) => api.del(`/review/flows/${flowId}`),
+  startFlow: (submissionId: number, d: { template_id?: number | null; assignee_ids: number[] }) =>
+    api.post<{ instance: any }>(`/review/submissions/${submissionId}/flow/start`, d),
+  submissionFlows: (submissionId: number) => api.get<{ items: any[] }>(`/review/submissions/${submissionId}/flows`),
 }
 
 export const agentAPI = {
@@ -532,19 +672,34 @@ export const portraitAPI = {
     seedance_asset_group_id?: string | null
     seedance_asset_status?: string | null
   }) => api.put(`/portraits/characters/${id}`, data),
-  syncAsset: (id: number, opts?: { force?: boolean; outfit_id?: string | null; candidate_id?: string | null }) =>
+  syncAsset: (id: number, opts?: {
+    force?: boolean
+    outfit_id?: string | null
+    candidate_id?: string | null
+    provider?: 'volcengine' | 'spark_hub' | string | null
+  }) =>
     api.post(`/portraits/characters/${id}/sync-asset`, opts || {}),
-  assetStatus: (id: number, opts?: { outfit_id?: string | null; candidate_id?: string | null }) => {
+  assetStatus: (id: number, opts?: {
+    outfit_id?: string | null
+    candidate_id?: string | null
+    provider?: 'volcengine' | 'spark_hub' | string | null
+  }) => {
     const qs = new URLSearchParams()
     if (opts?.outfit_id) qs.set('outfit_id', opts.outfit_id)
     if (opts?.candidate_id) qs.set('candidate_id', opts.candidate_id)
+    if (opts?.provider) qs.set('provider', String(opts.provider))
     const q = qs.toString()
     return api.get(`/portraits/characters/${id}/asset-status${q ? `?${q}` : ''}`)
   },
-  cancelAsset: (id: number, opts?: { outfit_id?: string | null; candidate_id?: string | null }) =>
+  cancelAsset: (id: number, opts?: {
+    outfit_id?: string | null
+    candidate_id?: string | null
+    provider?: 'volcengine' | 'spark_hub' | string | null
+  }) =>
     api.del(`/portraits/characters/${id}/asset`, {
       ...(opts?.outfit_id ? { outfit_id: opts.outfit_id } : {}),
       ...(opts?.candidate_id ? { candidate_id: opts.candidate_id } : {}),
+      ...(opts?.provider ? { provider: opts.provider } : {}),
     }),
   adminSummary: () => api.get('/portraits/admin/summary'),
   adminRecords: (params?: { status?: string; config_id?: number | string; q?: string; limit?: number; offset?: number }) => {
@@ -672,6 +827,13 @@ export const assetAPI = {
       counts: data?.counts ?? {},
     }
   },
+  showcase: async (params?: { type?: string; limit?: number; offset?: number }) => {
+    const query = new URLSearchParams()
+    if (params?.type) query.set('type', params.type)
+    if (params?.limit != null && Number.isFinite(Number(params.limit))) query.set('limit', String(params.limit))
+    if (params?.offset != null && Number.isFinite(Number(params.offset))) query.set('offset', String(params.offset))
+    return api.get(`/assets/showcase${query.size ? `?${query.toString()}` : ''}`)
+  },
   create: (data: any) => api.post('/assets', data),
   update: (id: number, data: any) => api.put(`/assets/${id}`, data),
   del: (id: number) => api.del(`/assets/${id}`),
@@ -739,6 +901,12 @@ export const imageAPI = {
     if (params?.user_id) query.set('user_id', String(params.user_id))
     return api.get(`/images/ledger${query.size ? `?${query.toString()}` : ''}`)
   },
+  showcase: (params?: { limit?: number; offset?: number }) => {
+    const query = new URLSearchParams()
+    if (params?.limit != null && Number.isFinite(Number(params.limit))) query.set('limit', String(params.limit))
+    if (params?.offset != null && Number.isFinite(Number(params.offset))) query.set('offset', String(params.offset))
+    return api.get(`/images/showcase${query.size ? `?${query.toString()}` : ''}`)
+  },
   /** 管理员生图记录（含即梦账号）；仅设置页使用 */
   adminRecords: (params?: {
     drama_id?: number
@@ -784,8 +952,21 @@ export const videoAPI = {
   officialOptions: () => api.get('/videos/official-options'),
   aistarslabOptions: () => api.get('/videos/aistarslab-options'),
   aigcccOptions: () => api.get('/videos/aigccc-options'),
+  sparkHubOptions: () => api.get('/videos/channel-10-options'),
+  specialOfferOptions: () => api.get('/videos/special-offer-options'),
+  specialOffer2Options: () => api.get('/videos/special-offer-2-options'),
+  specialOfferPolicy: () => api.get('/videos/admin/special-offer-policy'),
+  saveSpecialOfferPolicy: (policy: Record<string, unknown>) => api.put('/videos/admin/special-offer-policy', { policy }),
+  blobdrawOptions: () => api.get('/videos/channel-11-options'),
+  comfyH3Options: () => api.get('/videos/channel-12-options'),
+  comfyH3Worker: () => api.get('/videos/channel-12-worker'),
+  studioOptions: () => api.get('/videos/studio-options'),
+  setStudioUpstream: (channelId: string) => api.put('/videos/studio-upstream', { channel_id: channelId }),
   get: (id: number) => api.get(`/videos/${id}`),
+  refresh: (id: number) => api.post(`/videos/${id}/refresh`),
   cancel: (id: number) => api.post(`/videos/${id}/cancel`),
+  bindEpisode: (id: number, d: { episode_id?: number; episode_number?: number; drama_id?: number }) =>
+    api.post(`/videos/${id}/bind-episode`, d),
   list: (params?: { drama_id?: number; storyboard_id?: number }) => {
     const query = new URLSearchParams()
     if (params?.drama_id) query.set('drama_id', String(params.drama_id))
@@ -802,7 +983,10 @@ export const videoAPI = {
     mine_only?: boolean
     user_id?: number
     provider?: string
+    providers?: string
     models?: string
+    style?: string
+    style_not?: string
   }) => {
     const query = new URLSearchParams()
     if (params?.drama_id) query.set('drama_id', String(params.drama_id))
@@ -812,11 +996,20 @@ export const videoAPI = {
     if (params?.limit != null && Number.isFinite(Number(params.limit))) query.set('limit', String(params.limit))
     if (params?.offset != null && Number.isFinite(Number(params.offset))) query.set('offset', String(params.offset))
     if (params?.provider) query.set('provider', params.provider)
+    if (params?.providers) query.set('providers', params.providers)
     if (params?.models) query.set('models', params.models)
+    if (params?.style) query.set('style', params.style)
+    if (params?.style_not) query.set('style_not', params.style_not)
     if (params?.user_id) query.set('user_id', String(params.user_id))
     if (params?.mine_only === false) query.set('mine_only', '0')
     else if (params?.mine_only !== undefined) query.set('mine_only', '1')
     return api.get(`/videos/ledger${query.size ? `?${query.toString()}` : ''}`)
+  },
+  showcase: (params?: { limit?: number; offset?: number }) => {
+    const query = new URLSearchParams()
+    if (params?.limit != null && Number.isFinite(Number(params.limit))) query.set('limit', String(params.limit))
+    if (params?.offset != null && Number.isFinite(Number(params.offset))) query.set('offset', String(params.offset))
+    return api.get(`/videos/showcase${query.size ? `?${query.toString()}` : ''}`)
   },
 }
 
@@ -829,6 +1022,8 @@ export const repaintAPI = {
     if (title?.trim()) form.append('title', title.trim())
     return uploadForm('/repaint', form)
   },
+  createFromUrl: (url: string, title?: string) =>
+    api.post('/repaint', { url, title: title || undefined }),
   patch: (id: number, data: { title?: string }) => api.patch(`/repaint/${id}`, data),
   patchAnalysis: (id: number, data: Record<string, unknown>) => api.patch(`/repaint/${id}/analysis`, data),
   analyze: (id: number, opts?: { skip_asr?: boolean }) => api.post(`/repaint/${id}/analyze`, opts || {}),
@@ -917,7 +1112,31 @@ export const ttsRunninghubRefAPI = {
   syncConfig: (data: Record<string, unknown> = {}) => api.post('/tts/runninghub-ref/config/sync', data),
 }
 
-/** APIMart Suno 配乐 */
+/** APIMart Suno 配乐（工具箱） */
+export const musicApimartSunoAPI = {
+  list: (params: { limit?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (params.limit) q.set('limit', String(params.limit))
+    const qs = q.toString()
+    return api.get(`/music/apimart-suno${qs ? `?${qs}` : ''}`)
+  },
+  get: (id: number) => api.get(`/music/apimart-suno/${id}`),
+  certificate: (id: number) => api.get(`/music/apimart-suno/${id}/certificate`),
+  meta: () => api.get('/music/apimart-suno/meta'),
+  status: () => api.get<{
+    state: 'ready' | 'unconfigured'
+    configured: boolean
+    ready: boolean
+    label: string
+    detail: string
+  }>('/music/apimart-suno/status'),
+  generate: (data: Record<string, unknown>) => api.post('/music/apimart-suno', data),
+  delete: (id: number) => api.del(`/music/apimart-suno/${id}`),
+  setVisibility: (id: number, visibility: 'private' | 'team' | 'public') =>
+    api.patch(`/music/apimart-suno/${id}/visibility`, { visibility }),
+}
+
+/** MiniMax 官方配乐 */
 export const musicSunoAPI = {
   list: (params: { limit?: number } = {}) => {
     const q = new URLSearchParams()
@@ -972,7 +1191,12 @@ export const subtitleRemoverAPI = {
 /** 视频超分 */
 export const videoUpscaleAPI = {
   meta: () => api.get('/video-upscale/meta'),
-  balance: () => api.get('/video-upscale/balance'),
+  balance: (params?: { engine?: string }) => {
+    const q = new URLSearchParams()
+    if (params?.engine) q.set('engine', params.engine)
+    const qs = q.toString()
+    return api.get(`/video-upscale/balance${qs ? `?${qs}` : ''}`)
+  },
   list: (params?: { status?: string; range?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams()
     if (params?.status) q.set('status', params.status)
@@ -983,16 +1207,64 @@ export const videoUpscaleAPI = {
     return api.get(`/video-upscale${qs ? `?${qs}` : ''}`)
   },
   get: (id: number) => api.get(`/video-upscale/${id}`),
-  forGenerations: (ids: number[]) => {
+  forGenerations: (
+    ids: number[],
+    kind: 'upscale' | 'subtitle_erase' = 'upscale',
+    engine?: 'ltx' | 'volc_pro' | 'seedvr2' | 'volc_enhance',
+  ) => {
     const q = new URLSearchParams()
     q.set('ids', ids.filter(n => Number.isFinite(n) && n > 0).join(','))
+    if (kind && kind !== 'upscale') q.set('kind', kind)
+    if (engine) q.set('engine', engine)
     return api.get(`/video-upscale/for-generations?${q.toString()}`)
   },
-  fromGeneration: (videoGenerationId: number) =>
-    api.post('/video-upscale/from-generation', { video_generation_id: videoGenerationId }),
+  fromGeneration: (
+    videoGenerationId: number,
+    opts?: {
+      engine?: 'seedvr2' | 'volc_enhance'
+      resolution?: string
+      /** 基于已完成的去字幕任务成品继续高清 */
+      sourceJobId?: number
+    },
+  ) =>
+    api.post('/video-upscale/from-generation', {
+      video_generation_id: videoGenerationId,
+      engine: opts?.engine || 'seedvr2',
+      resolution: opts?.resolution,
+      ...(opts?.sourceJobId ? { source_job_id: opts.sourceJobId } : {}),
+    }),
+  subtitleEraseFromGeneration: (videoGenerationId: number, engine: 'ltx' | 'volc_pro' = 'ltx') =>
+    api.post('/video-upscale/subtitle-erase-from-generation', {
+      video_generation_id: videoGenerationId,
+      engine,
+    }),
   downloadUrl: (id: number) => `/api/v1/video-upscale/${id}/download`,
   create: (form: FormData, opts?: { onProgress?: (percent: number) => void }) =>
     uploadForm('/video-upscale', form, opts),
+}
+
+/** 一键复刻视频（链接/上传 → 换人 → 当前页生成） */
+export const viralRemakeAPI = {
+  meta: () => api.get('/viral-remake/meta'),
+  coursePacks: () => api.get('/viral-remake/course-packs'),
+  coursePack: (id: string) => api.get(`/viral-remake/course-packs/${encodeURIComponent(id)}`),
+  feed: (params?: { scope?: 'all' | 'mine'; limit?: number; offset?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.scope) q.set('scope', params.scope)
+    if (params?.limit != null) q.set('limit', String(params.limit))
+    if (params?.offset != null) q.set('offset', String(params.offset))
+    const qs = q.toString()
+    return api.get(`/viral-remake/feed${qs ? `?${qs}` : ''}`)
+  },
+  prepare: (body: { url?: string; video_path?: string; media_url?: string; title?: string } | string) =>
+    api.post('/viral-remake/prepare', typeof body === 'string' ? { url: body } : body),
+  generate: (body: {
+    video_path: string
+    image_paths: string[]
+    image_labels?: string[]
+    user_note?: string
+    duration_sec?: number
+  }) => api.post('/viral-remake/generate', body),
 }
 
 /** RunningHub 去字幕/去水印 */
@@ -1017,6 +1289,16 @@ export const subtitleEraseAPI = {
 export const canvasAPI = {
   list: () => api.get<{ items: any[] }>('/canvas/boards'),
   dramasWithoutBoard: () => api.get<{ items: any[] }>('/canvas/dramas-without-board'),
+  /** 导出某一集为无限画布 graph（角色/场景/分镜文案与成片） */
+  infiniteImportEpisode: (episodeId: number) =>
+    api.get<{
+      name: string
+      drama_id: number
+      episode_id: number
+      episode_number: number
+      stats: Record<string, number>
+      graph: { nodes: any[]; edges: any[]; viewport?: any; meta?: any }
+    }>(`/canvas/infinite-import/episode/${episodeId}`),
   create: (data: { drama_id: number; title?: string }) => api.post('/canvas/boards', data),
   get: (id: number) => api.get(`/canvas/boards/${id}`),
   byDrama: (dramaId: number) => api.get(`/canvas/boards/by-drama/${dramaId}`),
@@ -1096,13 +1378,16 @@ export const narrationAPI = {
 export const jimengSessionAPI = {
   list: () => api.get('/jimeng/sessions'),
   get: () => api.get('/jimeng/session'),
-  save: (d: { id?: string; cookie?: string; session_id?: string; label?: string; set_active?: boolean }) => api.put('/jimeng/session', d),
+  save: (d: { id?: string; cookie?: string | null; session_id?: string; label?: string; set_active?: boolean }) => api.put('/jimeng/session', d),
   setActive: (id: string) => api.put(`/jimeng/session/${id}/active`),
+  setDisabled: (id: string, disabled: boolean) => api.put(`/jimeng/session/${id}/disabled`, { disabled }),
   setForce: (id: string) => api.put(`/jimeng/session/${id}/force`),
   clearForce: () => api.del('/jimeng/force-session'),
   remove: (id: string) => api.del(`/jimeng/session/${id}`),
   clear: () => api.del('/jimeng/session'),
   validate: (id?: string) => api.post(id ? `/jimeng/session/${id}/validate` : '/jimeng/session/validate'),
+  checkIn: (id: string) => api.post(`/jimeng/session/${id}/check-in`),
+  checkInAll: () => api.post('/jimeng/sessions/check-in'),
   accessSettings: () => api.get<{
     enabled: boolean
     default_success_rate: number
@@ -1114,6 +1399,46 @@ export const jimengSessionAPI = {
     default_success_rate?: number
     teams?: { team_id: number; success_rate: number }[]
   }) => api.put('/jimeng/access-settings', d),
+  userAssignments: () => api.get<{
+    items: {
+      user_id: number
+      username: string
+      display_name: string | null
+      role: string
+      is_active: boolean
+      session_id: string | null
+      session_label: string | null
+      updated_at: string | null
+    }[]
+  }>('/jimeng/user-assignments'),
+  saveUserAssignments: (items: { user_id: number; session_id?: string | null }[]) =>
+    api.put('/jimeng/user-assignments', { items }),
+  setUserAssignment: (userId: number, sessionId: string | null) =>
+    api.put(`/jimeng/user-assignments/${userId}`, { session_id: sessionId }),
+  clearUserAssignment: (userId: number) => api.del(`/jimeng/user-assignments/${userId}`),
+  dramaAssignments: (opts?: { keyword?: string; assignedOnly?: boolean }) => {
+    const params = new URLSearchParams()
+    if (opts?.keyword) params.set('keyword', opts.keyword)
+    if (opts?.assignedOnly) params.set('assigned_only', '1')
+    const q = params.toString()
+    return api.get<{
+      items: {
+        drama_id: number
+        title: string
+        status: string
+        session_id: string | null
+        session_label: string | null
+        updated_at: string | null
+      }[]
+      total: number
+      assigned_count: number
+    }>(`/jimeng/drama-assignments${q ? `?${q}` : ''}`)
+  },
+  saveDramaAssignments: (items: { drama_id: number; session_id?: string | null }[]) =>
+    api.put('/jimeng/drama-assignments', { items }),
+  setDramaAssignment: (dramaId: number, sessionId: string | null) =>
+    api.put(`/jimeng/drama-assignments/${dramaId}`, { session_id: sessionId }),
+  clearDramaAssignment: (dramaId: number) => api.del(`/jimeng/drama-assignments/${dramaId}`),
 }
 export const xyqSessionAPI = {
   list: () => api.get('/xyq/sessions'),
@@ -1130,6 +1455,8 @@ export const xyqSessionAPI = {
   remove: (id: string) => api.del(`/xyq/session/${id}`),
   clear: () => api.del('/xyq/session'),
   validate: (id?: string) => api.post(id ? `/xyq/session/${id}/validate` : '/xyq/session/validate'),
+  checkIn: (id: string) => api.post(`/xyq/session/${id}/check-in`),
+  checkInAll: () => api.post('/xyq/sessions/check-in'),
 }
 export const cozeSessionAPI = {
   list: () => api.get('/coze/sessions'),
@@ -1151,6 +1478,8 @@ export const cozeSessionAPI = {
 export const funshionSessionAPI = {
   list: () => api.get('/funshion/sessions'),
   get: () => api.get('/funshion/session'),
+  pricing: () => api.get('/funshion/pricing'),
+  savePricing: (rates: Record<string, Record<string, number>>) => api.put('/funshion/pricing', { rates }),
   save: (d: {
     id?: string
     token?: string
@@ -1166,6 +1495,151 @@ export const funshionSessionAPI = {
   clear: () => api.del('/funshion/session'),
   validate: (id?: string) => api.post(id ? `/funshion/session/${id}/validate` : '/funshion/session/validate'),
 }
+
+export const scriptMasterAPI = {
+  session: () => api.get('/script-master/session'),
+  saveSession: (d: { token_json?: string; token?: string }) => api.put('/script-master/session', d),
+  validateSession: () => api.post('/script-master/session/validate'),
+  clearSession: () => api.del('/script-master/session'),
+  account: () => api.get('/script-master/account'),
+  projects: (opts: { cache?: boolean } = {}) => api.get(`/script-master/projects${opts.cache ? '?cache=1' : ''}`),
+  syncProjects: () => api.post('/script-master/projects/sync'),
+  cacheAllProjects: () => api.post('/script-master/projects/cache-all'),
+  cacheStats: () => api.get('/script-master/cache/stats'),
+  project: (id: string) => api.get(`/script-master/projects/${id}`),
+  projectScript: (id: string, opts: { live?: boolean } = {}) =>
+    api.get(`/script-master/projects/${id}/script${opts.live ? '?live=1' : ''}`),
+  resetWorkingScript: (id: string) => api.post(`/script-master/projects/${id}/script/reset-working`),
+  updateProject: (id: string, d: { title?: string; description?: string; access_mode?: string }) =>
+    api.put(`/script-master/projects/${id}`, d),
+  deleteProject: (id: string) => api.del(`/script-master/projects/${id}`),
+  chatSessions: (id: string) => api.get(`/script-master/projects/${id}/chat/sessions`),
+  newChatSession: (id: string) => api.post(`/script-master/projects/${id}/chat/sessions`),
+  setCurrentChatSession: (id: string, sessionId: string) =>
+    api.put(`/script-master/projects/${id}/chat/sessions/current`, { session_id: sessionId }),
+  chatMessages: (id: string, opts: { session_id?: string; limit?: number; before?: string } = {}) => {
+    const qs = new URLSearchParams()
+    if (opts.session_id) qs.set('session_id', opts.session_id)
+    if (opts.limit) qs.set('limit', String(opts.limit))
+    if (opts.before) qs.set('before', opts.before)
+    const q = qs.toString()
+    return api.get(`/script-master/projects/${id}/chat/messages${q ? `?${q}` : ''}`)
+  },
+  exportProject: async (id: string, body: {
+    target?: 'script' | 'outline'
+    style?: 'asian' | 'hollywood'
+    format?: 'txt' | 'docx' | 'fdx'
+    episode_ids?: string[]
+    include_scene_numbers?: boolean
+  } = {}) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const token = getAuthToken()
+    if (token) headers.Authorization = `Bearer ${token}`
+    const teamId = getActiveTeamId()
+    if (teamId) headers['X-Team-Id'] = String(teamId)
+
+    const resp = await fetch(`${BASE}/script-master/projects/${id}/export`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    })
+    if (!resp.ok) {
+      if (resp.status === 401) {
+        clearAuthSession()
+        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+          window.location.href = '/login'
+        }
+      }
+      const text = await resp.text()
+      try {
+        const json = JSON.parse(text)
+        throw new Error(json.message || `${resp.status}`)
+      } catch (err) {
+        if (err instanceof Error && err.message && !err.message.startsWith('{')) throw err
+        throw new Error(text || `HTTP ${resp.status}`)
+      }
+    }
+    const blob = await resp.blob()
+    const cd = resp.headers.get('Content-Disposition') || ''
+    let filename = 'screenplay.txt'
+    const star = cd.match(/filename\*=UTF-8''([^;]+)/i)
+    const plain = cd.match(/filename="([^"]+)"/i)
+    if (star?.[1]) {
+      try { filename = decodeURIComponent(star[1]) } catch { filename = star[1] }
+    } else if (plain?.[1]) {
+      filename = plain[1]
+    }
+    return { blob, filename, mime: resp.headers.get('Content-Type') || blob.type }
+  },
+  chatStream: async (
+    id: string,
+    body: { message: string; session_id?: string; episode_id?: string },
+    handlers: {
+      onDelta?: (text: string) => void
+      onTool?: (name: string, phase?: string) => void
+      onScript?: (payload: any) => void
+      onStatus?: (message: string) => void
+      onDone?: (data: any) => void
+      onError?: (message: string) => void
+    },
+    signal?: AbortSignal,
+  ) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    const token = getAuthToken()
+    if (token) headers.Authorization = `Bearer ${token}`
+    const teamId = getActiveTeamId()
+    if (teamId) headers['X-Team-Id'] = String(teamId)
+
+    const resp = await fetch(`${BASE}/script-master/projects/${id}/chat/stream`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    })
+
+    if (!resp.ok) {
+      if (resp.status === 401) {
+        clearAuthSession()
+        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+          window.location.href = '/login'
+        }
+      }
+      const text = await resp.text()
+      try {
+        const json = JSON.parse(text)
+        throw new Error(json.message || `${resp.status}`)
+      } catch {
+        throw new Error(text || `HTTP ${resp.status}`)
+      }
+    }
+    if (!resp.body) throw new Error('流式响应不可用')
+
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let sep = buffer.indexOf('\n\n')
+      while (sep >= 0) {
+        const block = buffer.slice(0, sep)
+        buffer = buffer.slice(sep + 2)
+        const parsed = parseSseBlock(block)
+        if (parsed) {
+          if (parsed.event === 'delta') handlers.onDelta?.(parsed.data.text || '')
+          else if (parsed.event === 'tool') handlers.onTool?.(parsed.data.name || '', parsed.data.phase)
+          else if (parsed.event === 'script') handlers.onScript?.(parsed.data)
+          else if (parsed.event === 'status') handlers.onStatus?.(parsed.data.message || '')
+          else if (parsed.event === 'done') handlers.onDone?.(parsed.data)
+          else if (parsed.event === 'error') handlers.onError?.(parsed.data.message || 'stream error')
+        }
+        sep = buffer.indexOf('\n\n')
+      }
+    }
+  },
+}
+
 export const xingyuemengSessionAPI = {
   list: () => api.get('/xingyuemeng/sessions'),
   get: () => api.get('/xingyuemeng/session'),
@@ -1236,13 +1710,14 @@ export const aiConfigAPI = {
     const qs = query.toString()
     return api.get(`/ai-configs/aigccc-balance${qs ? `?${qs}` : ''}`)
   },
-  officialBalance: (params?: { limit?: number; page?: number; page_size?: number; page_num?: number; light?: boolean }) => {
+  officialBalance: (params?: { limit?: number; page?: number; page_size?: number; page_num?: number; light?: boolean; probe?: boolean }) => {
     const query = new URLSearchParams()
     const limit = params?.limit ?? params?.page_size
     const page = params?.page ?? params?.page_num
     if (limit) query.set('limit', String(limit))
     if (page) query.set('page', String(page))
     if (params?.light) query.set('light', '1')
+    if (params?.probe) query.set('probe', '1')
     const qs = query.toString()
     return api.get(`/ai-configs/official-balance${qs ? `?${qs}` : ''}`)
   },
@@ -1267,6 +1742,7 @@ export const aiConfigAPI = {
     api.post('/ai-configs/official-bill-sync/run', d || {}),
   officialKeyCreate: (d: {
     name?: string
+    billing_label?: string
     api_key: string
     access_key?: string
     secret_key?: string
@@ -1274,6 +1750,7 @@ export const aiConfigAPI = {
   }) => api.post('/ai-configs/official-keys', d),
   officialKeyUpdate: (id: number, d: {
     name?: string
+    billing_label?: string | null
     api_key?: string
     access_key?: string
     secret_key?: string
@@ -1282,7 +1759,103 @@ export const aiConfigAPI = {
   officialKeyActivate: (id: number) => api.put(`/ai-configs/official-keys/${id}/active`),
   officialKeyDelete: (id: number) => api.del(`/ai-configs/official-keys/${id}`),
   officialKeySyncEnv: () => api.post('/ai-configs/official-keys/sync-env', {}),
+  sparkHubBalance: (params?: { limit?: number; page?: number; page_size?: number; page_num?: number; probe?: boolean }) => {
+    const query = new URLSearchParams()
+    const limit = params?.limit ?? params?.page_size
+    const page = params?.page ?? params?.page_num
+    if (limit) query.set('limit', String(limit))
+    if (page) query.set('page', String(page))
+    if (params?.probe) query.set('probe', '1')
+    const qs = query.toString()
+    return api.get(`/ai-configs/spark-hub-balance${qs ? `?${qs}` : ''}`)
+  },
+  sparkHubPnl: (params?: {
+    days?: number
+    limit?: number
+    offset?: number
+    sort?: string
+  }) => {
+    const query = new URLSearchParams()
+    if (params?.days) query.set('days', String(params.days))
+    if (params?.limit) query.set('limit', String(params.limit))
+    if (params?.offset) query.set('offset', String(params.offset))
+    if (params?.sort) query.set('sort', params.sort)
+    const qs = query.toString()
+    return api.get(`/ai-configs/spark-hub-pnl${qs ? `?${qs}` : ''}`)
+  },
+  sparkHubKeyCreate: (d: {
+    name?: string
+    api_key: string
+    base_url?: string
+    activate?: boolean
+  }) => api.post('/ai-configs/spark-hub-keys', d),
+  sparkHubKeyUpdate: (id: number, d: {
+    name?: string
+    api_key?: string
+    base_url?: string
+  }) => api.put(`/ai-configs/spark-hub-keys/${id}`, d),
+  sparkHubKeyActivate: (id: number) => api.put(`/ai-configs/spark-hub-keys/${id}/active`),
+  sparkHubKeyDelete: (id: number) => api.del(`/ai-configs/spark-hub-keys/${id}`),
+  sparkHubKeySyncEnv: () => api.post('/ai-configs/spark-hub-keys/sync-env', {}),
+  blobdrawBalance: (params?: { limit?: number; page?: number; page_size?: number; page_num?: number; probe?: boolean }) => {
+    const query = new URLSearchParams()
+    const limit = params?.limit ?? params?.page_size
+    const page = params?.page ?? params?.page_num
+    if (limit) query.set('limit', String(limit))
+    if (page) query.set('page', String(page))
+    if (params?.probe) query.set('probe', '1')
+    const qs = query.toString()
+    return api.get(`/ai-configs/blobdraw-balance${qs ? `?${qs}` : ''}`)
+  },
+  blobdrawPnl: (params?: {
+    days?: number
+    limit?: number
+    offset?: number
+    sort?: string
+  }) => {
+    const query = new URLSearchParams()
+    if (params?.days) query.set('days', String(params.days))
+    if (params?.limit) query.set('limit', String(params.limit))
+    if (params?.offset) query.set('offset', String(params.offset))
+    if (params?.sort) query.set('sort', params.sort)
+    const qs = query.toString()
+    return api.get(`/ai-configs/blobdraw-pnl${qs ? `?${qs}` : ''}`)
+  },
+  blobdrawKeyCreate: (d: {
+    name?: string
+    api_key: string
+    base_url?: string
+    activate?: boolean
+  }) => api.post('/ai-configs/blobdraw-keys', d),
+  blobdrawKeyUpdate: (id: number, d: {
+    name?: string
+    api_key?: string
+    base_url?: string
+  }) => api.put(`/ai-configs/blobdraw-keys/${id}`, d),
+  blobdrawKeyActivate: (id: number) => api.put(`/ai-configs/blobdraw-keys/${id}/active`),
+  blobdrawKeyDelete: (id: number) => api.del(`/ai-configs/blobdraw-keys/${id}`),
+  blobdrawKeySyncEnv: () => api.post('/ai-configs/blobdraw-keys/sync-env', {}),
+  xyqBalance: (params?: { limit?: number; page?: number; page_size?: number; page_num?: number; probe?: boolean }) => {
+    const query = new URLSearchParams()
+    const limit = params?.limit ?? params?.page_size
+    const page = params?.page ?? params?.page_num
+    if (limit) query.set('limit', String(limit))
+    if (page) query.set('page', String(page))
+    if (params?.probe) query.set('probe', '1')
+    const qs = query.toString()
+    return api.get(`/ai-configs/xyq-balance${qs ? `?${qs}` : ''}`)
+  },
   huobaoPreset: (apiKey: string) => api.post('/ai-configs/huobao-preset', { api_key: apiKey }),
+}
+
+export const upstreamErrorMapAPI = {
+  list: () => api.get('/upstream-error-maps'),
+  active: () => api.get('/upstream-error-maps/active'),
+  create: (d: any) => api.post('/upstream-error-maps', d),
+  update: (id: number, d: any) => api.put(`/upstream-error-maps/${id}`, d),
+  del: (id: number) => api.del(`/upstream-error-maps/${id}`),
+  preview: (sample: string) => api.post('/upstream-error-maps/preview', { sample }),
+  reorder: (ids: number[]) => api.post('/upstream-error-maps/reorder', { ids }),
 }
 
 export const agentConfigAPI = {
@@ -1312,9 +1885,42 @@ export const authAPI = {
 }
 
 export const usersAPI = {
-  list: () => api.get<{ items: any[] }>('/users'),
-  create: (data: { username: string; password: string; display_name?: string; role?: string; allowed_ips?: string[] | string }) => api.post('/users', data),
+  list: (params?: { active_only?: boolean }) => {
+    const qs = params?.active_only ? '?active_only=1' : ''
+    return api.get<{ items: any[] }>(`/users${qs}`)
+  },
+  create: (data: {
+    username: string
+    password: string
+    display_name?: string
+    id_card_number?: string
+    membership_expires_at?: string | null
+    limit_expiry?: boolean
+    role?: string
+    allowed_ips?: string[] | string
+  }) => api.post('/users', data),
   update: (id: number, data: any) => api.put(`/users/${id}`, data),
+  uploadIdCardImage: (id: number, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return uploadForm(`/users/${id}/id-card-image`, form)
+  },
+  /** 设置用户通道折扣，如 { "4": 0.8, "10": 0.8 }；传 1/null 清除；replace 整表覆盖 */
+  setChannelDiscounts: (id: number, channels: Record<string, number | null>) =>
+    api.put<{ user_id: number; channel_discounts: Record<string, number>; supported_channels: string[] }>(
+      `/users/${id}/channel-discounts`,
+      { channels, replace: true },
+    ),
+  /** 设置用户可访问视频通道；channels=null 清除自定义、回退档位 */
+  setEnabledVideoChannels: (id: number, channels: string[] | null) =>
+    api.put(`/users/${id}`, { enabled_video_channels: channels }),
+  /** 管理员开通/清除通道10会员 */
+  setChannel10Membership: (id: number, data: {
+    package_id?: string
+    tier?: 'basic' | 'standard' | 'advanced' | 'super'
+    days?: number
+    clear?: boolean
+  }) => api.put<{ user_id: number; membership: any }>(`/users/${id}/channel10-membership`, data),
   bulkLoginIps: (data: {
     team_id: number
     allowed_ips: string[] | string
@@ -1354,25 +1960,118 @@ export const paymentsAPI = {
     missing?: string[]
   }>('/payments/config'),
   packages: () => api.get<{ credits_per_yuan: number; items: any[] }>('/payments/packages'),
+  channel10Membership: () => api.get<{
+    credits_per_yuan: number
+    items: any[]
+    membership: any
+    page?: {
+      tab_label?: string
+      hero_title?: string
+      hero_subtitle?: string
+      hero_promo?: string
+      rules_title?: string
+      rules?: string[]
+    }
+    rules?: Record<string, string>
+  }>('/payments/channel10-membership'),
+  getChannel10MembershipPromo: () => api.get<{ promo: any }>('/payments/admin/channel10-membership-promo'),
+  setChannel10MembershipPromo: (data: {
+    enabled?: boolean
+    multiplier?: number
+    starts_at?: string | null
+    ends_at?: string | null
+    note?: string | null
+  }) => api.put<{ promo: any }>('/payments/admin/channel10-membership-promo', data),
   createWechatOrder: (data: { package_id: string }) => api.post<any>('/payments/wechat/orders', data),
   createAlipayOrder: (data: { package_id: string }) => api.post<any>('/payments/alipay/orders', data),
   getOrder: (id: number) => api.get<any>(`/payments/orders/${id}`),
+  adminOrders: (params?: {
+    provider?: 'all' | 'wechat' | 'alipay'
+    status?: string
+    q?: string
+    limit?: number
+    offset?: number
+  }) => {
+    const q = new URLSearchParams()
+    if (params?.provider && params.provider !== 'all') q.set('provider', params.provider)
+    if (params?.status) q.set('status', params.status)
+    if (params?.q) q.set('q', params.q)
+    if (params?.limit != null) q.set('limit', String(params.limit))
+    if (params?.offset != null) q.set('offset', String(params.offset))
+    const qs = q.toString()
+    return api.get<{
+      items: any[]
+      pagination: { total: number; limit: number; offset: number; has_more: boolean }
+      summary: { paid_count: number; paid_amount_yuan: number; paid_credits: number }
+    }>(`/payments/admin/orders${qs ? `?${qs}` : ''}`)
+  },
+}
+
+export const agentKeysAPI = {
+  list: () => api.get<{ items: Array<{
+    id: number
+    name: string
+    token_prefix: string
+    last_used_at: string | null
+    revoked_at: string | null
+    created_at: string
+    is_active: boolean
+  }> }>('/agent-keys'),
+  create: (data?: { name?: string }) => api.post<{
+    id: number
+    name: string
+    token_prefix: string
+    access_token: string
+    hint?: string
+    created_at: string
+  }>('/agent-keys', data || {}),
+  revoke: (id: number) => api.del(`/agent-keys/${id}`),
 }
 
 export const creditsAPI = {
   balance: () => api.get<{ balance: number }>('/credits/balance'),
-  transactions: (params?: { all?: boolean; team?: boolean; team_id?: number; user_id?: number; limit?: number; offset?: number }) => {
+  transactions: (params?: {
+    all?: boolean
+    team?: boolean
+    team_id?: number
+    user_id?: number
+    admin_only?: boolean
+    actions?: string
+    limit?: number
+    offset?: number
+  }) => {
     const q = new URLSearchParams()
     if (params?.all) q.set('all', '1')
     if (params?.team) q.set('team', '1')
     if (params?.team_id) q.set('team_id', String(params.team_id))
     if (params?.user_id) q.set('user_id', String(params.user_id))
+    if (params?.admin_only) q.set('admin_only', '1')
+    if (params?.actions) q.set('actions', params.actions)
     if (params?.limit) q.set('limit', String(params.limit))
     if (params?.offset) q.set('offset', String(params.offset))
     const qs = q.toString()
-    return api.get<{ items: any[]; total: number; scope?: string }>(`/credits/transactions${qs ? `?${qs}` : ''}`)
+    return api.get<{ items: any[]; total: number; scope?: string; team_id?: number | null }>(`/credits/transactions${qs ? `?${qs}` : ''}`)
   },
   pricing: () => api.get<{ items: any[]; aistarslab_channel_enabled?: Record<string, boolean>; chengmeng_model_enabled?: Record<string, boolean> }>('/credits/pricing'),
+  pricingCatalog: () => api.get<{
+    groups: Array<{
+      id: string
+      title: string
+      category: string
+      path: string | null
+      hint: string
+      items: Array<{
+        id: string
+        label: string
+        cost: number
+        unit: string
+        enabled: boolean
+        resolution_prices?: Array<{ resolution: string; cost: number }>
+      }>
+    }>
+    stats: { groups: number; items: number }
+    note?: string
+  }>('/credits/pricing-catalog'),
   updatePricing: (action: string, data: { cost: number; label?: string; description?: string }) =>
     api.put(`/credits/pricing/${encodeURIComponent(action)}`, data),
   setAistarslabChannelEnabled: (channel: string, enabled: boolean) =>
@@ -1381,6 +2080,10 @@ export const creditsAPI = {
     api.put(`/credits/chengmeng-models/${encodeURIComponent(modelId)}/enabled`, { enabled }),
   grant: (data: { user_id: number; amount: number; summary?: string }) =>
     api.post('/credits/grant', data),
+  deduct: (data: { user_id: number; amount: number; summary?: string }) =>
+    api.post('/credits/deduct', data),
+  clear: (data: { user_id: number; summary?: string }) =>
+    api.post('/credits/clear', data),
 }
 
 export const activityAPI = {
@@ -1429,6 +2132,243 @@ export const generationLogsAPI = {
   },
 }
 
+export const ipLibraryAPI = {
+  list: (opts?: { genre?: string; q?: string }) => {
+    const q = new URLSearchParams()
+    if (opts?.genre) q.set('genre', opts.genre)
+    if (opts?.q) q.set('q', opts.q)
+    const qs = q.toString()
+    return api.get<{ items: any[]; genres: string[]; total: number }>(`/ip-library${qs ? `?${qs}` : ''}`)
+  },
+  get: (id: number | string) => api.get(`/ip-library/${id}`),
+}
+
+export type ScriptAssistantThread = {
+  id: number
+  title: string
+  updated_at: string
+  created_at: string
+  message_count: number
+  preview: string
+}
+
+export type ScriptAssistantMediaItem = {
+  kind: 'image' | 'video' | 'music'
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  generation_id: number
+  url?: string | null
+  title?: string | null
+  prompt?: string
+  error?: string | null
+  source?: 'upload'
+}
+
+export type ScriptAssistantMessage = {
+  id: number | string
+  role: 'user' | 'assistant'
+  content: string
+  created_at?: string
+  media?: ScriptAssistantMediaItem[]
+}
+
+export type ScriptAssistantChatResult = {
+  reply: string
+  thread_id: number
+  title?: string
+  model: string
+  course_context_attached: boolean
+  attachment_names?: string[]
+  media?: ScriptAssistantMediaItem[]
+  generation_action?: string
+  user_message_id?: number
+  assistant_message_id?: number
+}
+
+export const scriptAssistantAPI = {
+  meta: () => api.get<{
+    ready: boolean
+    model: string
+    detail: string
+    course: { enrolled: boolean; current_day: number | null; start_date: string | null }
+    upload?: {
+      max_files: number
+      max_file_bytes: number
+      max_chars: number
+      accept: string
+      accept_image?: string
+      accept_file?: string
+    }
+  }>('/script-assistant/meta'),
+  threads: () => api.get<{ items: ScriptAssistantThread[] }>('/script-assistant/threads'),
+  createThread: () => api.post<ScriptAssistantThread>('/script-assistant/threads', {}),
+  deleteThread: (id: number) => api.del<{ deleted: boolean; thread_id: number }>(`/script-assistant/threads/${id}`),
+  messages: (threadId?: number | null) => api.get<{
+    thread_id: number | null
+    title?: string
+    items: ScriptAssistantMessage[]
+  }>(threadId ? `/script-assistant/messages?thread_id=${threadId}` : '/script-assistant/messages'),
+  clear: (threadId?: number | null) => api.del<{ cleared: boolean; thread_id: number }>(
+    threadId ? `/script-assistant/messages?thread_id=${threadId}` : '/script-assistant/messages',
+  ),
+  chat: (body: {
+    message: string
+    thread_id?: number | null
+    course_day?: number | null
+    include_course_context?: boolean
+    attachments?: Array<{ filename: string; text: string }>
+  }) => api.post<ScriptAssistantChatResult>('/script-assistant/chat', body),
+  chatWithFiles: (form: FormData) => uploadForm('/script-assistant/chat', form) as Promise<ScriptAssistantChatResult>,
+}
+
+export const courseAPI = {
+  me: () => api.get<{
+    course: { id: string; title: string; tagline: string; total_days: number }
+    enrollment: { id: number; start_date: string; status: string; current_day: number; today_date: string }
+    stats: { completed_days: number; submitted_tasks: number; total_tasks: number }
+    today: any
+    days: any[]
+  }>('/course/me'),
+  day: (day: number) => api.get(`/course/days/${day}`),
+  dayVideos: (day: number) => api.get<{ locked?: boolean; day: number; date?: string; items: any[]; count: number }>(`/course/days/${day}/videos`),
+  enroll: (data?: { start_date?: string; note?: string }) => api.post('/course/enroll', data || {}),
+  submit: (day: number, taskKey: string, data: { resource_ids?: number[]; note?: string }) =>
+    api.post(`/course/days/${day}/tasks/${encodeURIComponent(taskKey)}/submit`, data),
+  eligibleVideos: (limit = 40, minDurationSec?: number, except?: { day?: number; taskKey?: string }) => {
+    const q = new URLSearchParams()
+    q.set('limit', String(limit))
+    if (minDurationSec != null && Number.isFinite(minDurationSec)) {
+      q.set('min_duration', String(minDurationSec))
+    }
+    if (except?.day) q.set('except_day', String(except.day))
+    if (except?.taskKey) q.set('except_task', except.taskKey)
+    return api.get<{ items: any[]; min_duration?: number | null }>(`/course/eligible/videos?${q}`)
+  },
+  eligibleImages: (limit = 40, except?: { day?: number; taskKey?: string }) => {
+    const q = new URLSearchParams()
+    q.set('limit', String(limit))
+    if (except?.day) q.set('except_day', String(except.day))
+    if (except?.taskKey) q.set('except_task', except.taskKey)
+    return api.get<{ items: any[] }>(`/course/eligible/images?${q}`)
+  },
+  eligibleTools: (type: 'subtitle_erase' | 'tts' | 'music') =>
+    api.get<{ items: any[] }>(`/course/eligible/tools/${type}`),
+  leaderboard: () => api.get<{ items: any[]; team?: string }>('/course/leaderboard'),
+  adminEnroll: (username: string, data?: { start_date?: string; note?: string }) =>
+    api.post('/course/admin/enroll', { username, ...(data || {}) }),
+  instructorStudents: () => api.get<{ items: any[]; instructors: string[] }>('/course/instructor/students'),
+  instructorStudent: (userId: number) => api.get(`/course/instructor/students/${userId}`),
+  instructorStudentDay: (userId: number, day: number) =>
+    api.get(`/course/instructor/students/${userId}/days/${day}`),
+  instructorStudentVideos: (userId: number, limit = 40) =>
+    api.get<{ user_id: number; items: any[]; count: number }>(
+      `/course/instructor/students/${userId}/videos?limit=${limit}`,
+    ),
+  instructorReview: (userId: number, day: number, taskKey: string, data: { match: 'match' | 'mismatch'; note?: string }) =>
+    api.post(`/course/instructor/students/${userId}/days/${day}/tasks/${encodeURIComponent(taskKey)}/review`, data),
+  campStats: (date?: string) => {
+    const q = new URLSearchParams()
+    if (date) q.set('date', date)
+    const qs = q.toString()
+    return api.get(`/course/admin/camp-stats${qs ? `?${qs}` : ''}`)
+  },
+  campStatsRange: (opts?: { from?: string; to?: string; days?: number }) => {
+    const q = new URLSearchParams()
+    if (opts?.from) q.set('from', opts.from)
+    if (opts?.to) q.set('to', opts.to)
+    if (opts?.days != null) q.set('days', String(opts.days))
+    const qs = q.toString()
+    return api.get(`/course/admin/camp-stats/range${qs ? `?${qs}` : ''}`)
+  },
+}
+
+export const distributionAPI = {
+  meta: () => api.get('/distribution/meta'),
+  profile: () => api.get('/distribution/profile'),
+  saveProfile: (body: Record<string, unknown>) => api.put('/distribution/profile', body),
+  titles: () => api.get('/distribution/titles'),
+  title: (id: number) => api.get(`/distribution/titles/${id}`),
+  create: (body: Record<string, unknown>) => api.post('/distribution/titles', body),
+  update: (id: number, body: Record<string, unknown>) => api.put(`/distribution/titles/${id}`, body),
+  remove: (id: number) => api.del(`/distribution/titles/${id}`),
+  submit: (id: number) => api.post(`/distribution/titles/${id}/submit`, { accept_terms: true }),
+  saveNote: (id: number, note: string) => api.patch(`/distribution/titles/${id}/note`, { note }),
+  saveEpisode: (id: number, number: number, body: Record<string, unknown>) =>
+    api.put(`/distribution/titles/${id}/episodes/${number}`, body),
+  removeEpisode: (id: number, number: number) => api.del(`/distribution/titles/${id}/episodes/${number}`),
+  revenues: (params?: { month?: string; platform_id?: string; q?: string }) => {
+    const q = new URLSearchParams()
+    if (params?.month) q.set('month', params.month)
+    if (params?.platform_id) q.set('platform_id', params.platform_id)
+    if (params?.q) q.set('q', params.q)
+    const qs = q.toString()
+    return api.get(`/distribution/revenues${qs ? `?${qs}` : ''}`)
+  },
+  wallet: () => api.get('/distribution/wallet'),
+  accounts: () => api.get('/distribution/accounts'),
+  addAccount: (body: Record<string, unknown>) => api.post('/distribution/accounts', body),
+  removeAccount: (id: number) => api.del(`/distribution/accounts/${id}`),
+  withdrawals: () => api.get('/distribution/withdrawals'),
+  withdraw: (body: Record<string, unknown>) => api.post('/distribution/withdrawals', body),
+  upload: (file: File, kind: string, opts?: { onProgress?: (percent: number) => void }) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('kind', kind)
+    return uploadForm('/distribution/media', form, opts) as Promise<{ path: string; url: string; name: string }>
+  },
+  adminTitles: () => api.get('/distribution/admin/titles'),
+  adminUpdateTitle: (id: number, body: Record<string, unknown>) => api.patch(`/distribution/admin/titles/${id}`, body),
+  adminUpdateEpisode: (id: number, number: number, body: Record<string, unknown>) =>
+    api.patch(`/distribution/admin/titles/${id}/episodes/${number}`, body),
+  adminAddRevenue: (body: Record<string, unknown>) => api.post('/distribution/admin/revenues', body),
+  adminDeleteRevenue: (id: number) => api.del(`/distribution/admin/revenues/${id}`),
+  adminWithdrawals: () => api.get('/distribution/admin/withdrawals'),
+  adminUpdateWithdrawal: (id: number, body: Record<string, unknown>) =>
+    api.patch(`/distribution/admin/withdrawals/${id}`, body),
+}
+
+export const orderHallAPI = {
+  meta: () => api.get('/order-hall/meta'),
+  projects: (params?: { category?: string; mode?: string; q?: string; sort?: string; eligible?: boolean }) => {
+    const q = new URLSearchParams()
+    if (params?.category) q.set('category', params.category)
+    if (params?.mode) q.set('mode', params.mode)
+    if (params?.q) q.set('q', params.q)
+    if (params?.sort) q.set('sort', params.sort)
+    if (params?.eligible) q.set('eligible', '1')
+    const qs = q.toString()
+    return api.get(`/order-hall/projects${qs ? `?${qs}` : ''}`)
+  },
+  project: (id: number) => api.get(`/order-hall/projects/${id}`),
+  apply: (id: number, body: Record<string, unknown>) => api.post(`/order-hall/projects/${id}/apply`, body),
+  submitTrial: (id: number, body: Record<string, unknown>) => api.put(`/order-hall/projects/${id}/trial`, body),
+  withdraw: (id: number) => api.post(`/order-hall/projects/${id}/withdraw`, {}),
+  deliver: (id: number, number: number, body: Record<string, unknown>) =>
+    api.put(`/order-hall/projects/${id}/deliveries/${number}`, body),
+  producer: () => api.get('/order-hall/producer'),
+  saveProducer: (body: Record<string, unknown>) => api.put('/order-hall/producer', body),
+  applyRating: () => api.post('/order-hall/producer/apply', {}),
+  mine: () => api.get('/order-hall/mine'),
+  upload: (file: File, kind: string, opts?: { onProgress?: (percent: number) => void }) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('kind', kind)
+    return uploadForm('/order-hall/media', form, opts) as Promise<{ path: string; url: string; name: string; kind: string }>
+  },
+  adminOverview: () => api.get('/order-hall/admin/overview'),
+  adminProjects: () => api.get('/order-hall/admin/projects'),
+  adminProject: (id: number) => api.get(`/order-hall/admin/projects/${id}`),
+  adminCreateProject: (body: Record<string, unknown>) => api.post('/order-hall/admin/projects', body),
+  adminUpdateProject: (id: number, body: Record<string, unknown>) => api.put(`/order-hall/admin/projects/${id}`, body),
+  adminSetProjectStatus: (id: number, status: string) => api.patch(`/order-hall/admin/projects/${id}/status`, { status }),
+  adminReviewApplication: (id: number, body: Record<string, unknown>) => api.patch(`/order-hall/admin/applications/${id}`, body),
+  adminAward: (id: number, body: Record<string, unknown>) => api.post(`/order-hall/admin/applications/${id}/award`, body),
+  adminReviewDelivery: (id: number, body: Record<string, unknown>) => api.patch(`/order-hall/admin/deliveries/${id}`, body),
+  adminAddSettlement: (id: number, body: Record<string, unknown>) => api.post(`/order-hall/admin/projects/${id}/settlements`, body),
+  adminVoidSettlement: (id: number) => api.del(`/order-hall/admin/settlements/${id}`),
+  adminProducers: (status?: string) => api.get(`/order-hall/admin/producers${status ? `?status=${status}` : ''}`),
+  adminRateProducer: (userId: number, body: Record<string, unknown>) => api.patch(`/order-hall/admin/producers/${userId}`, body),
+}
+
 export const ACTION_LABELS: Record<string, string> = {
   'auth.login': '登录',
   'drama.create': '创建项目',
@@ -1453,9 +2393,15 @@ export const ACTION_LABELS: Record<string, string> = {
   'scene.image.angle.batch': '场景全部角度',
   'scene.image.angle.sheet': '场景多视角拼板',
   'storyboard.tts': '镜头配音',
+  'tts.generate': '旁白配音',
   'storyboard.blocking': '场景站位图',
   'image.generate': '生成镜头图',
+  'image.generate.canvas': '无限画布生图',
   'video.generate': '生成视频',
+  'video.generate.blobdraw.wan30': 's2.5 ww（通道11）',
+  'video.generate.blobdraw.dd25_3010': 'S 2.5 DD（通道11）',
+  'video.generate.blobdraw.minimax_h3': 'H3（通道11）',
+  'video.generate.canvas': '无限画布生视频',
   'video.generate.seedance2': '官方 Seedance 2.0 视频',
   'video.generate.seedance2_fast': '官方 Seedance 2.0 Fast 视频',
   'video.generate.chengmeng': '橙盟 9图过人脸视频',
@@ -1463,8 +2409,11 @@ export const ACTION_LABELS: Record<string, string> = {
   'grid.generate': '生成宫格图',
   'grid.prompt': '宫格提示词',
   'assistant.chat': '制作助手',
+  'script_assistant.chat': '剧本助手',
   'portrait.sync': 'Seedance 资产同步',
   'credits.grant': '积分充值',
+  'credits.deduct': '积分扣减',
+  'credits.clear': '积分清零',
   'payment.wechat': '微信充值',
   'payment.alipay': '支付宝充值',
   'credits.pricing.update': '更新积分定价',

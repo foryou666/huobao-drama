@@ -237,6 +237,7 @@ export function buildOrderedStoryboardContentRefs(
       url,
       role,
       label: candidate.label,
+      source: candidate.source,
     })
   }
 

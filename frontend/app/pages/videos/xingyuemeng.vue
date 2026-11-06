@@ -1,11 +1,19 @@
-﻿<template>
+<template>
   <div class="studio-page">
     <header class="studio-header">
       <div class="studio-header-copy">
-        <h1 class="studio-title">S通道9</h1>
+        <h1 class="studio-title">通道9</h1>
         <StudioGuideButton
-          title="S通道9 使用说明"
-          :text="`S通道9（星月梦）：参考上限 ${refLimitsHint}。支持 Seedance 2.0 Mini / Fast / Pro，时长 4–15 秒。`"
+          title="通道9 使用说明"
+          :text="[
+            `通道9：参考上限 ${refLimitsHint}。支持 Seedance 2.0 Fast / Pro / 2.5，时长 4–15 秒。`,
+            STUDIO_PROJECT_REF_GUIDE,
+          ]"
+        />
+        <StudioStatusDropdown
+          :status="filterStatus"
+          :count-for="statsForTab"
+          @change="setStatus"
         />
       </div>
       <div class="studio-header-actions">
@@ -65,20 +73,6 @@
       </div>
     </header>
 
-    <div class="studio-tabs">
-      <button
-        v-for="tab in statusTabs"
-        :key="tab.id"
-        type="button"
-        class="studio-tab"
-        :class="{ active: filterStatus === tab.id }"
-        @click="setStatus(tab.id)"
-      >
-        {{ tab.label }}
-        <span class="mono">{{ statsForTab(tab.id) }}</span>
-      </button>
-    </div>
-
     <div ref="feedRef" class="studio-feed">
       <div v-if="loading && !items.length" class="studio-grid studio-grid-skeleton">
         <article v-for="n in 8" :key="`sk-${n}`" class="studio-card studio-card-skeleton">
@@ -90,7 +84,7 @@
         </article>
       </div>
       <div v-else-if="!items.length" class="studio-empty card">
-        <p>还没有视频，在底部输入描述并点击「S通道9」</p>
+        <p>还没有视频，在底部输入描述并点击「通道9」</p>
       </div>
 
       <div v-else class="studio-grid">
@@ -201,7 +195,7 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
               />
             </div>
@@ -245,7 +239,7 @@ import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
-import { formatRefLimitsHint, VIDEO_CHANNEL_REF_LIMITS } from '~/constants/video-channels.js'
+import { formatRefLimitsHint, VIDEO_CHANNEL_REF_LIMITS, STUDIO_PROJECT_REF_GUIDE } from '~/constants/video-channels.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -294,7 +288,6 @@ const DEFAULT_XINGYUEMENG_MODELS = [
   { id: 'xingyuemeng-video-seedance-2.0-pro', label: 'S 2.0 Pro', billing_unit: 'duration_resolution', credit_cost_per_second: null, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'xingyuemeng-video-seedance-2.5', label: 'S 2.5', billing_unit: 'duration_resolution', credit_cost_per_second: null, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'xingyuemeng-video-seedance-2.0-fast', label: 'S 2.0 Fast', billing_unit: 'duration_resolution', credit_cost_per_second: null, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
-  { id: 'xingyuemeng-video-seedance-2.0-mini', label: 'S 2.0 Mini', billing_unit: 'duration_resolution', credit_cost_per_second: null, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3 } },
 ]
 
 const route = useRoute()
@@ -339,13 +332,6 @@ function videoLedgerCacheKey() {
 function ensureDramasLoaded() {
   if (!dramas.value.length) void loadVideoDramasLite(dramas)
 }
-
-const statusTabs = [
-  { id: 'all', label: '全部' },
-  { id: 'completed', label: '已完成' },
-  { id: 'processing', label: '生成中' },
-  { id: 'failed', label: '失败' },
-]
 
 const hasActiveTasks = computed(() =>
   items.value.some(item => item.status === 'processing' || item.status === 'pending'),
@@ -738,8 +724,8 @@ async function onGenerate(payload) {
   if (!serviceAvailable.value) await loadXingyuemengOptions()
   if (!serviceAvailable.value) {
     toast.error(keyConfigured.value
-      ? 'S通道9 视频服务暂时不可用，请稍后再试或联系管理员'
-      : 'S通道9 视频服务尚未启用，请联系管理员')
+      ? '通道9 视频服务暂时不可用，请稍后再试或联系管理员'
+      : '通道9 视频服务尚未启用，请联系管理员')
     return
   }
   generating.value = true
@@ -751,7 +737,7 @@ async function onGenerate(payload) {
       model: selectedModel.value,
       xingyuemeng_session_id: isAdmin.value ? (selectedXingyuemengSessionId.value || undefined) : undefined,
     })
-    toast.success('S通道9 任务已提交')
+    toast.success('通道9 任务已提交')
     filterStatus.value = 'all'
     await reload()
     void pollGeneration(generation?.id)
@@ -861,6 +847,8 @@ onUnmounted(() => {
   padding: 14px 24px 10px;
   flex-shrink: 0;
   flex-wrap: nowrap;
+  position: relative;
+  z-index: 12;
 }
 
 .studio-header-copy {
@@ -932,32 +920,6 @@ onUnmounted(() => {
   color: var(--text-1);
   font-size: 12px;
   text-overflow: ellipsis;
-}
-
-.studio-tabs {
-  display: flex;
-  gap: 8px;
-  padding: 0 24px 12px;
-  flex-shrink: 0;
-}
-
-.studio-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-1);
-  color: var(--text-2);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.studio-tab.active {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-  color: var(--accent-text);
 }
 
 .studio-feed {
@@ -1229,7 +1191,6 @@ onUnmounted(() => {
 
 @media (max-width: 860px) {
   .studio-header,
-  .studio-tabs,
   .studio-feed { padding-left: 16px; padding-right: 16px; }
   .studio-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .studio-detail-body { grid-template-columns: 1fr; }

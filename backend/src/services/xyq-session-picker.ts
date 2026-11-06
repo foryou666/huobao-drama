@@ -17,7 +17,7 @@ import { logTaskPayload, logTaskWarn } from '../utils/task-logger.js'
 
 export type ResolveXyqSessionResult = {
   session: XyqWebSession
-  source: 'override' | 'gift_low_balance' | 'enough_low_balance' | 'active_fallback' | 'any_fallback'
+  source: 'override' | 'active_default' | 'gift_low_balance' | 'enough_low_balance' | 'active_fallback' | 'any_fallback'
   estimatedNeed: number
   balance: number | null
   giftCredit: number | null
@@ -38,6 +38,8 @@ export async function resolveXyqSessionForGeneration(opts: {
   model?: string | null
   duration?: number | null
   preferredSessionId?: string | null
+  /** 管理员显式选择「自动分配」时才为 true；否则优先用设置里的当前启用账号 */
+  autoPick?: boolean
 }): Promise<ResolveXyqSessionResult> {
   const sessions = listXyqWebSessions()
   if (!sessions.length) {
@@ -62,6 +64,23 @@ export async function resolveXyqSessionForGeneration(opts: {
   }
 
   const activeId = getActiveXyqSessionId()
+  if (!opts.autoPick && activeId) {
+    const session = getXyqWebSession(activeId)
+    if (session) {
+      const credit = await getXyqUserCredit(session)
+      return {
+        session,
+        source: 'active_default',
+        estimatedNeed,
+        balance: usableBalance(credit),
+        giftCredit: credit?.giftCredit ?? null,
+        freeCredit: credit?.freeCredit ?? null,
+        candidatesChecked: 1,
+      }
+    }
+  }
+
+  const activeIdForSort = activeId
   const scored = await Promise.all(sessions.map(async (session) => {
     const credit = await getXyqUserCredit(session)
     const total = usableBalance(credit)
@@ -86,8 +105,8 @@ export async function resolveXyqSessionForGeneration(opts: {
       const ta = a.total as number
       const tb = b.total as number
       if (ta !== tb) return ta - tb
-      if (a.session.id === activeId) return 1
-      if (b.session.id === activeId) return -1
+      if (a.session.id === activeIdForSort) return 1
+      if (b.session.id === activeIdForSort) return -1
       return String(a.session.updatedAt).localeCompare(String(b.session.updatedAt))
     })
 
@@ -128,7 +147,7 @@ export async function resolveXyqSessionForGeneration(opts: {
 
   // 无人明确够用：退回 active / 第一个（可能 Cookie 未配导致余额未知）
   const unknown = scored.filter(item => item.total == null)
-  const active = scored.find(item => item.session.id === activeId) || scored[0]
+  const active = scored.find(item => item.session.id === activeIdForSort) || scored[0]
   const fallback = unknown[0] || active
   logTaskWarn('XyqBind', 'no-enough-balance', {
     estimatedNeed,

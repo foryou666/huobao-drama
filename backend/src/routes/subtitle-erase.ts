@@ -25,12 +25,20 @@ import {
 } from '../constants/credit-actions.js'
 import {
   RUNNINGHUB_SUBTITLE_ERASE_DOCS_URL,
-  RUNNINGHUB_SUBTITLE_ERASE_INSTANCE_TYPE,
-  SUBTITLE_ERASE_MAX_DURATION_SEC,
+  RUNNINGHUB_VOLC_SUBTITLE_ERASE_PRO_PROVIDER,
+  SUBTITLE_ERASE_DEFAULT_ENGINE,
+  SUBTITLE_ERASE_LTX_MAX_DURATION_SEC,
   SUBTITLE_ERASE_MAX_FILE_BYTES,
   SUBTITLE_ERASE_MAX_FILES_PER_BATCH,
+  SUBTITLE_ERASE_VOLC_MAX_DURATION_SEC,
+  resolveSubtitleEraseEngine,
+  resolveSubtitleEraseInstanceType,
+  resolveSubtitleEraseMaxDurationSec,
+  resolveVolcEraseType,
 } from '../constants/runninghub-subtitle-erase.js'
+import { VOLC_MEDIAKIT_DOCS_URL } from '../constants/volc-subtitle-erase.js'
 import { resolveRunningHubIndexTts2Config } from '../services/runninghub-indextts2-config.js'
+import { hasVolcOfficialSubtitleEraseConfig } from '../services/volc-subtitle-erase-mediakit.js'
 import {
   AVG_SUBTITLE_ERASE_JOB_SEC,
   formatSubtitleEraseJob,
@@ -76,37 +84,62 @@ function resolveCreditsPerSecond() {
   return getActionCost(CREDIT_ACTIONS.SUBTITLE_ERASE, 1) || SUBTITLE_ERASE_CREDITS_PER_SECOND
 }
 
-function normalizeMode(raw: unknown): 'subtitle' | 'watermark' | 'both' {
-  const normalized = String(raw || 'subtitle').trim().toLowerCase()
-  if (normalized === 'watermark' || normalized === 'wm') return 'watermark'
-  if (normalized === 'both' || normalized === 'all') return 'both'
-  return 'subtitle'
+function normalizeMode(raw: unknown): 'subtitle' | 'text' {
+  return resolveVolcEraseType(raw == null ? null : String(raw))
 }
 
 // GET /subtitle-erase/meta
 app.get('/meta', (c) => {
-  let ready = false
-  let detail = '服务暂未就绪，请联系管理员'
+  let rhReady = false
   try {
     resolveRunningHubIndexTts2Config()
-    ready = true
-    detail = '已就绪'
+    rhReady = true
   } catch {
-    detail = '服务暂未就绪，请联系管理员'
+    rhReady = false
   }
+  const volcReady = hasVolcOfficialSubtitleEraseConfig()
+  const ready = rhReady || volcReady
+  const detail = ready
+    ? '已就绪'
+    : '服务暂未就绪：火山精细版需 MEDIAKIT_API_KEY；LTX 需 RunningHub Key'
+  const defaultEngine = SUBTITLE_ERASE_DEFAULT_ENGINE
   return success(c, {
     ready,
     detail,
+    default_engine: defaultEngine,
     max_files: SUBTITLE_ERASE_MAX_FILES_PER_BATCH,
-    max_duration_sec: SUBTITLE_ERASE_MAX_DURATION_SEC,
+    max_duration_sec: resolveSubtitleEraseMaxDurationSec(defaultEngine),
+    max_duration_sec_by_engine: {
+      volc_pro: SUBTITLE_ERASE_VOLC_MAX_DURATION_SEC,
+      ltx: SUBTITLE_ERASE_LTX_MAX_DURATION_SEC,
+    },
     max_file_bytes: SUBTITLE_ERASE_MAX_FILE_BYTES,
     credits_per_second: resolveCreditsPerSecond(),
     accept: 'video/mp4,.mp4',
     avg_job_sec: AVG_SUBTITLE_ERASE_JOB_SEC,
+    engines: [
+      {
+        value: 'volc_pro',
+        label: '火山精细版',
+        description: '火山官方 AI MediaKit 无痕擦除；需 MEDIAKIT_API_KEY（非方舟 ark- Key）',
+        max_duration_sec: SUBTITLE_ERASE_VOLC_MAX_DURATION_SEC,
+        docs_url: VOLC_MEDIAKIT_DOCS_URL,
+        ready: volcReady,
+      },
+      {
+        value: 'ltx',
+        label: 'LTX2.3',
+        description: 'RunningHub LTX 生成式重绘，短片备用',
+        max_duration_sec: SUBTITLE_ERASE_LTX_MAX_DURATION_SEC,
+        docs_url: RUNNINGHUB_SUBTITLE_ERASE_DOCS_URL,
+        ready: rhReady,
+      },
+    ],
     modes: [
       { value: 'subtitle', label: '去字幕' },
+      { value: 'text', label: '去画面文字' },
     ],
-    docs_url: RUNNINGHUB_SUBTITLE_ERASE_DOCS_URL,
+    docs_url: VOLC_MEDIAKIT_DOCS_URL,
   })
 })
 
@@ -179,14 +212,24 @@ app.get('/', (c) => {
 // POST /subtitle-erase
 app.post('/', async (c) => {
   const user = getAuthUser(c)
-  try {
-    resolveRunningHubIndexTts2Config()
-  } catch {
-    return badRequest(c, '服务暂未就绪，请联系管理员')
+  const body = await c.req.parseBody({ all: true })
+  const engine = resolveSubtitleEraseEngine(String(body.engine || SUBTITLE_ERASE_DEFAULT_ENGINE))
+  if (engine === 'volc_pro') {
+    if (!hasVolcOfficialSubtitleEraseConfig()) {
+      return badRequest(c, '火山精细版未配置 MEDIAKIT_API_KEY（AI MediaKit，非方舟 ark- Key）')
+    }
+  } else {
+    try {
+      resolveRunningHubIndexTts2Config()
+    } catch {
+      return badRequest(c, 'LTX 服务暂未就绪，请联系管理员')
+    }
   }
 
-  const body = await c.req.parseBody({ all: true })
   const mode = normalizeMode(body.mode)
+  const instanceType = resolveSubtitleEraseInstanceType(engine)
+  const maxDuration = resolveSubtitleEraseMaxDurationSec(engine)
+
   const rawFiles = body.files ?? body.file
   const fileList = Array.isArray(rawFiles) ? rawFiles : (rawFiles ? [rawFiles] : [])
   const files = fileList.filter((f): f is File => f instanceof File)
@@ -197,6 +240,7 @@ app.post('/', async (c) => {
 
   const teamId = resolveActiveTeamId(c, user)
   const createdJobs: number[] = []
+  const modeLabel = mode === 'text' ? '去画面文字' : '去字幕'
 
   for (const file of files) {
     const name = String(file.name || 'video.mp4')
@@ -210,15 +254,15 @@ app.post('/', async (c) => {
     const buffer = await file.arrayBuffer()
     const path = await saveUploadedFile(buffer, 'uploads/subtitle-erase', name)
     const meta = await probeVideoMeta(path)
-    if (meta.duration > SUBTITLE_ERASE_MAX_DURATION_SEC) {
-      return badRequest(c, `单个文件时长不能超过 ${SUBTITLE_ERASE_MAX_DURATION_SEC} 秒：${name}`)
+    if (meta.duration > maxDuration) {
+      return badRequest(c, `单个文件时长不能超过 ${maxDuration} 秒（当前引擎）：${name}`)
     }
 
     const billedSeconds = Math.max(1, Math.ceil(meta.duration || 1))
     const cost = getActionCost(CREDIT_ACTIONS.SUBTITLE_ERASE, billedSeconds)
       || resolveSubtitleEraseCreditCost(meta.duration)
     const charged = tryChargeUser(c, CREDIT_ACTIONS.SUBTITLE_ERASE, {
-      summary: `${mode === 'watermark' ? '去水印' : mode === 'both' ? '去字幕水印' : '去字幕'} ${name}`,
+      summary: `${modeLabel} ${name}`,
       quantity: billedSeconds,
       flatCost: cost,
       metadata: {
@@ -226,9 +270,11 @@ app.post('/', async (c) => {
         duration_sec: meta.duration,
         max_side: meta.maxSide,
         mode,
+        engine,
         billing_unit: 'second',
-        provider: 'runninghub_subtitle_erase',
-        webapp_id: '2082744190789840898',
+        provider: engine === 'volc_pro'
+          ? RUNNINGHUB_VOLC_SUBTITLE_ERASE_PRO_PROVIDER
+          : 'runninghub_subtitle_erase',
       },
     })
     if (charged.error) return charged.error
@@ -244,7 +290,7 @@ app.post('/', async (c) => {
       durationSec: meta.duration || null,
       maxSide: meta.maxSide || null,
       fileSize: file.size,
-      instanceType: RUNNINGHUB_SUBTITLE_ERASE_INSTANCE_TYPE,
+      instanceType,
       creditTransactionId: charged.charge.transactionId ?? null,
       progress: 0,
       createdAt: ts,
@@ -255,7 +301,7 @@ app.post('/', async (c) => {
 
     logActivity(user, {
       action: 'subtitle.erase.submit',
-      summary: `提交${mode === 'watermark' ? '去水印' : mode === 'both' ? '去字幕水印' : '去字幕'} #${id}`,
+      summary: `提交${modeLabel} #${id}（${engine === 'volc_pro' ? '火山精细版' : 'LTX2.3'}）`,
       resourceType: 'subtitle_erase',
       resourceId: id,
       creditCost: cost,
@@ -300,7 +346,7 @@ app.get('/:id/download', async (c) => {
   const abs = resolveMediaFilePath(row.outputVideoPath)
   if (!abs || !fs.existsSync(abs)) return notFound(c, '成品文件不存在')
 
-  const suffix = row.eraseMode === 'watermark' ? 'no-wm' : 'no-sub'
+  const suffix = row.eraseMode === 'text' || row.eraseMode === 'watermark' ? 'no-text' : 'no-sub'
   const filename = sanitizeDownloadFilename(
     `${String(row.title || 'video').replace(/\.mp4$/i, '')}-${suffix}.mp4`,
     `subtitle-erase-${id}.mp4`,

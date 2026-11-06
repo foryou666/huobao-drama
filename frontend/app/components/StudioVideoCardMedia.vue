@@ -42,7 +42,10 @@
     <div v-if="refCount" class="studio-card-ref-badge">
       {{ refCount }} 图
     </div>
-    <div class="studio-card-status">
+    <div v-if="episodeLabel" class="studio-card-ep-badge">
+      {{ episodeLabel }}
+    </div>
+    <div v-else-if="showStatusBadge" class="studio-card-status">
       <span class="tag" :class="statusClass">{{ statusLabel }}</span>
     </div>
     <button
@@ -83,6 +86,7 @@ const props = defineProps({
   fallbackLabel: { type: String, default: '' },
   errorMsg: { type: String, default: '' },
   refCount: { type: Number, default: 0 },
+  episodeLabel: { type: String, default: '' },
   cancellable: { type: Boolean, default: false },
   cancelling: { type: Boolean, default: false },
 })
@@ -93,6 +97,14 @@ defineEmits(['download', 'cancel'])
 const detectedRatioClass = ref('')
 
 const effectiveRatioClass = computed(() => detectedRatioClass.value || props.ratioClass || '')
+
+/** 有预览图/可播放时「已完成」多余；失败、生成中等仍显示 */
+const showStatusBadge = computed(() => {
+  const label = String(props.statusLabel || '').trim()
+  if (!label) return false
+  if (label === '已完成') return false
+  return true
+})
 
 watch(
   () => [props.posterSrc, props.ratioHintSrc],
@@ -187,6 +199,27 @@ function onHintLoad(event) {
   max-height: 4.5em;
   overflow: hidden;
   line-height: 1.45;
+}
+.studio-card-ep-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.2em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 .studio-card-ref-badge {
   position: absolute;

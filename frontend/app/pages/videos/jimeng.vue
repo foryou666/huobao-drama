@@ -5,7 +5,7 @@
         <h1 class="studio-title">通道4</h1>
         <StudioGuideButton
           title="通道4 使用说明"
-          :text="`S通道4：当前模型参考上限 ${refLimitsHint}。S 2.5 最长 30 秒、图≤30/音视频各≤10（合计≤50）；2.0 档 9图3音3视频、最长 15 秒。S 2.5 用户自带参考视频时按标价 7 折扣积分。提示词可用 @图片N @视频N @音频N。同一用户同一项目会自动复用同一个即梦 Session；换用户或换项目时自动分配其他 Session（需管理员预先配置多个 Session），以实现创作隔离。`"
+          :text="`S通道4：当前模型参考上限 ${refLimitsHint}。S 2.5 最长 30 秒、图≤30/音视频各≤10（合计≤50），可选 480p / 720p / 1080p（对齐官网实付）；2.0 档 9图3音3视频、最长 15 秒（仅 720p）。S 2.5 用户自带参考视频时按标价 7 折扣积分。提示词可用 @图片N @视频N @音频N。同一用户同一项目会自动复用同一个即梦 Session；换用户或换项目时自动分配其他 Session（需管理员预先配置多个 Session），以实现创作隔离。`"
         />
       </div>
       <div class="studio-header-actions">
@@ -55,10 +55,26 @@
             {{ sessionOptionLabel(s) }}
           </option>
         </select>
-        <select v-model="filterDramaId" class="studio-filter-select" @focus="ensureDramasLoaded" @change="reload">
+        <select v-model="filterDramaId" class="studio-filter-select" @focus="ensureDramasLoaded" @change="onFilterDramaChange">
           <option value="">全部项目</option>
           <option v-for="d in dramas" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
         </select>
+        <StudioEpisodePicker
+          v-if="filterDramaId"
+          allow-all
+          :episodes="filterEpisodes"
+          :episode-number="filterEpisodeNumber"
+          placement="bottom"
+          placeholder="选集"
+          @change="onFilterEpisodeChange"
+          @update:episode-number="filterEpisodeNumber = $event"
+          @update:episode-id="filterEpisodeId = $event"
+        />
+        <StudioAllChannelsToggle
+          v-if="filterDramaId"
+          v-model="filterAllChannels"
+          @update:model-value="onFilterAllChannelsChange"
+        />
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reload">
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
@@ -100,19 +116,36 @@
           class="studio-card"
           @click="openDetail(item)"
         >
-          <StudioVideoCardMedia
-            :poster-src="videoPosterDisplayUrl(item)"
-            :playable="!!playableUrl(item)"
-            :processing="isProcessing(item)"
-            :ratio-class="cardRatioClass(item)"
-            :status-label="statusLabel(item.status)"
-            :status-class="statusTagClass(item.status)"
-            :processing-label="statusLabel(item.status)"
-            :fallback-label="statusLabel(item.status)"
-            :error-msg="item.error_msg"
-            :ref-count="item.reference_images?.length || 0"
-            @download="downloadItem(item)"
-          />
+          <div class="studio-card-media-wrap">
+            <StudioVideoCardMedia
+              :poster-src="videoPosterDisplayUrl(item)"
+              :playable="!!playableUrl(item)"
+              :processing="isProcessing(item)"
+              :ratio-class="cardRatioClass(item)"
+              :status-label="statusLabel(item.status)"
+              :status-class="statusTagClass(item.status)"
+              :processing-label="statusLabel(item.status)"
+              :fallback-label="statusLabel(item.status)"
+              :error-msg="item.error_msg"
+              :ref-count="item.reference_images?.length || 0"
+              @download="downloadItem(item)"
+            />
+            <div
+              v-if="isEraseDone(item) || isUpscaleDone(item)"
+              class="studio-card-ribbons"
+            >
+              <span
+                v-if="isEraseDone(item)"
+                class="studio-card-erase-ribbon"
+                aria-label="已去字幕"
+              >已去字幕</span>
+              <span
+                v-if="isUpscaleDone(item)"
+                class="studio-card-upscale-ribbon"
+                aria-label="已跑高清"
+              >已跑高清</span>
+            </div>
+          </div>
 
           <div class="studio-card-body">
             <p class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
@@ -121,6 +154,13 @@
               <span v-if="item.model" class="tag tag-accent">{{ modelTagLabel(item) }}</span>
               <span v-if="item.is_manual" class="tag">手动</span>
               <span v-if="item.drama_title" class="dim">{{ item.drama_title }}</span>
+              <span v-if="filterAllChannels" class="tag tag-channel">{{ studioChannelLabel(item.provider) }}</span>
+              <span v-if="item.episode_number" class="tag">第{{ item.episode_number }}集</span>
+              <span
+                v-if="upscaleStatusLabel(item)"
+                class="studio-upscale-chip"
+                :class="upscaleStatusClass(item)"
+              >{{ upscaleStatusLabel(item) }}</span>
               <button
                 v-if="playableUrl(item)"
                 type="button"
@@ -130,7 +170,7 @@
                 下载
               </button>
               <button
-                v-if="isFailed(item)"
+                v-if="isFailed(item) && isNativeChannelItem(item)"
                 type="button"
                 class="studio-card-retry-link"
                 @click.stop="retryItem(item)"
@@ -138,6 +178,35 @@
                 重新生成
               </button>
             </div>
+            <div
+              v-if="playableUrl(item) && !isProcessing(item)"
+              class="studio-card-erase-row"
+              @click.stop
+            >
+              <StudioRunningHubSubtitleErase
+                :video-id="item.id"
+                engine="ltx"
+                compact
+                :initial-job="eraseJobsLtxByVideoId[item.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'ltx')"
+              />
+              <StudioRunningHubSubtitleErase
+                :video-id="item.id"
+                engine="volc_pro"
+                compact
+                :initial-job="eraseJobsVolcByVideoId[item.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'volc_pro')"
+              />
+            </div>
+            <button
+              v-if="playableUrl(item) && !isProcessing(item)"
+              type="button"
+              class="studio-card-upscale-btn"
+              :class="upscaleStatusClass(item)"
+              @click.stop="openDetail(item)"
+            >
+              {{ upscaleCardButtonLabel(item) }}
+            </button>
           </div>
         </article>
       </div>
@@ -165,6 +234,7 @@
         :credit-cost-per-second-list="selectedCreditCostPerSecondList"
         :reference-video-multiplier="effectiveReferenceVideoMultiplier"
         drama-preference-scope="video-jimeng"
+        require-episode
         @update:fixed-model="selectedModel = $event"
         @generate="onGenerate"
       />
@@ -175,23 +245,62 @@
         <div class="studio-detail-head">
           <div>
             <h3>视频详情 #{{ detailItem.id }}</h3>
-            <p class="dim">{{ formatTime(detailItem.created_at) }} · {{ modelTagLabel(detailItem) }}</p>
+            <p class="dim">
+              {{ formatTime(detailItem.created_at) }}
+              <template v-if="filterAllChannels"> · {{ studioChannelLabel(detailItem.provider) }}</template>
+              · {{ modelTagLabel(detailItem) }}
+            </p>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" @click="detailItem = null">关闭</button>
         </div>
 
         <div class="studio-detail-body">
-          <div class="studio-detail-media" :class="cardRatioClass(detailItem)">
-            <video
-              v-if="playableUrl(detailItem)"
-              :src="displayUrl(playableUrl(detailItem))"
-              controls
-              playsinline
-              autoplay
-              class="studio-detail-player"
-            />
-            <div v-else class="studio-detail-empty">
-              {{ detailItem.error_msg || statusLabel(detailItem.status) }}
+          <div class="studio-detail-media-col">
+            <div class="studio-detail-media-block" :class="cardRatioClass(detailItem)">
+              <div class="studio-detail-media-label">原片</div>
+              <div class="studio-detail-media">
+                <video
+                  v-if="playableUrl(detailItem)"
+                  :src="displayUrl(playableUrl(detailItem))"
+                  controls
+                  playsinline
+                  autoplay
+                  class="studio-detail-player"
+                />
+                <div v-else class="studio-detail-empty">
+                  {{ detailItem.error_msg || statusLabel(detailItem.status) }}
+                </div>
+              </div>
+            </div>
+            <div
+              v-if="detailErasePlayUrl"
+              class="studio-detail-media-block"
+              :class="cardRatioClass(detailItem)"
+            >
+              <div class="studio-detail-media-label is-erase">{{ detailEraseLabel }}</div>
+              <div class="studio-detail-media">
+                <video
+                  :src="detailErasePlayUrl"
+                  controls
+                  playsinline
+                  class="studio-detail-player"
+                />
+              </div>
+            </div>
+            <div
+              v-if="detailUpscalePlayUrl"
+              class="studio-detail-media-block"
+              :class="cardRatioClass(detailItem)"
+            >
+              <div class="studio-detail-media-label is-upscale">高清</div>
+              <div class="studio-detail-media">
+                <video
+                  :src="detailUpscalePlayUrl"
+                  controls
+                  playsinline
+                  class="studio-detail-player"
+                />
+              </div>
             </div>
           </div>
 
@@ -200,11 +309,10 @@
               <img
                 v-for="(ref, idx) in detailItem.reference_images"
                 :key="ref.path + idx"
-                :src="ref.display_url || displayUrl(ref.path)"
+                :src="displayUrl(ref.display_url || ref.path)"
                 alt=""
               />
             </div>
-            <pre class="studio-detail-prompt">{{ detailItem.prompt || '—' }}</pre>
             <div class="studio-detail-actions">
               <button
                 v-if="playableUrl(detailItem)"
@@ -213,11 +321,11 @@
                 :disabled="detailDownloading"
                 @click="downloadDetail"
               >
-                {{ detailDownloading ? '下载中…' : '下载视频' }}
+                {{ detailDownloading ? '下载中…' : '下载原片' }}
               </button>
               <button type="button" class="btn btn-sm" @click="reuseDetail">复用到输入框</button>
               <button
-                v-if="isFailed(detailItem)"
+                v-if="isFailed(detailItem) && isNativeChannelItem(detailItem)"
                 type="button"
                 class="btn btn-sm btn-primary"
                 :disabled="generating"
@@ -227,6 +335,33 @@
               </button>
               <button type="button" class="btn btn-sm" @click="copyPrompt(detailItem.prompt)">复制提示词</button>
             </div>
+            <StudioChannel2Upscale
+              v-if="playableUrl(detailItem) && !isProcessing(detailItem)"
+              :video-id="detailItem.id"
+              :duration-sec="detailItem.duration"
+              :source-url="playableUrl(detailItem)"
+              :initial-job="upscaleJobsByVideoId[detailItem.id] || null"
+              action-name="跑高清"
+              @updated="onUpscaleUpdated"
+            />
+            <div
+              v-if="playableUrl(detailItem) && !isProcessing(detailItem)"
+              class="studio-detail-erase-pair"
+            >
+              <StudioRunningHubSubtitleErase
+                :video-id="detailItem.id"
+                engine="ltx"
+                :initial-job="eraseJobsLtxByVideoId[detailItem.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'ltx')"
+              />
+              <StudioRunningHubSubtitleErase
+                :video-id="detailItem.id"
+                engine="volc_pro"
+                :initial-job="eraseJobsVolcByVideoId[detailItem.id] || null"
+                @updated="(job) => onEraseUpdated(job, 'volc_pro')"
+              />
+            </div>
+            <pre class="studio-detail-prompt">{{ detailItem.prompt || '—' }}</pre>
           </div>
         </div>
       </div>
@@ -238,8 +373,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
-import { videoAPI } from '~/composables/useApi'
+import { videoAPI, videoUpscaleAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
+import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
+import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
@@ -250,10 +387,21 @@ import {
   restoreVideoLedgerCache,
   persistVideoLedgerCache,
   loadVideoDramasLite,
+  loadDramaEpisodesLite,
   finalizeVideoLedgerItems,
+  needsVideoLocalRepair,
+  repairVideoLocalIfNeeded,
 } from '~/utils/video-studio-page.js'
+import {
+  setLastStudioEpisodeNumber,
+} from '~/utils/studio-episode-preference.js'
+import { studioChannelLabel } from '~/utils/studio-channel-label.js'
+import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
+import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { confirmJimengSubmitIfActiveTasks } from '~/utils/jimeng-submit-confirm.js'
+import { buildLedgerRetryContentRefs } from '~/utils/studio-video-refs.js'
 
 const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-jimeng-v1'
 
@@ -273,9 +421,9 @@ function refLimitsForModel(modelId) {
 }
 
 const DEFAULT_JIMENG_MODELS = [
-  { id: 'jimeng-video-seedance-2.5', label: 'S 2.5', credit_cost_per_second: 130, duration_min: 4, duration_max: 30, duration_default: 10, ref_limits: { images: 30, audios: 10, videos: 10, max_total: 50 } },
-  { id: 'jimeng-video-seedance-2.0-fast', label: 'Seedance 2.0 Fast VIP', credit_cost_per_second: 48, credit_cost_per_second_list: 60, discount_multiplier: 0.8, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
-  { id: 'jimeng-video-seedance-2.0', label: 'Seedance 2.0 VIP', credit_cost_per_second: 80, credit_cost_per_second_with_ref_video: 130, reference_video_multiplier: 1.625, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
+  { id: 'jimeng-video-seedance-2.5', label: 'S 2.5', credit_cost_per_second: 200, credit_costs_by_resolution: { '480p': 120, '720p': 200, '1080p': 640 }, resolutions: ['480p', '720p', '1080p'], duration_min: 4, duration_max: 30, duration_default: 10, ref_limits: { images: 30, audios: 10, videos: 10, max_total: 50 } },
+  { id: 'jimeng-video-seedance-2.0-fast', label: 'Seedance 2.0 Fast VIP', credit_cost_per_second: 60, credit_cost_per_second_list: 110, discount_multiplier: 0.55, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
+  { id: 'jimeng-video-seedance-2.0', label: 'Seedance 2.0 VIP', credit_cost_per_second: 140, credit_cost_per_second_with_ref_video: 230, reference_video_multiplier: 1.625, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
 ]
 
 const route = useRoute()
@@ -298,11 +446,19 @@ const dramas = ref([])
 const stats = ref({ total: 0, completed: 0, processing: 0, failed: 0 })
 const pagination = ref({ limit: 30, offset: 0, total: 0, has_more: false })
 const filterDramaId = ref(String(route.query.drama_id || ''))
+const filterEpisodes = ref([])
+const filterEpisodeNumber = ref(null)
+const filterEpisodeId = ref(null)
+const filterAllChannels = ref(false)
 const filterStatus = ref('all')
 const viewScope = ref('mine')
 const filterMemberUserId = ref(null)
 const detailItem = ref(null)
 const detailDownloading = ref(false)
+const repairingVideoIds = ref(new Set())
+const upscaleJobsByVideoId = ref({})
+const eraseJobsLtxByVideoId = ref({})
+const eraseJobsVolcByVideoId = ref({})
 const composerRef = ref(null)
 const feedRef = ref(null)
 let pollTimer = null
@@ -312,6 +468,8 @@ function videoLedgerCacheKey() {
     viewScope.value,
     filterMemberUserId.value || 'all',
     filterDramaId.value || 'all',
+    filterEpisodeId.value || 'all',
+    filterAllChannels.value ? 'allch' : 'local',
     filterStatus.value,
   ])
 }
@@ -440,6 +598,9 @@ function normalizeItem(row) {
     video_url: row.video_url || row.videoUrl || '',
     local_path: row.local_path || row.localPath || '',
     drama_title: row.drama_title || '',
+    episode_id: row.episode_id || null,
+    episode_number: row.episode_number || null,
+    storyboard_exists: row.storyboard_exists ?? null,
   }
 }
 
@@ -459,12 +620,12 @@ function isFailed(item) {
   return item.status === 'failed'
 }
 
+function isNativeChannelItem(item) {
+  return String(item?.provider || '') === 'jimeng_web'
+}
+
 function buildPayloadFromItem(item) {
-  const refs = (item?.reference_images || []).map((ref, idx) => ({
-    type: 'image',
-    url: ref.path,
-    label: ref.label || `参考图${idx + 1}`,
-  })).filter(ref => ref.url)
+  const refs = buildLedgerRetryContentRefs(item)
 
   const payload = {
     prompt: item?.prompt || '',
@@ -473,10 +634,15 @@ function buildPayloadFromItem(item) {
     drama_id: item?.drama_id ? Number(item.drama_id) : undefined,
   }
 
+  if (String(item?.model || '').includes('seedance-2.5')) {
+    const res = String(item?.resolution || '').trim().toLowerCase()
+    payload.resolution = res === '480p' || res === '1080p' ? res : '720p'
+  }
+
   if (refs.length) {
     payload.content_refs = refs
     payload.reference_mode = 'multiple'
-    payload.reference_image_urls = refs.map(ref => ref.url)
+    payload.reference_image_urls = refs.filter(ref => ref.type === 'image').map(ref => ref.url)
   }
 
   return payload
@@ -529,8 +695,34 @@ function formatTime(value) {
   return d.toLocaleString('zh-CN', { hour12: false })
 }
 
+function patchItemInList(fixed) {
+  const idx = items.value.findIndex(row => row.id === fixed.id)
+  if (idx < 0) return
+  items.value[idx] = fixed
+  items.value = [...items.value]
+  finalizeVideoLedgerItems([fixed])
+}
+
+async function repairDetailIfNeeded(item) {
+  if (!needsVideoLocalRepair(item) || repairingVideoIds.value.has(item.id)) return
+  repairingVideoIds.value.add(item.id)
+  try {
+    const fixed = await repairVideoLocalIfNeeded(item, {
+      refresh: id => videoAPI.refresh(id),
+      normalizeItem,
+    })
+    if (fixed) {
+      patchItemInList(fixed)
+      if (detailItem.value?.id === fixed.id) detailItem.value = fixed
+    }
+  } finally {
+    repairingVideoIds.value.delete(item.id)
+  }
+}
+
 function openDetail(item) {
   detailItem.value = item
+  void repairDetailIfNeeded(item)
 }
 
 async function reuseDetail() {
@@ -563,10 +755,184 @@ function videoDownloadName(item) {
 async function downloadItem(item) {
   if (!playableUrl(item)) return
   try {
-    await downloadMediaFile(null, videoDownloadName(item), { item, videoGenerationId: item.id })
-    toast.success('开始下载')
+    const play = displayUrl(playableUrl(item)) || playableUrl(item)
+    await downloadMediaFile(playableUrl(item), videoDownloadName(item), {
+      item,
+      videoGenerationId: item.id,
+      playUrl: play,
+    })
+    toast.success('开始下载原片')
   } catch (e) {
     toast.error(e?.message || '下载失败')
+  }
+}
+
+function onUpscaleUpdated(job) {
+  const vid = Number(job?.video_generation_id)
+  if (!Number.isFinite(vid) || vid <= 0) return
+  upscaleJobsByVideoId.value = { ...upscaleJobsByVideoId.value, [vid]: job }
+}
+
+function eraseJobUnchanged(prev, next) {
+  if (!prev && !next) return true
+  if (!prev || !next) return false
+  return (
+    prev.id === next.id
+    && prev.status === next.status
+    && Number(prev.progress || 0) === Number(next.progress || 0)
+    && (prev.output_video_url || '') === (next.output_video_url || '')
+    && (prev.output_video_path || '') === (next.output_video_path || '')
+    && (prev.error_msg || '') === (next.error_msg || '')
+  )
+}
+
+function onEraseUpdated(job, engine = 'ltx') {
+  const vid = Number(job?.video_generation_id)
+  if (!Number.isFinite(vid) || vid <= 0) return
+  if (engine === 'volc_pro') {
+    if (eraseJobUnchanged(eraseJobsVolcByVideoId.value[vid], job)) return
+    eraseJobsVolcByVideoId.value = { ...eraseJobsVolcByVideoId.value, [vid]: job }
+  } else {
+    if (eraseJobUnchanged(eraseJobsLtxByVideoId.value[vid], job)) return
+    eraseJobsLtxByVideoId.value = { ...eraseJobsLtxByVideoId.value, [vid]: job }
+  }
+}
+
+function eraseJobFor(item, engine = 'ltx') {
+  const map = engine === 'volc_pro' ? eraseJobsVolcByVideoId.value : eraseJobsLtxByVideoId.value
+  return map[item?.id] || null
+}
+
+function isEraseDone(item) {
+  const ltx = eraseJobFor(item, 'ltx')
+  const volc = eraseJobFor(item, 'volc_pro')
+  return !!(
+    (ltx && ltx.status === 'completed' && (ltx.output_video_url || ltx.output_video_path))
+    || (volc && volc.status === 'completed' && (volc.output_video_url || volc.output_video_path))
+  )
+}
+
+function upscaleJobFor(item) {
+  return upscaleJobsByVideoId.value[item?.id] || null
+}
+
+function isUpscaleDone(item) {
+  const job = upscaleJobFor(item)
+  return !!(job && job.status === 'completed' && job.output_video_url)
+}
+
+function upscaleStatusLabel(item) {
+  const job = upscaleJobFor(item)
+  if (!job) return ''
+  if (job.status === 'completed' && job.output_video_url) return '已跑高清'
+  if (job.status === 'failed') return '跑高清失败'
+  if (job.status === 'queued') {
+    const ahead = Math.max(0, Number(job.queue_ahead) || 0)
+    return ahead > 0 ? `排队中·前${ahead}` : '排队中'
+  }
+  if (job.status === 'uploading' || job.status === 'processing') return '跑高清中'
+  return ''
+}
+
+function upscaleCardButtonLabel(item) {
+  const job = upscaleJobFor(item)
+  const label = upscaleStatusLabel(item)
+  if (label === '已跑高清') return '查看高清'
+  if (job?.status === 'queued') return label || '排队中'
+  if (job?.status === 'uploading' || job?.status === 'processing') return '跑高清中…'
+  if (label === '跑高清失败') return '重新跑高清'
+  return '跑高清'
+}
+
+function upscaleStatusClass(item) {
+  const job = upscaleJobFor(item)
+  if (!job) return ''
+  if (job.status === 'completed') return 'is-done'
+  if (job.status === 'failed') return 'is-failed'
+  if (job.status === 'queued' || job.status === 'uploading' || job.status === 'processing') return 'is-busy'
+  return ''
+}
+
+const detailUpscalePlayUrl = computed(() => {
+  const job = detailItem.value ? upscaleJobFor(detailItem.value) : null
+  if (!job || job.status !== 'completed' || !job.output_video_url) return ''
+  return displayUrl(job.output_video_url) || job.output_video_url
+})
+
+const detailErasePlayUrl = computed(() => {
+  if (!detailItem.value) return ''
+  const volc = eraseJobFor(detailItem.value, 'volc_pro')
+  const ltx = eraseJobFor(detailItem.value, 'ltx')
+  const job = (
+    (volc?.status === 'completed' && (volc.output_video_url || volc.output_video_path) && volc)
+    || (ltx?.status === 'completed' && (ltx.output_video_url || ltx.output_video_path) && ltx)
+    || null
+  )
+  if (!job) return ''
+  const path = job.output_video_url || job.output_video_path
+  return displayUrl(path) || path
+})
+
+const detailEraseLabel = computed(() => {
+  if (!detailErasePlayUrl.value || !detailItem.value) return '去字幕'
+  const volc = eraseJobFor(detailItem.value, 'volc_pro')
+  if (volc?.status === 'completed' && (volc.output_video_url || volc.output_video_path)) return '去字幕·火山'
+  return '去字幕·LTX'
+})
+
+async function hydrateUpscaleJobs(list) {
+  const ids = (list || [])
+    .filter(item => playableUrl(item) && !isProcessing(item))
+    .map(item => item.id)
+    .filter(id => Number.isFinite(id) && id > 0)
+  if (!ids.length) return
+  try {
+    const res = await videoUpscaleAPI.forGenerations(ids)
+    const map = res?.items || {}
+    const next = { ...upscaleJobsByVideoId.value }
+    for (const [key, job] of Object.entries(map)) {
+      const id = Number(key)
+      if (Number.isFinite(id) && job) next[id] = job
+    }
+    upscaleJobsByVideoId.value = next
+  } catch {
+    /* ignore */
+  }
+}
+
+async function hydrateEraseJobs(list) {
+  const ids = (list || [])
+    .filter(item => playableUrl(item) && !isProcessing(item))
+    .map(item => item.id)
+    .filter(id => Number.isFinite(id) && id > 0)
+  if (!ids.length) return
+  try {
+    const [ltxRes, volcRes] = await Promise.all([
+      videoUpscaleAPI.forGenerations(ids, 'subtitle_erase', 'ltx'),
+      videoUpscaleAPI.forGenerations(ids, 'subtitle_erase', 'volc_pro'),
+    ])
+    const nextLtx = { ...eraseJobsLtxByVideoId.value }
+    const nextVolc = { ...eraseJobsVolcByVideoId.value }
+    let ltxChanged = false
+    let volcChanged = false
+    for (const [key, job] of Object.entries(ltxRes?.items || {})) {
+      const id = Number(key)
+      if (!Number.isFinite(id) || !job) continue
+      if (eraseJobUnchanged(nextLtx[id], job)) continue
+      nextLtx[id] = job
+      ltxChanged = true
+    }
+    for (const [key, job] of Object.entries(volcRes?.items || {})) {
+      const id = Number(key)
+      if (!Number.isFinite(id) || !job) continue
+      if (eraseJobUnchanged(nextVolc[id], job)) continue
+      nextVolc[id] = job
+      volcChanged = true
+    }
+    if (ltxChanged) eraseJobsLtxByVideoId.value = nextLtx
+    if (volcChanged) eraseJobsVolcByVideoId.value = nextVolc
+  } catch {
+    /* ignore */
   }
 }
 
@@ -581,8 +947,9 @@ async function downloadDetail() {
 }
 
 function buildQuery(offset = 0, limit = pagination.value.limit) {
-  return {
+  const q = {
     drama_id: filterDramaId.value ? Number(filterDramaId.value) : undefined,
+    episode_id: filterDramaId.value && filterEpisodeId.value ? Number(filterEpisodeId.value) : undefined,
     status: filterStatus.value === 'all' ? undefined : filterStatus.value,
     limit,
     offset,
@@ -590,9 +957,49 @@ function buildQuery(offset = 0, limit = pagination.value.limit) {
     user_id: viewScope.value === 'member' && filterMemberUserId.value
       ? filterMemberUserId.value
       : undefined,
-    provider: 'jimeng_web',
-    models: JIMENG_MODEL_IDS.join(','),
   }
+  if (!filterAllChannels.value) {
+    q.provider = 'jimeng_web'
+    q.models = JIMENG_MODEL_IDS.join(',')
+  }
+  return q
+}
+
+async function syncFilterEpisodesFromDrama() {
+  if (!filterDramaId.value) {
+    filterEpisodes.value = []
+    filterEpisodeId.value = null
+    filterEpisodeNumber.value = null
+    return
+  }
+  filterEpisodes.value = await loadDramaEpisodesLite(filterDramaId.value)
+  // 列表筛选默认看全集；创作区仍按偏好记住具体集数
+  filterEpisodeNumber.value = null
+  filterEpisodeId.value = null
+  setLastStudioEpisodeNumber('video-jimeng-filter', filterDramaId.value, null)
+}
+
+async function onFilterDramaChange() {
+  if (!filterDramaId.value) filterAllChannels.value = false
+  try {
+    await syncFilterEpisodesFromDrama()
+  } catch {
+    toast.error('加载分集失败')
+  }
+  await reload()
+}
+
+function onFilterEpisodeChange({ episode_number, episode_id }) {
+  filterEpisodeNumber.value = episode_number
+  filterEpisodeId.value = episode_id
+  if (filterDramaId.value) {
+    setLastStudioEpisodeNumber('video-jimeng-filter', filterDramaId.value, episode_number)
+  }
+  reload()
+}
+
+function onFilterAllChannelsChange() {
+  reload()
 }
 
 function setViewScope(scope) {
@@ -634,6 +1041,9 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
       pagination: pagination.value,
     })
   }
+  const hydrateList = append ? nextItems : items.value
+  void hydrateUpscaleJobs(hydrateList)
+  void hydrateEraseJobs(hydrateList)
 }
 
 async function refreshLedger() {
@@ -675,8 +1085,11 @@ async function loadJimengOptions() {
     jimengModels.value = (res?.models || []).map(item => ({
       ...item,
       credit_cost_per_second: item.credit_cost_per_second ?? item.credit_cost ?? 50,
+      credit_costs_by_resolution: item.credit_costs_by_resolution ?? null,
+      credit_costs_by_resolution_list: item.credit_costs_by_resolution_list ?? null,
       credit_cost_per_second_list: item.credit_cost_per_second_list ?? null,
       discount_multiplier: item.discount_multiplier ?? null,
+      user_discount_multiplier: item.user_discount_multiplier ?? null,
     }))
     jimengSessions.value = res?.sessions || []
     sessionConfigured.value = !!res?.session_configured || jimengSessions.value.length > 0
@@ -719,6 +1132,8 @@ async function onGenerate(payload) {
       : '即梦视频服务尚未启用，请联系管理员')
     return
   }
+  const confirmed = await confirmJimengSubmitIfActiveTasks(JIMENG_MODEL_IDS)
+  if (!confirmed) return
   generating.value = true
   try {
     const generation = await videoAPI.generate({
@@ -800,6 +1215,7 @@ onMounted(() => {
     loadJimengOptions(),
     loadActiveTeamMembers(),
     loadVideoDramasLite(dramas),
+    filterDramaId.value ? syncFilterEpisodesFromDrama() : Promise.resolve(),
   ])
   void loadLedger({ offset: 0 }).finally(() => {
     loading.value = false
@@ -974,6 +1390,97 @@ onUnmounted(() => {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
 }
 
+.studio-card-media-wrap {
+  position: relative;
+}
+
+.studio-card-ribbons {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.studio-card-erase-ribbon,
+.studio-card-upscale-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.studio-card-erase-ribbon {
+  background: linear-gradient(90deg, #0ea5e9 0%, #2563eb 50%, #4f46e5 100%);
+  box-shadow: 0 -6px 18px rgba(37, 99, 235, 0.35);
+}
+
+.studio-card-erase-ribbon::before {
+  content: '✓';
+  font-size: 12px;
+}
+
+.studio-card-upscale-ribbon {
+  background: linear-gradient(90deg, #ff6a00 0%, #ee0935 50%, #c4008c 100%);
+  box-shadow: 0 -6px 18px rgba(238, 9, 53, 0.35);
+}
+
+.studio-card-upscale-ribbon::before {
+  content: '★';
+  font-size: 12px;
+}
+
+.studio-card-erase-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.studio-detail-erase-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-upscale-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+}
+
+.studio-upscale-chip.is-done {
+  color: #fff;
+  background: linear-gradient(135deg, #ff6a00 0%, #ee0935 55%, #c4008c 100%);
+  box-shadow: 0 2px 8px rgba(238, 9, 53, 0.35);
+}
+
+.studio-upscale-chip.is-busy {
+  color: #9a3412;
+  background: #ffedd5;
+  border: 1px solid #fdba74;
+}
+
+.studio-upscale-chip.is-failed {
+  color: #991b1b;
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+}
+
 .studio-card-media {
   position: relative;
   background: #000;
@@ -1092,11 +1599,52 @@ onUnmounted(() => {
 }
 
 .studio-card-download-link {
+  margin-left: auto;
   color: var(--accent);
 }
 
 .studio-card-retry-link {
   color: var(--danger, #e5484d);
+}
+
+.studio-card-upscale-btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 138, 61, 0.45);
+  border-radius: 8px;
+  background: rgba(255, 138, 61, 0.12);
+  color: #ff9a4d;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+}
+
+.studio-card-upscale-btn:hover {
+  background: rgba(255, 138, 61, 0.22);
+  border-color: rgba(255, 138, 61, 0.7);
+  filter: brightness(1.05);
+}
+
+.studio-card-upscale-btn.is-done {
+  border-color: rgba(255, 138, 61, 0.55);
+  background: linear-gradient(135deg, rgba(255, 106, 0, 0.28), rgba(238, 9, 53, 0.18));
+  color: #ffb070;
+}
+
+.studio-card-upscale-btn.is-busy {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+}
+
+.studio-card-upscale-btn.is-failed {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
 }
 
 .studio-more {
@@ -1140,6 +1688,31 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   gap: 16px;
+}
+
+.studio-detail-media-col {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.studio-detail-media-block {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-detail-media-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.studio-detail-media-label.is-erase {
+  color: #0284c7;
+}
+
+.studio-detail-media-label.is-upscale {
+  color: #1d4ed8;
 }
 
 .studio-detail-media {

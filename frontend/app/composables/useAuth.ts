@@ -1,14 +1,51 @@
 import { clearAuthSession, getAuthToken, getStoredUser, setAuthSession, type StoredUser } from '~/utils/auth-token'
 import { api } from '~/composables/useApi'
 import { useTeam } from '~/composables/useTeam'
+import { refreshActiveUpstreamErrorMaps, setActiveUpstreamErrorMaps } from '~/utils/upstream-error-map'
 
 const user = ref<StoredUser | null>(null)
 const ready = ref(false)
 
 export function useAuth() {
-  const { syncFromUserPayload, resetTeams } = useTeam()
+  const { teams, syncFromUserPayload, resetTeams } = useTeam()
   const isAdmin = computed(() => user.value?.role === 'admin')
+  const canUseReview = computed(() => !!user.value?.can_use_review || isAdmin.value)
   const isLoggedIn = computed(() => Boolean(user.value))
+  const studioOnly = computed(() => {
+    if (isAdmin.value) return false
+    const custom = user.value?.enabled_video_channels
+    if (Array.isArray(custom)) {
+      return custom.length === 1 && custom[0] === 'studio'
+    }
+    if (user.value?.studio_only === true) return true
+    return user.value?.access_tier === 'public'
+  })
+
+  function toStoredUser(me: StoredUser): StoredUser {
+    const accessTier = me.role === 'admin' ? 'full' : (me.access_tier === 'public' ? 'public' : 'full')
+    const enabled = me.role === 'admin'
+      ? null
+      : (Array.isArray(me.enabled_video_channels) ? me.enabled_video_channels : (me.enabled_video_channels === null ? null : undefined))
+    const studioOnlyResolved = Array.isArray(enabled)
+      ? (enabled.length === 1 && enabled[0] === 'studio')
+      : (accessTier === 'public' || !!me.studio_only)
+    return {
+      id: me.id,
+      username: me.username,
+      display_name: me.display_name || me.username,
+      role: me.role,
+      access_tier: accessTier,
+      studio_only: studioOnlyResolved,
+      enabled_video_channels: enabled === undefined ? null : enabled,
+      credits_balance: me.credits_balance,
+      can_use_funshion: !!me.can_use_funshion,
+      can_use_review: !!me.can_use_review,
+      can_use_special_offer: !!me.can_use_special_offer,
+      can_use_special_offer_2: !!me.can_use_special_offer_2,
+      can_access_camp_course: !!me.can_access_camp_course,
+      created_at: me.created_at,
+    }
+  }
 
   async function init() {
     const cached = getStoredUser()
@@ -19,18 +56,15 @@ export function useAuth() {
     }
     try {
       const me = await api.get<StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null }>('/auth/me')
-      user.value = {
-        id: me.id,
-        username: me.username,
-        display_name: me.display_name || me.username,
-        role: me.role,
-        credits_balance: me.credits_balance,
-        can_use_funshion: !!me.can_use_funshion,
-      }
+      user.value = toStoredUser(me)
+      const token = getAuthToken()
+      if (token) setAuthSession(token, user.value)
       syncFromUserPayload(me)
+      void refreshActiveUpstreamErrorMaps()
     } catch {
       clearAuthSession()
       resetTeams()
+      setActiveUpstreamErrorMaps([])
       user.value = null
     } finally {
       ready.value = true
@@ -39,12 +73,42 @@ export function useAuth() {
 
   async function login(username: string, password: string) {
     const res = await api.post<{ token: string; user: StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null } }>('/auth/login', { username, password })
-    setAuthSession(res.token, res.user)
-    user.value = res.user
+    const next = toStoredUser(res.user)
+    setAuthSession(res.token, next)
+    user.value = next
     syncFromUserPayload(res.user)
+    void refreshActiveUpstreamErrorMaps()
+  }
+
+  async function register(
+    username: string,
+    password: string,
+    displayName?: string,
+    extra?: { phone?: string; sms_code?: string; invite_code?: string },
+  ) {
+    const phone = String(extra?.phone || username || '').trim()
+    const res = await api.post<{
+      token: string
+      user: StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null }
+      welcome_credits?: number
+    }>('/auth/register', {
+      phone,
+      username: phone,
+      password,
+      sms_code: extra?.sms_code,
+      invite_code: extra?.invite_code,
+      display_name: displayName || undefined,
+    })
+    const next = toStoredUser(res.user)
+    setAuthSession(res.token, next)
+    user.value = next
+    syncFromUserPayload(res.user)
+    void refreshActiveUpstreamErrorMaps()
+    return { welcomeCredits: res.welcome_credits ?? null }
   }
 
   function logout() {
+    setActiveUpstreamErrorMaps([])
     clearAuthSession()
     resetTeams()
     user.value = null
@@ -61,5 +125,11 @@ export function useAuth() {
     } catch {}
   }
 
-  return { user, ready, isAdmin, isLoggedIn, init, login, logout, refreshBalance }
+  const canAccessCampCourse = computed(() => {
+    if (isAdmin.value) return true
+    if (user.value?.can_access_camp_course) return true
+    return teams.value.some((t) => /^(实战营|实训营|训练营)$/i.test(String(t.name || '').trim()))
+  })
+
+  return { user, ready, isAdmin, canUseReview, isLoggedIn, studioOnly, canAccessCampCourse, init, login, register, logout, refreshBalance }
 }

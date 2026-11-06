@@ -7,20 +7,20 @@
     <span>{{ pageError }}</span>
     <div class="studio-loading-actions">
       <button type="button" class="btn" @click="refresh">重试</button>
-      <button type="button" class="btn btn-primary" @click="navigateTo('/')">返回项目列表</button>
+      <button type="button" class="btn btn-primary" @click="navigateTo('/projects')">返回项目列表</button>
     </div>
   </div>
   <div v-else-if="drama && !episode" class="studio-loading">
     <span>请先创建第一集，配置图片 / 视频 / 音频服务后即可开始制作。</span>
     <div class="studio-loading-actions">
       <button type="button" class="btn btn-primary" @click="episodeSetupOpen = true">创建第一集</button>
-      <button type="button" class="btn" @click="navigateTo('/')">返回项目列表</button>
+      <button type="button" class="btn" @click="navigateTo('/projects')">返回项目列表</button>
     </div>
   </div>
   <div class="studio" v-else-if="drama && episode">
     <header class="studio-topbar">
       <div class="studio-topbar-main">
-        <button class="back-btn topbar-back" @click="navigateTo('/')">
+        <button class="back-btn topbar-back" @click="navigateTo('/projects')">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
           </svg>
@@ -71,6 +71,18 @@
           <button class="btn" @click="refresh">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
             刷新
+          </button>
+          <button
+            type="button"
+            class="btn btn-canvas"
+            :disabled="!epId"
+            title="将本集角色/场景/分镜文案与成片填入无限画布"
+            @click="openEpisodeInfiniteCanvas"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            无限画布
           </button>
           <button class="btn btn-primary" @click="panel = mergeUrl ? 'export' : (sbs.length ? 'production' : 'script')">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -2779,8 +2791,10 @@
       :open="voiceRefPicker.open"
       :voices="voiceAssets"
       :selected="voiceRefPicker.storyboard ? getStoryboardVoiceRefs(voiceRefPicker.storyboard) : []"
+      :drama-id="dramaId"
       @close="voiceRefPicker.open = false"
       @confirm="applyStoryboardVoiceRefs"
+      @change="voiceAssets = $event"
     />
 
     <SceneAngleRegenModal
@@ -2881,6 +2895,7 @@ import ProdVideoEmptyPreview from '~/components/ProdVideoEmptyPreview.vue'
 import ManualEntityModal from '~/components/ManualEntityModal.vue'
 import EpisodeSetupDialog from '~/components/EpisodeSetupDialog.vue'
 import { dramaWorkbenchPath } from '~/utils/drama-entry.js'
+import { openInfiniteCanvasWithEpisode } from '~/utils/open-infinite-canvas.js'
 import StoryboardBlockingPanel from '~/components/StoryboardBlockingPanel.vue'
 import FusionImagePanel from '~/components/FusionImagePanel.vue'
 import VoiceLibraryPanel from '~/components/VoiceLibraryPanel.vue'
@@ -3015,7 +3030,7 @@ const episodeOptions = computed(() => {
   return list
     .map((ep) => {
       const num = Number(ep.episode_number ?? ep.episodeNumber)
-      if (!Number.isFinite(num) || num <= 0) return null
+      if (!Number.isFinite(num) || num <= 0 || num >= 900) return null
       const title = String(ep.title || '').trim()
       return {
         value: num,
@@ -3048,6 +3063,16 @@ const resolvedExtractScript = computed(() =>
     : String(extractScriptPaste.value || '').trim(),
 )
 const epId = computed(() => episode.value?.id || 0)
+
+function openEpisodeInfiniteCanvas() {
+  const id = Number(epId.value)
+  if (!id) {
+    toast.warning('本集尚未就绪')
+    return
+  }
+  toast.message('正在打开无限画布并填充本集…')
+  openInfiniteCanvasWithEpisode(id)
+}
 const rawLen = computed(() => localRaw.value.replace(/\s/g, '').length || 0)
 const scriptLen = computed(() => localScript.value.replace(/\s/g, '').length || 0)
 const charsVoiced = computed(() => chars.value.filter(c => c.voice_style || c.voiceStyle).length)
@@ -7070,12 +7095,27 @@ watch(() => route.params.episodeNumber, () => {
 .studio-actions {
   display: flex;
   gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 .studio-topbar .btn {
   height: 28px;
   padding: 0 10px;
   font-size: 11px;
   white-space: nowrap;
+}
+.studio-topbar .btn-canvas {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: color-mix(in srgb, var(--accent, #e8a05c) 45%, var(--border));
+  color: var(--accent, #c9843a);
+  background: color-mix(in srgb, var(--accent, #e8a05c) 12%, transparent);
+  font-weight: 700;
+}
+.studio-topbar .btn-canvas:hover:not(:disabled) {
+  border-color: var(--accent, #e8a05c);
+  background: color-mix(in srgb, var(--accent, #e8a05c) 20%, transparent);
 }
 
 .studio-body {

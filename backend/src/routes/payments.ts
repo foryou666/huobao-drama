@@ -1,7 +1,20 @@
 import { Hono } from 'hono'
+import { and, desc, eq } from 'drizzle-orm'
+import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound } from '../utils/response.js'
-import { requireAuth, getAuthUser, type AuthVariables } from '../middleware/auth.js'
-import { RECHARGE_PACKAGES, isRechargeHost } from '../constants/recharge.js'
+import { requireAuth, requireAdmin, getAuthUser, type AuthVariables } from '../middleware/auth.js'
+import { RECHARGE_ALIPAY_VISIBLE } from '../constants/recharge.js'
+import { CREDITS_PER_YUAN } from '../constants/credit-actions.js'
+import { listChannel10MembershipPackages } from '../constants/channel10-membership.js'
+import { listVisibleRechargePackages } from '../services/recharge-access.js'
+import { userIsSpecialInviteMember } from '../services/special-offer-access.js'
+import {
+  formatChannel10MembershipPackagePublic,
+  formatChannel10MembershipPageCopy,
+  formatChannel10MembershipPublic,
+  getChannel10MembershipPromoConfig,
+  setChannel10MembershipPromoConfig,
+} from '../services/channel10-membership.js'
 import {
   createWechatRechargeOrder,
   createAlipayRechargeOrder,
@@ -22,13 +35,18 @@ import {
   parseAlipayNotifyBody,
   verifyAlipayNotifyParams,
 } from '../services/alipay-pay.js'
-import { logTaskError } from '../utils/task-logger.js'
+import { logTaskError, logTaskProgress } from '../utils/task-logger.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
-function requestAllowsRecharge(c: { req: { header: (name: string) => string | undefined } }): boolean {
-  const host = c.req.header('host') || c.req.header('x-forwarded-host') || ''
-  return isRechargeHost(host)
+function requestPublicBase(c: { req: { header: (name: string) => string | undefined } }): string {
+  const hostRaw = c.req.header('x-forwarded-host') || c.req.header('host') || ''
+  const host = hostRaw.split(',')[0].trim()
+  if (!host) {
+    return String(process.env.PUBLIC_BASE_URL || 'https://ai.weikuaiche.cn').trim().replace(/\/+$/, '')
+  }
+  const proto = (c.req.header('x-forwarded-proto') || 'https').split(',')[0].trim()
+  return `${proto}://${host}`.replace(/\/+$/, '')
 }
 
 // POST /payments/wechat/notify — 微信异步回调（无需登录）
@@ -104,11 +122,11 @@ app.use('/*', requireAuth)
 app.get('/config', (c) => {
   const wechatConfig = getWechatPayConfig()
   const alipayConfig = getAlipayConfig()
-  const rechargeAllowed = requestAllowsRecharge(c)
+  const alipayEnabled = RECHARGE_ALIPAY_VISIBLE && isAlipayEnabled()
   return success(c, {
-    wechat_enabled: rechargeAllowed && isWechatPayConfigured(),
-    alipay_enabled: rechargeAllowed && isAlipayEnabled(),
-    recharge_enabled: rechargeAllowed && (isWechatPayConfigured() || isAlipayEnabled()),
+    wechat_enabled: isWechatPayConfigured(),
+    alipay_enabled: alipayEnabled,
+    recharge_enabled: isWechatPayConfigured() || alipayEnabled,
     mode: wechatConfig?.mode || null,
     mch_id: wechatConfig?.mode === 'partner' ? wechatConfig?.subMchId || null : wechatConfig?.mchId || null,
     sp_mch_id: wechatConfig?.mode === 'partner' ? wechatConfig?.mchId || null : null,
@@ -122,25 +140,79 @@ app.get('/config', (c) => {
   })
 })
 
-// GET /payments/packages — 充值档位
+// GET /payments/packages — 充值档位（200 元仅实战营可见，其余用户从 980 起）
 app.get('/packages', (c) => {
+  const user = getAuthUser(c)
+  const items = listVisibleRechargePackages(user.id, user.role)
+  const invite = userIsSpecialInviteMember(user.id)
   return success(c, {
-    credits_per_yuan: 100,
-    items: RECHARGE_PACKAGES.map(item => ({
+    credits_per_yuan: CREDITS_PER_YUAN,
+    recharge_tier: invite ? 'special_invite' : 'standard',
+    camp_starter_visible: items.some(item => item.campOnly),
+    items: items.map(item => ({
       id: item.id,
       label: item.label,
       yuan: item.yuan,
       credits: item.credits,
       bonus_label: item.bonusLabel || null,
+      camp_only: !!item.campOnly,
+      kind: 'recharge',
     })),
   })
 })
 
+// GET /payments/channel10-membership — 通道10会员套餐 + 我的状态 + 活动窗
+app.get('/channel10-membership', (c) => {
+  const user = getAuthUser(c)
+  return success(c, {
+    credits_per_yuan: CREDITS_PER_YUAN,
+    items: listChannel10MembershipPackages().map(formatChannel10MembershipPackagePublic),
+    membership: formatChannel10MembershipPublic(user.id),
+    page: formatChannel10MembershipPageCopy(),
+    rules: {
+      channel: '10',
+      non_member: '非会员刊例不变（Fast 60 / S2.0 140 / S2.5 200 积分/秒）',
+      member: '会员常驻九折；限时消耗折仅活动窗内生效，须看清起止时间',
+      special_offer: '特价通道不参与会员折扣',
+    },
+  })
+})
+
+// GET /payments/admin/channel10-membership-promo — 管理端查看活动窗
+app.get('/admin/channel10-membership-promo', requireAdmin, (c) => {
+  return success(c, {
+    promo: getChannel10MembershipPromoConfig(),
+    membership_preview: formatChannel10MembershipPublic(getAuthUser(c).id),
+  })
+})
+
+// PUT /payments/admin/channel10-membership-promo — 管理端配置限时消耗折
+app.put('/admin/channel10-membership-promo', requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  try {
+    const promo = setChannel10MembershipPromoConfig({
+      enabled: body.enabled,
+      multiplier: body.multiplier,
+      starts_at: body.starts_at === undefined ? undefined : body.starts_at,
+      ends_at: body.ends_at === undefined ? undefined : body.ends_at,
+      note: body.note === undefined ? undefined : body.note,
+    })
+    const admin = getAuthUser(c)
+    logTaskProgress('Channel10Membership', 'promo-updated', {
+      adminId: admin.id,
+      enabled: promo.enabled,
+      multiplier: promo.multiplier,
+      starts_at: promo.starts_at,
+      ends_at: promo.ends_at,
+    })
+    return success(c, { promo })
+  } catch (err: any) {
+    return badRequest(c, err?.message || '保存失败')
+  }
+})
+
 // POST /payments/wechat/orders — 创建 Native 扫码订单
 app.post('/wechat/orders', async (c) => {
-  if (!requestAllowsRecharge(c)) {
-    return badRequest(c, '请通过官方域名 https://ai.weikuaiche.cn 使用充值功能')
-  }
   if (!isWechatPayConfigured()) {
     return badRequest(c, '微信支付尚未配置完成，请联系管理员')
   }
@@ -160,10 +232,7 @@ app.post('/wechat/orders', async (c) => {
 
 // POST /payments/alipay/orders — 创建电脑网站支付订单
 app.post('/alipay/orders', async (c) => {
-  if (!requestAllowsRecharge(c)) {
-    return badRequest(c, '请通过官方域名 https://ai.weikuaiche.cn 使用充值功能')
-  }
-  if (!isAlipayEnabled()) {
+  if (!RECHARGE_ALIPAY_VISIBLE || !isAlipayEnabled()) {
     return badRequest(c, '支付宝支付暂未开放')
   }
 
@@ -173,7 +242,7 @@ app.post('/alipay/orders', async (c) => {
 
   try {
     const user = getAuthUser(c)
-    const order = await createAlipayRechargeOrder(user.id, packageId)
+    const order = await createAlipayRechargeOrder(user.id, packageId, requestPublicBase(c))
     return success(c, order)
   } catch (err: any) {
     return badRequest(c, err?.message || '创建订单失败')
@@ -198,6 +267,90 @@ app.get('/orders/:id', async (c) => {
   } catch (err: any) {
     return badRequest(c, err?.message || '查询订单失败')
   }
+})
+
+// GET /payments/admin/orders — 管理员查看充值记录（全部 / 微信 / 支付宝）
+app.get('/admin/orders', requireAdmin, (c) => {
+  const providerRaw = String(c.req.query('provider') || 'all').trim().toLowerCase()
+  const statusRaw = String(c.req.query('status') || 'paid').trim().toLowerCase()
+  const keyword = String(c.req.query('q') || c.req.query('keyword') || '').trim()
+  const limit = Math.min(Math.max(Number(c.req.query('limit') || 50) || 50, 1), 200)
+  const offset = Math.max(Number(c.req.query('offset') || 0) || 0, 0)
+
+  const conditions = []
+  if (providerRaw === 'wechat' || providerRaw === 'alipay') {
+    conditions.push(eq(schema.paymentOrders.provider, providerRaw))
+  }
+  if (statusRaw && statusRaw !== 'all') {
+    conditions.push(eq(schema.paymentOrders.status, statusRaw))
+  }
+
+  const whereExpr = conditions.length === 0
+    ? undefined
+    : conditions.length === 1
+      ? conditions[0]
+      : and(...conditions)
+
+  let rows = whereExpr
+    ? db.select().from(schema.paymentOrders).where(whereExpr).orderBy(desc(schema.paymentOrders.id)).all()
+    : db.select().from(schema.paymentOrders).orderBy(desc(schema.paymentOrders.id)).all()
+
+  if (keyword) {
+    const kw = keyword.toLowerCase()
+    const userIds = new Set(
+      db.select({ id: schema.users.id, username: schema.users.username, displayName: schema.users.displayName })
+        .from(schema.users)
+        .all()
+        .filter((u) => {
+          const name = `${u.username || ''} ${u.displayName || ''}`.toLowerCase()
+          return name.includes(kw) || String(u.id) === keyword
+        })
+        .map((u) => u.id),
+    )
+    rows = rows.filter((r) => {
+      if (userIds.has(r.userId)) return true
+      if (String(r.orderNo || '').toLowerCase().includes(kw)) return true
+      if (String(r.wxTransactionId || '').toLowerCase().includes(kw)) return true
+      return false
+    })
+  }
+
+  const total = rows.length
+  const page = rows.slice(offset, offset + limit)
+  const userMap = new Map(
+    db.select({
+      id: schema.users.id,
+      username: schema.users.username,
+      displayName: schema.users.displayName,
+    }).from(schema.users).all().map((u) => [u.id, u]),
+  )
+
+  const paidRows = rows.filter((r) => r.status === 'paid')
+  const sumFen = paidRows.reduce((acc, r) => acc + (Number(r.amountFen) || 0), 0)
+  const sumCredits = paidRows.reduce((acc, r) => acc + (Number(r.credits) || 0), 0)
+
+  return success(c, {
+    items: page.map((r) => {
+      const u = userMap.get(r.userId)
+      return {
+        ...formatPaymentOrder(r),
+        user_id: r.userId,
+        username: u?.username || null,
+        display_name: u?.displayName || null,
+      }
+    }),
+    pagination: {
+      total,
+      limit,
+      offset,
+      has_more: offset + page.length < total,
+    },
+    summary: {
+      paid_count: paidRows.length,
+      paid_amount_yuan: Math.round(sumFen) / 100,
+      paid_credits: sumCredits,
+    },
+  })
 })
 
 export default app

@@ -30,7 +30,7 @@
 
         >
 
-          <img :src="displaySrc(baselinePreview.url)" alt="基准" loading="lazy" decoding="async" />
+          <GridMediaImage :src="baselinePreview.url" alt="基准" :thumb-only="thumbOnly" placeholder="基" />
 
           <span class="char-media-chip-label">基准</span>
           <span v-if="baselineCertified" class="char-media-portrait-badge" title="方舟虚拟人像已认证，通道2提交时使用认证资产">已认证</span>
@@ -39,7 +39,7 @@
 
         <div v-else class="char-media-chip is-primary" title="角色基准图">
 
-          <img :src="displaySrc(baselinePreview.url)" alt="基准" loading="lazy" decoding="async" />
+          <GridMediaImage :src="baselinePreview.url" alt="基准" :thumb-only="thumbOnly" placeholder="基" />
 
           <span class="char-media-chip-label">基准</span>
           <span v-if="baselineCertified" class="char-media-portrait-badge" title="方舟虚拟人像已认证，通道2提交时使用认证资产">已认证</span>
@@ -74,7 +74,7 @@
 
             <div class="char-outfit-card-cover">
 
-              <img :src="displaySrc(outfit.url)" :alt="outfit.label" loading="lazy" decoding="async" />
+              <GridMediaImage :src="outfit.url" :alt="outfit.label" :thumb-only="thumbOnly" :placeholder="outfit.label.slice(0, 1)" />
 
               <span v-if="isOutfitPortraitActive(outfit)" class="char-media-portrait-badge">已认证</span>
 
@@ -100,7 +100,7 @@
 
             <div class="char-outfit-card-cover">
 
-              <img :src="displaySrc(outfit.url)" :alt="outfit.label" loading="lazy" decoding="async" />
+              <GridMediaImage :src="outfit.url" :alt="outfit.label" :thumb-only="thumbOnly" :placeholder="outfit.label.slice(0, 1)" />
 
               <span v-if="isOutfitPortraitActive(outfit)" class="char-media-portrait-badge">已认证</span>
 
@@ -152,7 +152,7 @@
 
             >
 
-              <img :src="displaySrc(candidate.url)" :alt="candidate.label" loading="lazy" decoding="async" />
+              <GridMediaImage :src="candidate.url" :alt="candidate.label" :thumb-only="thumbOnly" :placeholder="candidate.label.slice(0, 1)" />
 
               <span class="char-media-chip-label">{{ candidate.is_default ? '定稿' : candidate.label }}</span>
 
@@ -172,7 +172,7 @@
 
             >
 
-              <img :src="displaySrc(candidate.url)" :alt="candidate.label" loading="lazy" decoding="async" />
+              <GridMediaImage :src="candidate.url" :alt="candidate.label" :thumb-only="thumbOnly" :placeholder="candidate.label.slice(0, 1)" />
 
               <span class="char-media-chip-label">{{ candidate.is_default ? '定稿' : candidate.label }}</span>
 
@@ -212,7 +212,12 @@
 
         >
 
-          <img :src="displaySrc(img.url)" :alt="img.tag || characterImageTagLabel(img, { short: true })" loading="lazy" decoding="async" />
+          <GridMediaImage
+            :src="img.url"
+            :alt="img.tag || characterImageTagLabel(img, { short: true })"
+            :thumb-only="thumbOnly"
+            :placeholder="String(img.tag || characterImageTagLabel(img, { short: true }) || '?').slice(0, 1)"
+          />
 
           <span class="char-media-chip-label">{{ img.tag || characterImageTagLabel(img, { short: true }) }}</span>
           <span v-if="imageCertified(img)" class="char-media-portrait-badge">已认证</span>
@@ -233,7 +238,12 @@
 
         >
 
-          <img :src="displaySrc(img.url)" :alt="img.tag || characterImageTagLabel(img, { short: true })" loading="lazy" decoding="async" />
+          <GridMediaImage
+            :src="img.url"
+            :alt="img.tag || characterImageTagLabel(img, { short: true })"
+            :thumb-only="thumbOnly"
+            :placeholder="String(img.tag || characterImageTagLabel(img, { short: true }) || '?').slice(0, 1)"
+          />
 
           <span class="char-media-chip-label">{{ img.tag || characterImageTagLabel(img, { short: true }) }}</span>
           <span v-if="imageCertified(img)" class="char-media-portrait-badge">已认证</span>
@@ -270,7 +280,7 @@ import {
 
 } from '~/utils/character-image-variants.js'
 
-import { mediaDisplayUrl } from '~/utils/media-url.js'
+import GridMediaImage from '~/components/GridMediaImage.vue'
 import { isCharacterPortraitActive, isCertifiedPortraitImage, isOutfitPortraitActive } from '~/utils/portrait-status.js'
 
 
@@ -304,6 +314,9 @@ const props = defineProps({
   maxVisible: { type: Number, default: 8 },
 
   isActive: { type: Function, default: null },
+
+  /** 弹窗/网格仅加载缩略图，避免大图拖慢列表 */
+  thumbOnly: { type: Boolean, default: false },
 
 })
 
@@ -502,14 +515,6 @@ watch(() => [props.char?.id, props.media?.outfit_count], () => {
 
 
 
-function displaySrc(url) {
-
-  return mediaDisplayUrl(url)
-
-}
-
-
-
 function chipClass(img) {
 
   return [
@@ -595,27 +600,11 @@ function emitPreview(img) {
 
 
 function onOutfitClick(outfit) {
-
-  if (props.pickDefaultOnClick) {
-
-    emitPreview(outfitDefaultPreview(outfit))
-
-  }
-
   if (props.expandable && outfit.candidate_count > 1) {
-
     expandedOutfitId.value = expandedOutfitId.value === outfit.outfit_id ? null : outfit.outfit_id
-
     return
-
   }
-
-  if (!props.pickDefaultOnClick) {
-
-    emitPreview(outfitDefaultPreview(outfit))
-
-  }
-
+  emitPreview(outfitDefaultPreview(outfit))
 }
 
 </script>
@@ -758,13 +747,12 @@ function onOutfitClick(outfit) {
 
 }
 
-.char-outfit-card-cover img {
+.char-outfit-card-cover :deep(.grid-media-image),
+.char-outfit-card-cover :deep(.grid-media-empty) {
 
   width: 100%;
 
   height: 100%;
-
-  object-fit: cover;
 
   display: block;
 
@@ -944,13 +932,12 @@ function onOutfitClick(outfit) {
 
 }
 
-.char-media-chip img {
+.char-media-chip :deep(.grid-media-image),
+.char-media-chip :deep(.grid-media-empty) {
 
   width: 52px;
 
   height: 52px;
-
-  object-fit: cover;
 
   display: block;
 
@@ -958,13 +945,15 @@ function onOutfitClick(outfit) {
 
 .char-media-strip-root.compact .char-media-chip,
 
-.char-media-strip-root.compact .char-media-chip img {
+.char-media-strip-root.compact .char-media-chip :deep(.grid-media-image),
+.char-media-strip-root.compact .char-media-chip :deep(.grid-media-empty) {
 
   width: 44px;
 
 }
 
-.char-media-strip-root.compact .char-media-chip img {
+.char-media-strip-root.compact .char-media-chip :deep(.grid-media-image),
+.char-media-strip-root.compact .char-media-chip :deep(.grid-media-empty) {
 
   height: 44px;
 
@@ -1016,16 +1005,19 @@ function onOutfitClick(outfit) {
 }
 
 .char-media-strip-root.landscape .char-media-chip,
-.char-media-strip-root.landscape .char-media-chip img {
+.char-media-strip-root.landscape .char-media-chip :deep(.grid-media-image),
+.char-media-strip-root.landscape .char-media-chip :deep(.grid-media-empty) {
   width: 76px;
 }
 
 .char-media-strip-root.landscape.compact .char-media-chip,
-.char-media-strip-root.landscape.compact .char-media-chip img {
+.char-media-strip-root.landscape.compact .char-media-chip :deep(.grid-media-image),
+.char-media-strip-root.landscape.compact .char-media-chip :deep(.grid-media-empty) {
   width: 68px;
 }
 
-.char-media-strip-root.landscape .char-media-chip img {
+.char-media-strip-root.landscape .char-media-chip :deep(.grid-media-image),
+.char-media-strip-root.landscape .char-media-chip :deep(.grid-media-empty) {
   height: auto;
   aspect-ratio: 16 / 9;
 }

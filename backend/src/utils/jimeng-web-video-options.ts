@@ -7,18 +7,35 @@ import {
   jimengVideoDurationBounds,
   jimengVideoModelLabel,
   resolveJimengCreditsPerSecond,
+  resolveJimengSeedance25CreditsPerSecond,
   isJimengSeedance20VipModel,
   JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST,
   JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER,
   JIMENG_SEEDANCE_2_0_FAST_LIST_CREDIT_COST,
   JIMENG_SEEDANCE_2_0_FAST_DISCOUNT_MULTIPLIER,
   isJimengSeedance20FastModel,
+  isJimengSeedance25Model,
+  JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION,
+  JIMENG_SEEDANCE_2_5_RESOLUTIONS,
+  normalizeJimengVideoResolution,
   resolveJimengVideoCreditAction,
   resolveJimengSubmitModel,
 } from '../constants/jimeng-web.js'
-import { hasJimengWebSession, maskJimengSessionId, getJimengWebSession, listJimengWebSessions, getActiveJimengSessionId, toPublicJimengSession } from '../services/jimeng-web-session.js'
+import {
+  hasJimengWebSession,
+  maskJimengSessionId,
+  getJimengWebSession,
+  listJimengWebSessions,
+  getActiveJimengSessionId,
+  toPublicJimengSession,
+  isJimengCheckInToday,
+  recordJimengSessionCheckIn,
+} from '../services/jimeng-web-session.js'
 import { resolveLiveJimengForceSessionId } from '../services/jimeng-session-binding.js'
-import { validateJimengSession, getJimengUserCredit } from '../services/jimeng-web-client.js'
+import { validateJimengSession, getJimengUserCredit, getJimengTodayCheckIn } from '../services/jimeng-web-client.js'
+import { createTtlPromiseCache } from './ttl-promise-cache.js'
+
+const jimengSessionSummaryCache = createTtlPromiseCache(20_000)
 
 export const JIMENG_SESSION_STYLE_PREFIX = 'jimeng_session:'
 
@@ -63,13 +80,46 @@ export function resolveJimengSessionForStyle(style?: string | null) {
 }
 
 export async function listJimengSessionSummaries() {
+  return jimengSessionSummaryCache.get(loadJimengSessionSummaries)
+}
+
+async function loadJimengSessionSummaries() {
   const store = listJimengWebSessions()
   const activeId = getActiveJimengSessionId()
   return Promise.all(store.map(async (session) => {
     const valid = await validateJimengSession(session)
     const credits = valid ? await getJimengUserCredit(session) : null
+    let checkInToday = isJimengCheckInToday(session.lastCheckIn)
+    let checkInAt = checkInToday ? (session.lastCheckIn?.at || null) : null
+    let checkInQuota = checkInToday ? (session.lastCheckIn?.receiveQuota ?? null) : null
+    let checkInDate = checkInToday ? (session.lastCheckIn?.date || null) : null
+
+    // 本地无今日记录时，从积分流水探测（含真人打开网页自动签到）
+    if (valid && !checkInToday) {
+      try {
+        const history = await getJimengTodayCheckIn(session)
+        if (history.checkedIn) {
+          const saved = recordJimengSessionCheckIn(session.id, {
+            at: history.checkedInAt,
+            receiveQuota: history.receiveQuota,
+            source: 'history',
+          })
+          checkInToday = true
+          checkInAt = saved?.at || history.checkedInAt
+          checkInQuota = saved?.receiveQuota ?? history.receiveQuota
+          checkInDate = saved?.date || null
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     return {
       ...toPublicJimengSession(session, activeId),
+      check_in_today: checkInToday,
+      check_in_at: checkInAt,
+      check_in_quota: checkInQuota,
+      check_in_date: checkInDate,
       valid,
       gift_credit: credits?.giftCredit ?? null,
       purchase_credit: credits?.purchaseCredit ?? null,
@@ -100,6 +150,13 @@ export function listJimengVideoModelOptions() {
       duration_options: bounds.options,
       credit_action: creditAction,
       credit_cost_per_second: resolveJimengCreditsPerSecond(id),
+      credit_costs_by_resolution: isJimengSeedance25Model(id)
+        ? {
+            '480p': resolveJimengSeedance25CreditsPerSecond('480p'),
+            '720p': resolveJimengSeedance25CreditsPerSecond('720p'),
+            '1080p': resolveJimengSeedance25CreditsPerSecond('1080p'),
+          }
+        : null,
       credit_cost_per_second_list: isJimengSeedance20FastModel(id)
         ? JIMENG_SEEDANCE_2_0_FAST_LIST_CREDIT_COST
         : null,
@@ -120,8 +177,25 @@ export function listJimengVideoModelOptions() {
       },
       ref_limits_hint: formatJimengRefLimitsHint(id),
       config_id: null,
+      ...(isJimengSeedance25Model(id)
+        ? {
+            resolutions: [...JIMENG_SEEDANCE_2_5_RESOLUTIONS],
+            default_resolution: JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION,
+          }
+        : {}),
     }
   })
+}
+
+export function normalizeJimengSubmitResolution(body: Record<string, unknown>, model: string) {
+  if (!isJimengSeedance25Model(model)) {
+    delete body.resolution
+    return
+  }
+  body.resolution = normalizeJimengVideoResolution(
+    body.resolution != null ? String(body.resolution) : null,
+    model,
+  )
 }
 
 export async function getJimengSessionStatus(sessionId?: string | null) {

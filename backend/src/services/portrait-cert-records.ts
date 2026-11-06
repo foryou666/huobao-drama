@@ -88,6 +88,7 @@ export function beginPortraitCertRecord(input: {
   user?: AuthUser | null
   force?: boolean
   imageUrl?: string | null
+  provider?: 'volcengine' | 'spark_hub' | string | null
 }): typeof schema.portraitCertRecords.$inferSelect | null {
   const [char] = db.select().from(schema.characters).where(eq(schema.characters.id, input.characterId)).all()
   if (!char) return null
@@ -96,7 +97,12 @@ export function beginPortraitCertRecord(input: {
   const outfit = outfitId ? findCharacterOutfit(char.referenceImages, outfitId) : null
   const imageUrl = input.imageUrl
     || (outfit ? outfit.url : (char.imageUrl || char.localPath || null))
-  const keyMeta = resolvePortraitAssetKeyMeta()
+  const provider = String(input.provider || 'volcengine').trim().toLowerCase() === 'spark_hub'
+    ? 'spark_hub'
+    : 'volcengine'
+  const keyMeta = provider === 'spark_hub'
+    ? { config_id: null as number | null, config_name: '通道10 · 星火社区', api_key_masked: 'spark_hub' }
+    : resolvePortraitAssetKeyMeta()
   const ts = now()
 
   if (input.force) {
@@ -106,6 +112,7 @@ export function beginPortraitCertRecord(input: {
         ? eq(schema.portraitCertRecords.outfitId, outfitId)
         : primaryOutfitClause(),
       eq(schema.portraitCertRecords.status, 'active'),
+      eq(schema.portraitCertRecords.provider, provider),
     )).all()
     for (const row of actives) {
       db.update(schema.portraitCertRecords)
@@ -131,7 +138,8 @@ export function beginPortraitCertRecord(input: {
     dramaTitle: dramaTitleOf(char.dramaId),
     imageUrl,
     seedanceAssetId: null,
-    seedanceAssetGroupId: char.seedanceAssetGroupId || null,
+    seedanceAssetGroupId: provider === 'volcengine' ? (char.seedanceAssetGroupId || null) : null,
+    provider,
     status: 'processing',
     failedReason: null,
     configId: keyMeta.config_id,
@@ -193,18 +201,23 @@ export function softCancelPortraitCertRecord(input: {
   assetId?: string | null
   user?: AuthUser | null
   reason?: string
+  provider?: 'volcengine' | 'spark_hub' | string | null
 }) {
   const outfitId = String(input.outfitId || '').trim() || null
+  const provider = String(input.provider || 'volcengine').trim().toLowerCase() === 'spark_hub'
+    ? 'spark_hub'
+    : 'volcengine'
   const ts = now()
   const conditions = [
     eq(schema.portraitCertRecords.characterId, input.characterId),
-    eq(schema.portraitCertRecords.status, 'active'),
+    eq(schema.portraitCertRecords.provider, provider),
     outfitId
       ? eq(schema.portraitCertRecords.outfitId, outfitId)
       : primaryOutfitClause(),
   ]
 
   let rows = db.select().from(schema.portraitCertRecords).where(and(...conditions)).all()
+    .filter(r => r.status === 'active' || r.status === 'processing')
   if (input.assetId) {
     const match = rows.filter(r => r.seedanceAssetId === input.assetId)
     if (match.length) rows = match

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { eq, isNull, and } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
-import { success, created, badRequest, now } from '../utils/response.js'
+import { success, created, badRequest, forbidden, now } from '../utils/response.js'
 import { toSnakeCase, toSnakeCaseArray } from '../utils/transform.js'
 import { ASSET_CATEGORIES, isAssetCategory } from '../constants/asset-categories.js'
 import {
@@ -16,12 +16,15 @@ import {
   hydratePropImagesFromLinkedAssets,
 } from '../services/asset-library.js'
 import { deleteAssetLibraryImage } from '../services/asset-image-delete.js'
-import { listEnrichedAssets } from '../services/asset-list.js'
+import { isSystemVoiceAsset, listEnrichedAssets } from '../services/asset-list.js'
+import { listAssetShowcase } from '../services/platform-showcase.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncCharacterPrimaryImage, syncProjectAsset, syncScenePrimaryImage } from '../utils/oss-entity-sync.js'
 import { isOssConfigured } from '../utils/oss-upload.js'
 import { denyUnlessAdmin, getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
+import { assertDramaAccess, resolveActiveTeamId } from '../services/team-access.js'
+import { listActiveTeamVisibleDramaIds } from '../services/drama-shares.js'
 import {
   getAudioDurationSeconds,
   validateVoiceRefDuration,
@@ -43,14 +46,43 @@ const app = new Hono()
 
 app.get('/categories', (c) => success(c, ASSET_CATEGORIES))
 
+// GET /assets/showcase — 平台最新资产（只读，供新用户空页展示）
+app.get('/showcase', async (c) => {
+  getAuthUser(c)
+  const type = c.req.query('type')
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined
+  const offset = c.req.query('offset') ? Number(c.req.query('offset')) : undefined
+  return success(c, listAssetShowcase({
+    type: type || undefined,
+    limit: Number.isFinite(limit) ? limit : undefined,
+    offset: Number.isFinite(offset) ? offset : undefined,
+  }))
+})
+
 app.get('/', async (c) => {
+  const user = getAuthUser(c)
+  const activeTeamId = resolveActiveTeamId(c, user)
   const dramaIdRaw = c.req.query('drama_id')
   const type = c.req.query('type')
   const q = String(c.req.query('q') || '').trim().toLowerCase()
   const dramaId = dramaIdRaw ? Number(dramaIdRaw) : undefined
 
+  let dramaIds: number[] | undefined
+  if (Number.isFinite(dramaId) && dramaId! > 0) {
+    const { error } = assertDramaAccess(c, dramaId!, user)
+    if (error) return error
+    // 选定项目时仍校验：非管理员只能看当前活跃团队可见项目
+    if (user.role !== 'admin' && activeTeamId != null) {
+      const visible = listActiveTeamVisibleDramaIds(user, activeTeamId)
+      if (!visible.has(dramaId!)) return forbidden(c, '无权访问该团队项目')
+    }
+  } else if (user.role !== 'admin' || activeTeamId != null) {
+    dramaIds = [...listActiveTeamVisibleDramaIds(user, activeTeamId)]
+  }
+
   const { items, counts } = listEnrichedAssets({
     dramaId: Number.isFinite(dramaId) && dramaId! > 0 ? dramaId : undefined,
+    dramaIds,
     type: type && isAssetCategory(type) ? type : undefined,
     q: q || undefined,
   })
@@ -67,8 +99,17 @@ app.post('/', async (c) => {
   if (!isAssetCategory(type)) return badRequest(c, '无效的资产分类')
   if (!body.name?.trim()) return badRequest(c, 'name is required')
 
+  const user = getAuthUser(c)
+  const dramaId = body.drama_id ? Number(body.drama_id) : null
+  if (dramaId) {
+    const { error } = assertDramaAccess(c, dramaId, user)
+    if (error) return error
+  } else if (user.role !== 'admin') {
+    return forbidden(c, '请指定所属项目')
+  }
+
   const id = upsertLibraryAsset({
-    dramaId: body.drama_id ? Number(body.drama_id) : null,
+    dramaId,
     name: String(body.name).trim(),
     description: body.description || null,
     type,
@@ -256,8 +297,15 @@ app.post('/sync', async (c) => {
 
 app.post('/:id/upload', async (c) => {
   const id = Number(c.req.param('id'))
+  const user = getAuthUser(c)
   const [row] = db.select().from(schema.assets).where(eq(schema.assets.id, id)).all()
   if (!row || row.deletedAt) return badRequest(c, 'Asset not found')
+  if (row.dramaId) {
+    const { error } = assertDramaAccess(c, row.dramaId, user)
+    if (error) return error
+  } else if (user.role !== 'admin') {
+    return forbidden(c, '无权上传到该资产')
+  }
 
   const body = await c.req.parseBody()
   const file = body['file']
@@ -352,8 +400,15 @@ app.post('/:id/upload', async (c) => {
 app.put('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
+  const user = getAuthUser(c)
   const [row] = db.select().from(schema.assets).where(eq(schema.assets.id, id)).all()
   if (!row || row.deletedAt) return badRequest(c, 'Asset not found')
+  if (row.dramaId) {
+    const { error } = assertDramaAccess(c, row.dramaId, user)
+    if (error) return error
+  } else if (user.role !== 'admin') {
+    return forbidden(c, '无权修改该资产')
+  }
 
   const updates: Record<string, unknown> = { updatedAt: now() }
   if (body.name !== undefined) {
@@ -395,6 +450,18 @@ app.put('/:id', async (c) => {
 
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
+  const user = getAuthUser(c)
+  const [row] = db.select().from(schema.assets).where(eq(schema.assets.id, id)).all()
+  if (!row || row.deletedAt) return success(c)
+  if (isSystemVoiceAsset(row) && user.role !== 'admin') {
+    return forbidden(c, '系统内置音色不可删除')
+  }
+  if (row.dramaId) {
+    const { error } = assertDramaAccess(c, row.dramaId, user)
+    if (error) return error
+  } else if (user.role !== 'admin') {
+    return forbidden(c, '无权删除该资产')
+  }
   db.update(schema.assets)
     .set({ deletedAt: now(), updatedAt: now() })
     .where(eq(schema.assets.id, id))

@@ -19,7 +19,14 @@
           @click="$emit('preview', viewPreview(view))"
         >
           <div class="entity-view-card-cover">
-            <img v-if="view.url" :src="displaySrc(view.url)" :alt="view.label" loading="lazy" decoding="async" />
+            <GridMediaImage
+              v-if="view.url"
+              :src="view.url"
+              :alt="view.label"
+              fit="cover"
+              :thumb-only="thumbOnly"
+              :placeholder="view.label.slice(0, 1)"
+            />
             <span v-else class="entity-view-card-empty">待生成</span>
           </div>
           <span class="entity-view-card-label">{{ view.label }}</span>
@@ -31,7 +38,14 @@
           :title="view.label"
         >
           <div class="entity-view-card-cover">
-            <img :src="displaySrc(view.url)" :alt="view.label" loading="lazy" decoding="async" />
+            <GridMediaImage
+              v-if="view.url"
+              :src="view.url"
+              :alt="view.label"
+              fit="cover"
+              :thumb-only="thumbOnly"
+              :placeholder="view.label.slice(0, 1)"
+            />
           </div>
           <span class="entity-view-card-label">{{ view.label }}</span>
         </div>
@@ -43,7 +57,7 @@
 
 <script setup>
 import { resolveViewPreviewsFromMedia } from '~/utils/entity-view-media.js'
-import { mediaDisplayUrl } from '~/utils/media-url.js'
+import GridMediaImage from '~/components/GridMediaImage.vue'
 
 const props = defineProps({
   media: { type: Object, default: null },
@@ -56,6 +70,8 @@ const props = defineProps({
   maxVisible: { type: Number, default: 12 },
   isActive: { type: Function, default: null },
   isViewActive: { type: Function, default: null },
+  /** 弹窗/网格仅加载缩略图，避免大图拖慢列表 */
+  thumbOnly: { type: Boolean, default: false },
 })
 
 defineEmits(['preview'])
@@ -75,10 +91,6 @@ const summaryTags = computed(() => {
 })
 
 const hasContent = computed(() => summaryTags.value.length > 0 || visibleViews.value.length > 0)
-
-function displaySrc(url) {
-  return mediaDisplayUrl(url)
-}
 
 function isViewSelected(view) {
   if (props.isViewActive) return props.isViewActive(view)
@@ -190,10 +202,10 @@ function viewPreview(view) {
   aspect-ratio: 1;
   background: #f8fafc;
 }
-.entity-view-card-cover img {
+.entity-view-card-cover :deep(.grid-media-image),
+.entity-view-card-cover :deep(.grid-media-empty) {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
 }
 .entity-view-card-label {

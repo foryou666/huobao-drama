@@ -12,8 +12,34 @@ import { thumbPathForSource } from '../utils/thumbnail.js'
 
 export interface AssetListQuery {
   dramaId?: number
+  /** 限制可见剧本集合；与 dramaId 同时存在时以 dramaId 为准 */
+  dramaIds?: number[]
   type?: string
   q?: string
+  /**
+   * 列表是否附带全局系统音色（drama_id IS NULL + source_type=system）。
+   * 默认：查询 type=voice 时自动附带，供旁白/配音新用户直接选用。
+   */
+  includeSystemVoices?: boolean
+}
+
+/** 平台内置音色：全局可见，不绑定剧本 */
+export function isSystemVoiceAsset(row: {
+  type?: string | null
+  sourceType?: string | null
+  dramaId?: number | null
+}): boolean {
+  return row.type === 'voice'
+    && String(row.sourceType || '').toLowerCase() === 'system'
+    && (row.dramaId == null || row.dramaId === 0)
+}
+
+function systemVoiceScope(): SQL {
+  return and(
+    eq(schema.assets.type, 'voice'),
+    eq(schema.assets.sourceType, 'system'),
+    isNull(schema.assets.dramaId),
+  )!
 }
 
 function normalizePath(raw?: string | null): string | null {
@@ -23,10 +49,39 @@ function normalizePath(raw?: string | null): string | null {
 
 function buildAssetWhere(query: AssetListQuery): SQL | undefined {
   const conditions: SQL[] = [isNull(schema.assets.deletedAt)]
+  const wantSystem = query.includeSystemVoices === true
+    || (query.includeSystemVoices !== false && query.type === 'voice')
+
   if (query.dramaId && Number.isFinite(query.dramaId) && query.dramaId > 0) {
-    conditions.push(eq(schema.assets.dramaId, query.dramaId))
+    if (wantSystem) {
+      conditions.push(or(
+        eq(schema.assets.dramaId, query.dramaId),
+        systemVoiceScope(),
+      )!)
+    } else {
+      conditions.push(eq(schema.assets.dramaId, query.dramaId))
+    }
+  } else if (query.dramaIds) {
+    if (!query.dramaIds.length) {
+      if (wantSystem) {
+        conditions.push(systemVoiceScope())
+      } else {
+        conditions.push(sql`0 = 1`)
+      }
+    } else if (wantSystem) {
+      conditions.push(or(
+        inArray(schema.assets.dramaId, query.dramaIds),
+        systemVoiceScope(),
+      )!)
+    } else {
+      conditions.push(inArray(schema.assets.dramaId, query.dramaIds))
+    }
+  } else if (wantSystem && query.type === 'voice') {
+    // 无剧本范围时（如管理员全库）：不额外限制；非 voice 列表不走此分支
   }
+
   if (query.type && isAssetCategory(query.type)) {
+    // system 音色已是 type=voice；若上面用 or 扩了系统行，再 eq(type) 仍成立
     conditions.push(eq(schema.assets.type, query.type))
   }
   if (query.q) {
@@ -40,7 +95,11 @@ function buildAssetWhere(query: AssetListQuery): SQL | undefined {
 }
 
 export function queryAssetTypeCounts(query: AssetListQuery): Record<string, number> {
-  const where = buildAssetWhere({ dramaId: query.dramaId, q: query.q })
+  const where = buildAssetWhere({
+    dramaId: query.dramaId,
+    dramaIds: query.dramaIds,
+    q: query.q,
+  })
   const rows = db.select({
     type: schema.assets.type,
     count: sql<number>`count(*)`.mapWith(Number),
@@ -241,6 +300,8 @@ export function listEnrichedAssets(query: AssetListQuery) {
         payload.seedanceAssetId = char.seedanceAssetId
         payload.seedanceAssetGroupId = char.seedanceAssetGroupId
         payload.seedanceAssetStatus = char.seedanceAssetStatus
+        payload.sparkHubAssetId = char.sparkHubAssetId
+        payload.sparkHubAssetStatus = char.sparkHubAssetStatus
         payload.portraitType = char.portraitType
         applyEntityUrlFallback(payload, char.imageUrl || char.localPath)
         if (!payload.url) {

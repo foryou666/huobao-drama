@@ -19,11 +19,11 @@ export const XINGYUEMENG_VIDEO_MODELS = {
 
 export const XINGYUEMENG_DEFAULT_VIDEO_MODEL = XINGYUEMENG_VIDEO_MODELS.SEEDANCE_2_0_PRO
 
+/** 前台可选：已下架 Mini，仅 Pro / 2.5 / Fast */
 export const XINGYUEMENG_ENABLED_VIDEO_MODELS = [
   XINGYUEMENG_VIDEO_MODELS.SEEDANCE_2_0_PRO,
   XINGYUEMENG_VIDEO_MODELS.SEEDANCE_2_5,
   XINGYUEMENG_VIDEO_MODELS.SEEDANCE_2_0_FAST,
-  XINGYUEMENG_VIDEO_MODELS.SEEDANCE_2_0_MINI,
 ] as const
 
 /** 上游 model_name（网页下拉 / estimate 识别名） */
@@ -79,8 +79,10 @@ export const XINGYUEMENG_OFFICIAL_CREDITS: Record<string, Record<string, Record<
 
 /**
  * 上游积分 → 本站积分：
- * 星月梦 1 元 = 10 积分；本站 1 元 = 100 积分 → 本站扣费 = 上游积分 × 10
+ * 星月梦 / 本站均为 1 元 = 10 积分 → 本站扣费 = 上游积分 × 1
+ * （历史：本站曾为 1:100，倍率曾为 10）
  */
+/** 上游 1:10 → 本站 1:100 */
 export const XINGYUEMENG_UPSTREAM_TO_USER_CREDIT_RATIO = 10
 
 /** @deprecated 兼容旧命名；实际扣费走 resolveXingyuemengUserCreditCost */
@@ -131,7 +133,7 @@ export function buildXingyuemengCreditCostMatrix(model?: string | null): Record<
   return matrix
 }
 
-/** S通道9 用户扣费：上游 estimate × 10（对齐本站 1:100） */
+/** S通道9 用户扣费：上游 estimate × 10（上游 1:10 → 本站 1:100） */
 export function resolveXingyuemengUserCreditCost(
   model?: string | null,
   duration?: number | null,

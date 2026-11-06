@@ -28,6 +28,10 @@ export interface CharacterOutfitCandidate {
   seedance_asset_id?: string | null
   seedance_asset_status?: string | null
   seedance_certified_url?: string | null
+  /** 通道10 · 星火社区人像认证 */
+  spark_hub_asset_id?: string | null
+  spark_hub_asset_status?: string | null
+  spark_hub_certified_url?: string | null
 }
 
 export interface CharacterOutfit {
@@ -45,6 +49,9 @@ export interface CharacterOutfit {
   seedance_asset_status?: string | null
   /** 认证时对应的定稿 URL；与 url 不一致时视为需重新认证 */
   seedance_certified_url?: string | null
+  spark_hub_asset_id?: string | null
+  spark_hub_asset_status?: string | null
+  spark_hub_certified_url?: string | null
   created_at?: string
 }
 
@@ -76,6 +83,18 @@ function normalizeOutfitCandidate(raw: unknown): CharacterOutfitCandidate | null
   if (seedanceAssetId && certifiedUrl && certifiedUrl !== url && seedanceStatus === 'active') {
     seedanceStatus = 'pending'
   }
+  const sparkAssetId = (item as any).spark_hub_asset_id != null && String((item as any).spark_hub_asset_id).trim()
+    ? String((item as any).spark_hub_asset_id).trim()
+    : null
+  const sparkCertifiedUrl = (item as any).spark_hub_certified_url
+    ? normalizePath((item as any).spark_hub_certified_url)
+    : null
+  let sparkStatus = (item as any).spark_hub_asset_status != null
+    ? String((item as any).spark_hub_asset_status).trim() || null
+    : null
+  if (sparkAssetId && sparkCertifiedUrl && sparkCertifiedUrl !== url && sparkStatus === 'active') {
+    sparkStatus = 'pending'
+  }
   return {
     id,
     url,
@@ -84,6 +103,9 @@ function normalizeOutfitCandidate(raw: unknown): CharacterOutfitCandidate | null
     seedance_asset_id: seedanceAssetId,
     seedance_asset_status: seedanceStatus,
     seedance_certified_url: certifiedUrl || (seedanceAssetId ? url : null),
+    spark_hub_asset_id: sparkAssetId,
+    spark_hub_asset_status: sparkStatus,
+    spark_hub_certified_url: sparkCertifiedUrl || (sparkAssetId ? url : null),
   }
 }
 
@@ -123,6 +145,19 @@ function normalizeOutfitEntry(item: CharacterOutfit): CharacterOutfit | null {
     seedanceStatus = 'pending'
   }
 
+  const sparkAssetId = item.spark_hub_asset_id != null && String(item.spark_hub_asset_id).trim()
+    ? String(item.spark_hub_asset_id).trim()
+    : null
+  const sparkCertifiedUrl = item.spark_hub_certified_url
+    ? normalizePath(item.spark_hub_certified_url)
+    : null
+  let sparkStatus = item.spark_hub_asset_status != null
+    ? String(item.spark_hub_asset_status).trim() || null
+    : null
+  if (sparkAssetId && sparkCertifiedUrl && sparkCertifiedUrl !== resolvedUrl && sparkStatus === 'active') {
+    sparkStatus = 'pending'
+  }
+
   // 旧版定稿级认证 → 迁移到对应候选图（读时兼容，不强制回写）
   if (seedanceAssetId) {
     const matchIdx = candidates.findIndex((c) => {
@@ -140,6 +175,22 @@ function normalizeOutfitEntry(item: CharacterOutfit): CharacterOutfit | null {
     }
   }
 
+  if (sparkAssetId) {
+    const matchIdx = candidates.findIndex((c) => {
+      if (c.spark_hub_asset_id) return false
+      if (sparkCertifiedUrl) return normalizePath(c.url) === sparkCertifiedUrl
+      return normalizePath(c.url) === resolvedUrl
+    })
+    if (matchIdx >= 0) {
+      candidates[matchIdx] = {
+        ...candidates[matchIdx],
+        spark_hub_asset_id: sparkAssetId,
+        spark_hub_asset_status: sparkStatus,
+        spark_hub_certified_url: sparkCertifiedUrl || candidates[matchIdx].url,
+      }
+    }
+  }
+
   return {
     kind: 'outfit',
     outfit_id: outfitId,
@@ -151,6 +202,9 @@ function normalizeOutfitEntry(item: CharacterOutfit): CharacterOutfit | null {
     seedance_asset_id: seedanceAssetId,
     seedance_asset_status: seedanceStatus,
     seedance_certified_url: certifiedUrl || (seedanceAssetId ? resolvedUrl : null),
+    spark_hub_asset_id: sparkAssetId,
+    spark_hub_asset_status: sparkStatus,
+    spark_hub_certified_url: sparkCertifiedUrl || (sparkAssetId ? resolvedUrl : null),
     created_at: item.created_at ? String(item.created_at) : undefined,
   }
 }
@@ -322,6 +376,9 @@ export interface CharacterOutfitPreview {
   seedance_asset_id?: string | null
   seedance_asset_status?: string | null
   seedance_certified_url?: string | null
+  spark_hub_asset_id?: string | null
+  spark_hub_asset_status?: string | null
+  spark_hub_certified_url?: string | null
   candidates: Array<{
     id: string
     url: string
@@ -330,6 +387,9 @@ export interface CharacterOutfitPreview {
     seedance_asset_id?: string | null
     seedance_asset_status?: string | null
     seedance_certified_url?: string | null
+    spark_hub_asset_id?: string | null
+    spark_hub_asset_status?: string | null
+    spark_hub_certified_url?: string | null
   }>
 }
 
@@ -393,6 +453,9 @@ export function listCharacterOutfitPreviews(char: {
     seedance_asset_id: outfit.seedance_asset_id ?? null,
     seedance_asset_status: outfit.seedance_asset_status ?? null,
     seedance_certified_url: outfit.seedance_certified_url ?? null,
+    spark_hub_asset_id: outfit.spark_hub_asset_id ?? null,
+    spark_hub_asset_status: outfit.spark_hub_asset_status ?? null,
+    spark_hub_certified_url: outfit.spark_hub_certified_url ?? null,
     candidates: (outfit.candidates || []).map(candidate => ({
       id: candidate.id,
       url: candidate.url,
@@ -401,6 +464,9 @@ export function listCharacterOutfitPreviews(char: {
       seedance_asset_id: candidate.seedance_asset_id ?? null,
       seedance_asset_status: candidate.seedance_asset_status ?? null,
       seedance_certified_url: candidate.seedance_certified_url ?? null,
+      spark_hub_asset_id: candidate.spark_hub_asset_id ?? null,
+      spark_hub_asset_status: candidate.spark_hub_asset_status ?? null,
+      spark_hub_certified_url: candidate.spark_hub_certified_url ?? null,
     })),
   }))
 }

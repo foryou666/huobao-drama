@@ -17,6 +17,9 @@ import {
   toPublicCozeSession,
 } from '../services/coze-web-session.js'
 import { validateCozeSession } from '../services/coze-web-client.js'
+import { createTtlPromiseCache } from './ttl-promise-cache.js'
+
+const cozeSessionSummaryCache = createTtlPromiseCache(20_000)
 
 export const COZE_SESSION_STYLE_PREFIX = 'coze_session:'
 
@@ -37,6 +40,10 @@ export function resolveCozeSessionForStyle(style?: string | null) {
 }
 
 export async function listCozeSessionSummaries() {
+  return cozeSessionSummaryCache.get(loadCozeSessionSummaries)
+}
+
+async function loadCozeSessionSummaries() {
   const store = listCozeWebSessions()
   const activeId = getActiveCozeSessionId()
   return Promise.all(store.map(async (session) => {
