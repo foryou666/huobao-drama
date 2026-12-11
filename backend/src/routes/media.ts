@@ -128,10 +128,16 @@ app.get('/download-video/:id', async (c) => {
     const filename = sanitizeDownloadFilename(c.req.query('filename') || '', `video_${id}.mp4`)
     const { stream, contentType } = await openVideoGenerationReadStream(id)
     const webStream = Readable.toWeb(stream) as ReadableStream
+    // 课程页 <video src> 也会走此接口：用 inline，避免浏览器当附件拦截播放
+    const disposition = String(c.req.query('download') || '') === '1'
+      ? `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+      : `inline; filename*=UTF-8''${encodeURIComponent(filename)}`
     return new Response(webStream, {
       headers: {
         'Content-Type': contentType || 'video/mp4',
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        'Content-Disposition': disposition,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=60',
       },
     })
   } catch (err: any) {

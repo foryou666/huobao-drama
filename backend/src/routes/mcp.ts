@@ -54,7 +54,7 @@ async function handleRpc(req: JsonRpcReq, accessToken: string) {
       capabilities: { tools: { listChanged: false } },
       serverInfo: SERVER_INFO,
       instructions:
-        '影光工场 MCP：优先 create_session 发自然语言 → query_session 轮询；上传用 upload_file；切项目用 change_project。不要替用户扩写 prompt。',
+        '影光工场 MCP：优先 create_session 发自然语言 → query_session 轮询。视频默认 Seedance 2.0 · 480p，画幅必问（仅 9:16/16:9）。剧本/人物资产生图前必问风格；人物统一 16:9 白底四视图。不要替用户扩写 prompt。',
     })
   }
 

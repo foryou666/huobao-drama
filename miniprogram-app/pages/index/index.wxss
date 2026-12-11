@@ -1,0 +1,23 @@
+.entry-btn {
+  margin-bottom: 20rpx;
+}
+
+.stats-card {
+  margin-top: 32rpx;
+}
+
+.arrow {
+  font-size: 48rpx;
+  color: #B49B83;
+}
+
+.work-card {
+  padding: 24rpx 32rpx;
+}
+
+.footnote {
+  text-align: center;
+  color: #B49B83;
+  font-size: 24rpx;
+  margin-top: 48rpx;
+}

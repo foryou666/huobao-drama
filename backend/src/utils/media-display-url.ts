@@ -2,8 +2,15 @@
  * 页面展示用媒体 URL — 默认 OSS；LOCAL_MEDIA_PREFER_DAYS>0 时近 N 天本地优先
  */
 import fs from 'fs'
-import { isOssConfigured, lookupOssObjectKey, resignOssPublicUrl, signOssObjectKey } from './oss-upload.js'
+import {
+  isOssConfigured,
+  lookupOssObjectKey,
+  lookupOssObjectKeysBatch,
+  resignOssPublicUrl,
+  signOssObjectKey,
+} from './oss-upload.js'
 import { getAbsolutePath } from './storage.js'
+import { isTrustedUserFacingMediaUrl } from './user-facing-media-url.js'
 
 /** 本地热数据保留天数（0 = 始终 OSS，适合线上部署） */
 const LOCAL_MEDIA_PREFER_DAYS = Number(process.env.LOCAL_MEDIA_PREFER_DAYS ?? 0)
@@ -29,18 +36,53 @@ export function shouldPreferLocalStaticPath(staticPath: string): boolean {
   }
 }
 
+type ResolveDisplayOpts = {
+  /** 预加载的 localPath → objectKey；命中则跳过逐条查库 */
+  ossKeyByPath?: Map<string, string>
+  /** 列表场景：有 OSS 映射时不再 fs.existsSync，加快翻页 */
+  skipLocalStat?: boolean
+}
+
 /** 解析单条 static/ 或 https 为页面可展示的 URL */
-export function resolveDisplayMediaUrl(raw: string | null | undefined): string | null {
+export function resolveDisplayMediaUrl(
+  raw: string | null | undefined,
+  opts?: ResolveDisplayOpts,
+): string | null {
   const path = normalizeStaticPath(String(raw || ''))
   if (!path) return null
   if (path.startsWith('http://') || path.startsWith('https://')) {
     const resigned = resignOssPublicUrl(path)
-    return resigned || path
+    if (resigned) return resigned
+    // 禁止把上游临时链（linglulink 等）原样回给浏览器
+    return isTrustedUserFacingMediaUrl(path) ? path : null
   }
 
   if (path.startsWith('static/')) {
     if (shouldPreferLocalStaticPath(path)) {
       return `/${path}`
+    }
+
+    const mapped = opts?.ossKeyByPath?.get(path) || lookupOssObjectKey(path)
+    if (isOssConfigured() && mapped) {
+      const isUnknownFallback = mapped.includes('unknown/asset/')
+      if (!isUnknownFallback) {
+        return signOssObjectKey(mapped)
+      }
+      if (!opts?.skipLocalStat) {
+        let localExists = false
+        try {
+          localExists = fs.existsSync(getAbsolutePath(path))
+        } catch {
+          localExists = false
+        }
+        if (!localExists) return signOssObjectKey(mapped)
+      } else {
+        return signOssObjectKey(mapped)
+      }
+    }
+
+    if (opts?.skipLocalStat && isOssConfigured() && !mapped) {
+      return null
     }
 
     let localExists = false
@@ -51,16 +93,6 @@ export function resolveDisplayMediaUrl(raw: string | null | undefined): string |
     }
 
     if (isOssConfigured()) {
-      const mapped = lookupOssObjectKey(path)
-      if (mapped) {
-        // 早期兜底 key（unknown/asset/...）在桶里往往仍有实体；
-        // 仅当本地文件不存在时签发，避免误用失效映射覆盖本地可读文件。
-        const isUnknownFallback = mapped.includes('unknown/asset/')
-        if (!isUnknownFallback || !localExists) {
-          return signOssObjectKey(mapped)
-        }
-      }
-
       // 本地有文件 → 同源 static，避免对未上传 OSS 的路径签发无效 URL
       if (localExists) {
         return `/${path}`
@@ -77,14 +109,25 @@ export function resolveDisplayMediaUrl(raw: string | null | undefined): string |
   return `/${path}`
 }
 
-export function resolveDisplayMediaUrls(paths: string[]): Record<string, string> {
-  const result: Record<string, string> = {}
+export function resolveDisplayMediaUrls(
+  paths: string[],
+  opts?: { skipLocalStat?: boolean },
+): Record<string, string> {
+  const normalized: string[] = []
   const seen = new Set<string>()
   for (const raw of paths) {
     const path = normalizeStaticPath(String(raw || ''))
     if (!path || seen.has(path)) continue
     seen.add(path)
-    const url = resolveDisplayMediaUrl(path)
+    normalized.push(path)
+  }
+  const ossKeyByPath = lookupOssObjectKeysBatch(normalized)
+  const result: Record<string, string> = {}
+  for (const path of normalized) {
+    const url = resolveDisplayMediaUrl(path, {
+      ossKeyByPath,
+      skipLocalStat: opts?.skipLocalStat,
+    })
     if (url) result[path] = url
   }
   return result

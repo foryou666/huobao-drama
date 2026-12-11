@@ -20,6 +20,7 @@ import {
   SPARK_HUB_CREATE_PATH,
   SPARK_HUB_DEFAULT_BASE_URL,
   SPARK_HUB_QUERY_PATH,
+  sparkHubShouldGenerateAudio,
 } from '../../constants/spark-hub.js'
 import {
   sanitizeUserFacingProviderError,
@@ -69,8 +70,8 @@ export class SparkHubVideoAdapter implements VideoProviderAdapter {
       seconds: record.duration ?? 5,
       aspectRatio: record.aspectRatio || '9:16',
       resolution: String(settings.resolution || record.resolution || '720p'),
-      // 婚礼复刻的参考样片带版权配乐，开声音会被上游以 OutputAudioSensitiveContentDetected 拒绝
-      generateAudio: record.style !== 'wedding_film'
+      // 婚礼/一键复刻：关声音，避免参考片版权配乐触发上游拒绝
+      generateAudio: sparkHubShouldGenerateAudio(record.style)
         && settings.generate_audio !== false
         && settings.generateAudio !== false,
       referenceMode: record.referenceMode,

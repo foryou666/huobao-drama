@@ -4,8 +4,8 @@ import { getAbsolutePath } from './storage.js'
 import { logTaskWarn } from './task-logger.js'
 
 /**
- * 通道4/5/10：无用户参考视频时静默附加的短视频（上游有输入视频会打折）。
- * 相对 data/ 的路径；缺失时从 backend/assets 复制。
+ * 历史：通道4/5/10 曾静默附加此短视频骗上游「有输入视频」优惠价。
+ * 2026-11-19 起禁止再自动挂载；仅保留路径识别（对账过滤旧任务）。
  */
 export const S25_DISCOUNT_REF_VIDEO_PATH = 'static/system/jimeng-s25-discount-ref.mp4'
 

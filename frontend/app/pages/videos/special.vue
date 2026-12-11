@@ -2,11 +2,11 @@
   <div class="studio-page studio-page-split">
     <header class="studio-header">
       <div class="studio-header-copy">
-        <h1 class="studio-title">特价通道</h1>
-        <StudioGuideButton title="特价通道 使用说明">
-          <p class="studio-guide-line">可选 S 2.0 Fast、S 2.0、S 2.5。统一特价：0.19 元/秒（19 积分/秒）。点封面或详情会弹窗播放与操作，列表位置保持不变。</p>
+        <h1 class="studio-title">活动通道</h1>
+        <StudioGuideButton title="活动通道 使用说明">
+          <p class="studio-guide-line">Seedance 按条模型售价为上游 ×2（时长不另加价）。Magi-2 按条 / Magi-2 / minimax-h3 / wan-3 为上游 +10%。minimax-h3按条一口价 2 元/条。minimax-h3 wudou 一口价 150 积分/条。S 2.5 按条暂停售卖。</p>
           <p class="studio-guide-line">{{ STUDIO_PROJECT_REF_GUIDE }}</p>
-          <p class="studio-guide-line studio-guide-emphasize">按所选模型计费，固定 0.19 元/秒 × 时长。2.0 Fast / 2.0 最长 15s、参考 9图/3视频/3音频；2.5 最长 30s、参考 30图/10视频/10音频。</p>
+          <p class="studio-guide-line studio-guide-emphasize">S 2.5 F 按条必须带至少 1 张参考图。2.0 两档只有 720p，时长 5 / 10 / 15 秒。minimax-h3 时长 4–15 秒；minimax-h3 wudou 仅 480p，时长 1–60 秒以及 120 / 180 / 300 / 600 秒；wan-3 时长 2–30 秒。</p>
           <p class="studio-guide-line studio-guide-emphasize">成片后可 LTX / 火山去字幕，以及 SeedVR2 跑高清。建议先去字幕再高清。</p>
         </StudioGuideButton>
         <StudioStatusDropdown
@@ -82,20 +82,20 @@
         <VideoStudioComposer
           ref="composerRef"
           sidebar-layout
-          channel-submit-label="特价通道"
+          channel-submit-label="活动通道"
           :generating="generating"
           :dramas="dramas"
           :default-drama-id="filterDramaId"
           :spark-hub-mode="true"
           :spark-hub-models="sparkHubModels"
-          hide-resolution
-          :spark-hub-resolutions="['480p']"
-          spark-hub-default-resolution="480p"
+          :spark-hub-resolutions="sparkHubResolutions"
+          :spark-hub-default-resolution="sparkHubDefaultResolution"
           :fixed-config-id="sparkHubConfigId"
           :fixed-model="selectedSparkHubModel"
           :ref-limits-override="channelRefLimits"
           :duration-min="sparkDurationMin"
           :duration-max="sparkDurationMax"
+          :duration-options="sparkDurationOptions"
           :show-ref-mode-toggle="false"
           drama-preference-scope="video-special"
           require-episode
@@ -112,7 +112,7 @@
             </article>
           </div>
           <div v-else-if="!items.length" class="studio-empty card">
-            <p>还没有视频，在左侧输入描述并点击「特价通道」</p>
+            <p>还没有视频，在左侧输入描述并点击「活动通道」</p>
           </div>
 
           <div v-else class="studio-grid">
@@ -260,13 +260,13 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioVideoDetailModal from '~/components/StudioVideoDetailModal.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE } from '~/constants/video-channels.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -380,19 +380,27 @@ const sparkDurationMin = computed(() => {
 const sparkDurationMax = computed(() => {
   const n = Number(selectedSparkHubPricing.value?.duration_max)
   if (Number.isFinite(n) && n > 0) return n
-  const id = String(selectedSparkHubModel.value || '')
-  if (id.includes('2_5') || id.includes('2.5') || id.includes('2-5')) return 30
   return 15
 })
+
+const sparkDurationOptions = computed(() => {
+  const list = selectedSparkHubPricing.value?.duration_options
+  return Array.isArray(list) && list.length ? list.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0) : null
+})
+
+const sparkHubResolutions = computed(() => {
+  const list = selectedSparkHubPricing.value?.resolutions
+  return Array.isArray(list) && list.length ? list.map(String) : ['720p']
+})
+
+const sparkHubDefaultResolution = computed(() =>
+  String(selectedSparkHubPricing.value?.default_resolution || sparkHubResolutions.value[0] || '720p'),
+)
 
 function modelLabel(model) {
   const key = String(model || '').trim()
   const fromApi = sparkHubModels.value.find(item => item.id === key)
-  const label = fromApi?.label
-    || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, fromApi?.label || AIGCCC_MODEL_LABELS[key] || '')
 }
 
 function modelTagLabel(item) {
@@ -458,7 +466,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -787,7 +795,7 @@ function buildQuery(offset = 0, limit = pagination.value.limit) {
       : undefined,
   }
   if (!filterAllChannels.value) {
-    q.provider = 'spark_hub'
+    q.providers = 'linglu,spark_hub'
   }
   return q
 }
@@ -965,6 +973,8 @@ function setStatus(status) {
 function isSparkHubMiniModel(item) {
   const id = String(item?.id || '').toLowerCase()
   const label = String(item?.label || '').toLowerCase()
+  // minimax-h3 含有 mini 这三个字母，不是 Seedance Mini
+  if (id.includes('minimax') || label.includes('minimax')) return false
   return id.includes('mini') || label.includes('mini')
 }
 
@@ -974,21 +984,29 @@ async function loadSparkHubOptions() {
     sparkHubConfigId.value = res?.config_id ?? null
     sparkHubModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
+      credit_cost_768p: item.credit_cost_768p,
       credit_cost_1080p: item.credit_cost_1080p,
+      credit_cost_2k: item.credit_cost_2k,
+      credit_cost_4k: item.credit_cost_4k,
       resolutions: item.resolutions,
       default_resolution: item.default_resolution,
       credit_cost_matrix: item.credit_cost_matrix || null,
       credit_cost_matrix_list: item.credit_cost_matrix_list || null,
-      credit_cost_flat: item.credit_cost_flat ?? item.credit_cost ?? null,
+      credit_cost_flat: item.credit_cost_flat ?? (item.billing_unit === 'second' ? null : item.credit_cost) ?? null,
+      credit_cost_per_second: item.credit_cost_per_second ?? null,
       description: item.description,
       default_option: item.default_option,
       duration_min: item.duration_min ?? item.durationMin ?? 4,
       duration_max: item.duration_max ?? item.durationMax ?? 15,
       duration_default: item.duration_default ?? item.durationDefault ?? 5,
+      duration_options: item.duration_options || null,
+      aspect_ratios: item.aspect_ratios || null,
+      billing_unit: item.billing_unit || 'flat',
+      image_required: !!item.image_required,
       ref_limits: item.ref_limits || item.refLimits || null,
     })).filter(item => !isSparkHubMiniModel(item))
     if (sparkHubModels.value.length) {
@@ -1001,7 +1019,7 @@ async function loadSparkHubOptions() {
       ].map(v => String(v || '')).find(id => sparkHubModels.value.some(item => item.id === id))
       const current = String(selectedSparkHubModel.value || '')
       if (!sparkHubModels.value.some(item => item.id === current)) {
-        selectedSparkHubModel.value = preferred || sparkHubModels.value[0]?.id || 'doubao_seedance_2_fast'
+        selectedSparkHubModel.value = preferred || sparkHubModels.value[0]?.id || 'seedance-2.0-fast-per-video'
       }
     }
   } catch {
@@ -1023,14 +1041,26 @@ async function onGenerate(payload) {
     await loadSparkHubOptions()
   }
   if (!sparkHubConfigId.value) {
-    studioNewToastError('未配置特价通道（通道10）视频服务，请联系管理员配置 SHANGHAIOPC_AK')
+    studioNewToastError('未配置活动通道 API Key，请管理员在设置里填写')
     return
+  }
+  if (selectedSparkHubPricing.value?.image_required) {
+    const refs = Array.isArray(payload?.content_refs) ? payload.content_refs : []
+    const urls = Array.isArray(payload?.reference_image_urls) ? payload.reference_image_urls : []
+    const hasImage = !!(payload?.image_url || payload?.first_frame_url)
+      || urls.some(url => String(url || '').trim())
+      || refs.some(ref => String(ref?.type || '').toLowerCase() === 'image' && String(ref?.url || '').trim())
+    if (!hasImage) {
+      studioNewToastError('该模型至少需要 1 张参考图')
+      return
+    }
   }
   generating.value = true
   try {
     const generation = await videoAPI.generate({
       ...payload,
-      spark_hub: true,
+      spark_hub: false,
+      linglu: true,
       special_offer: true,
       config_id: sparkHubConfigId.value,
       model: selectedSparkHubModel.value,

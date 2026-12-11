@@ -1,0 +1,174 @@
+page {
+  background-color: #FAF6F0;
+  color: #3E2F25;
+  font-size: 32rpx;
+  line-height: 1.6;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+}
+
+.container {
+  padding: 32rpx 32rpx 64rpx;
+}
+
+.hero {
+  padding: 48rpx 40rpx;
+  background: linear-gradient(160deg, #4A3728 0%, #7A5A3C 100%);
+  color: #FFF8EF;
+  border-radius: 24rpx;
+  margin-bottom: 32rpx;
+}
+
+.hero-title {
+  font-size: 48rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  display: block;
+}
+
+.hero-sub {
+  font-size: 30rpx;
+  opacity: 0.85;
+  display: block;
+  margin-top: 16rpx;
+}
+
+.card {
+  background: #FFFFFF;
+  border-radius: 20rpx;
+  padding: 32rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 6rpx 24rpx rgba(74, 55, 40, 0.06);
+}
+
+.card-title {
+  font-size: 36rpx;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 12rpx;
+}
+
+.muted {
+  color: #8B7A6B;
+  font-size: 28rpx;
+}
+
+.section-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  margin: 40rpx 0 20rpx;
+  display: block;
+}
+
+.btn-primary {
+  background: #8B5E3C;
+  color: #FFFFFF;
+  border-radius: 44rpx;
+  font-size: 34rpx;
+  font-weight: 600;
+  padding: 18rpx 32rpx;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.btn-primary::after {
+  border: none;
+}
+
+.btn-secondary {
+  background: #FFFFFF;
+  color: #8B5E3C;
+  border: 2rpx solid #8B5E3C;
+  border-radius: 44rpx;
+  font-size: 32rpx;
+  padding: 16rpx 32rpx;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.btn-secondary::after {
+  border: none;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: #8B7A6B;
+  font-size: 28rpx;
+  padding: 12rpx 16rpx;
+  text-align: center;
+}
+
+.btn-ghost::after {
+  border: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.between {
+  justify-content: space-between;
+}
+
+.wrap {
+  flex-wrap: wrap;
+}
+
+.tag {
+  display: inline-block;
+  background: #F3E8DC;
+  color: #7A5A3C;
+  border-radius: 24rpx;
+  padding: 8rpx 20rpx;
+  font-size: 26rpx;
+  margin: 0 16rpx 16rpx 0;
+}
+
+.tag-active {
+  background: #8B5E3C;
+  color: #FFFFFF;
+}
+
+.tag::after {
+  border: none;
+}
+
+.divider {
+  height: 1rpx;
+  background: #EFE6DA;
+  margin: 24rpx 0;
+}
+
+.input {
+  width: 100%;
+  min-height: 140rpx;
+  background: #FBF8F4;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  font-size: 32rpx;
+  color: #3E2F25;
+  box-sizing: border-box;
+}
+
+.progress-track {
+  height: 10rpx;
+  background: #EFE6DA;
+  border-radius: 10rpx;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #8B5E3C;
+  border-radius: 10rpx;
+  transition: width 0.3s;
+}
+
+.notice {
+  background: #FFF3E3;
+  color: #8B5E3C;
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  margin-bottom: 24rpx;
+}

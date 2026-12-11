@@ -25,7 +25,7 @@
           <div class="studio-detail-media-col">
             <div class="studio-detail-media-block">
               <div class="studio-detail-media-label">原片</div>
-              <div class="studio-detail-media" :class="ratioClass">
+              <div class="studio-detail-media is-fluid">
                 <video
                   v-if="originalSrc"
                   :key="`orig-${item.id}`"
@@ -43,7 +43,7 @@
 
             <div v-if="eraseSrc" class="studio-detail-media-block">
               <div class="studio-detail-media-label is-erase">{{ eraseLabel || '去字幕' }}</div>
-              <div class="studio-detail-media" :class="ratioClass">
+              <div class="studio-detail-media is-fluid">
                 <video
                   :key="`erase-${item.id}-${eraseSrc}`"
                   :src="eraseSrc"
@@ -56,7 +56,7 @@
 
             <div v-if="upscaleSrc" class="studio-detail-media-block">
               <div class="studio-detail-media-label is-upscale">高清</div>
-              <div class="studio-detail-media" :class="ratioClass">
+              <div class="studio-detail-media is-fluid">
                 <video
                   :key="`upscale-${item.id}-${upscaleSrc}`"
                   :src="upscaleSrc"
@@ -65,6 +65,14 @@
                   class="studio-detail-player"
                 />
               </div>
+            </div>
+
+            <div v-if="item.prompt" class="studio-detail-prompt-wrap">
+              <div class="studio-detail-prompt-head">
+                <span class="studio-detail-prompt-title">提示词</span>
+                <button type="button" class="btn btn-sm" @click="emit('copy-prompt')">复制</button>
+              </div>
+              <pre class="studio-detail-prompt">{{ item.prompt }}</pre>
             </div>
           </div>
 
@@ -283,11 +291,19 @@ onUnmounted(() => {
 }
 
 .studio-detail-media {
+  position: relative;
   border-radius: 14px;
   background: #000;
   margin: 0 auto;
   overflow: hidden;
   width: 100%;
+}
+
+.studio-detail-media.is-fluid {
+  aspect-ratio: auto;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: 0;
 }
 
 .studio-detail-media.ratio-portrait {
@@ -300,13 +316,49 @@ onUnmounted(() => {
 }
 
 .studio-detail-player {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   display: block;
   max-height: min(70vh, 640px);
   height: auto;
   object-fit: contain;
   background: #000;
   vertical-align: top;
+  color-scheme: dark;
+}
+
+.studio-detail-prompt-wrap {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-detail-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-detail-prompt-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.studio-detail-prompt {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: min(28vh, 260px);
+  overflow: auto;
 }
 
 .studio-detail-empty {

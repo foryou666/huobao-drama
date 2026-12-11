@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { db, schema, sqlite } from '../db/index.js'
 import { DEFAULT_CREDIT_PRICING, DEFAULT_USER_CREDITS, CREDIT_ACTIONS, VIDEO_BILLING_SECONDS, OFFICIAL_SEEDANCE_FAST_CREDITS_PER_SECOND, OFFICIAL_SEEDANCE_FAST_HD_CREDITS_PER_SECOND, OFFICIAL_SEEDANCE_2_0_CREDITS_PER_SECOND, OFFICIAL_SEEDANCE_2_5_CREDITS_PER_SECOND, type CreditAction, isVideoCreditAction, applyMinUserVideoCreditCost, CHENGMENG_SEEDANCE_2_0_CREDIT_COST } from '../constants/credit-actions.js'
 import { AISTARSLAB_DEFAULT_CREDIT_COST, isAistarslabPerModelCreditAction } from '../constants/aistarslab.js'
@@ -7,6 +7,19 @@ import { now } from '../utils/response.js'
 import { getAppMeta, setAppMeta } from '../db/index.js'
 import { publicizeUpstreamModelCopy } from '../constants/blobdraw.js'
 import { COMFY_QWEN_CREDIT_ACTIONS, COMFY_QWEN_IMAGE_MODEL_LABEL } from '../constants/comfy-qwen.js'
+import { COMFY_MINIMAX_CREDIT_ACTIONS, COMFY_MINIMAX_IMAGE_MODEL_LABEL } from '../constants/comfy-minimax.js'
+import {
+  MEMBERSHIP_MONTHLY_CREDIT_VALID_DAYS,
+  REFUND_CREDIT_VALID_DAYS,
+  STANDARD_RECHARGE_CREDIT_VALID_DAYS,
+} from '../constants/credit-validity.js'
+import {
+  clearCreditBatchesInTx,
+  consumeCreditBatchesInTx,
+  expiresAtFromDays,
+  insertCreditBatchInTx,
+  insertRefundCreditBatchInTx,
+} from './credit-batches.js'
 
 const CREDIT_PRICING_MIGRATION_KEY = 'credit_pricing_defaults_v2'
 const SEEDANCE_PER_SECOND_MIGRATION_KEY = 'credit_pricing_seedance_per_second_v1'
@@ -38,6 +51,8 @@ const XYQ_PRICING_KEY = 'credit_pricing_xyq_300_500_750_900_v1'
 const COZE_PRICING_KEY = 'credit_pricing_coze_50_65_v1'
 const FUNSHION_PRICING_KEY = 'credit_pricing_funshion_60_80_v1'
 const FUNSHION_25_PRICING_KEY = 'credit_pricing_funshion_seedance25_90_v1'
+const FUNSHION_25_PUHUI_PRICING_KEY = 'credit_pricing_funshion_seedance25_puhui_480_72_v1'
+const FUNSHION_25_PLUS_LABEL_KEY = 'credit_pricing_funshion_seedance25_plus_label_v1'
 const XINGYUEMENG_PRICING_KEY = 'credit_pricing_xingyuemeng_official_estimate_v5'
 const AIGCCC_PRICING_KEY = 'credit_pricing_aigccc_480_620_v2'
 const SPARK_HUB_PRICING_KEY = 'credit_pricing_spark_hub_1080p_v3'
@@ -45,6 +60,10 @@ const SPARK_HUB_PRICING_KEY = 'credit_pricing_spark_hub_1080p_v3'
 const SPARK_HUB_JIMENG_OFFICIAL_SYNC_KEY = 'credit_pricing_spark_hub_jimeng_official_sync_20261012_v1'
 /** 特价通道：0.19 元/秒 = 19 积分/秒 */
 const SPECIAL_OFFER_PRICING_KEY = 'credit_pricing_special_offer_19_v1'
+const SPECIAL_OFFER_LINGLU_PRICING_KEY = 'credit_pricing_special_offer_linglu_flat_v1'
+const SPECIAL_OFFER_ACTIVITY_LABEL_KEY = 'credit_pricing_special_offer_activity_label_v1'
+/** 去掉对用户可见的「按条，上游×2」文案 */
+const SPECIAL_OFFER_NO_UPSTREAM_X2_LABEL_KEY = 'credit_pricing_special_offer_no_upstream_x2_v1'
 const SPECIAL_OFFER_2_PRICING_KEY = 'credit_pricing_special_offer_2_v1'
 const BLOBDRAW_PRICING_KEY = 'credit_pricing_blobdraw_sd25_980_1480_v2'
 const COMFY_H3_PRICING_KEY = 'credit_pricing_comfy_h3_hailuo3_300_v1'
@@ -61,12 +80,23 @@ const BLOBDRAW_DD25_980_PRICING_KEY = 'credit_pricing_blobdraw_dd25_980_v1'
 const BLOBDRAW_MINIMAX_H3_PRICING_KEY = 'credit_pricing_blobdraw_minimax_h3_980_v1'
 const BLOBDRAW_WAN30_PRICING_KEY = 'credit_pricing_blobdraw_wan30_980_v1'
 const BLOBDRAW_WAN30_PUBLIC_LABEL_KEY = 'credit_pricing_blobdraw_wan30_public_label_v1'
+const BLOBDRAW_SD25_BO_A_PRICING_KEY = 'credit_pricing_blobdraw_sd25_bo_a_980_v1'
+const BLOBDRAW_SD25_AP_A_PRICING_KEY = 'credit_pricing_blobdraw_sd25_ap_a_980_v1'
+const BLOBDRAW_SD25_TW_A_PRICING_KEY = 'credit_pricing_blobdraw_sd25_tw_a_980_1200_v1'
+const BLOBDRAW_SD25_TJA_A_PRICING_KEY = 'credit_pricing_blobdraw_sd25_tja_a_980_v1'
+const BLOBDRAW_HAPPY_HORSE_VT_450_KEY = 'credit_pricing_blobdraw_happy_horse_vt_450_v1'
+const BLOBDRAW_HAPPY_HORSE_OFFLINE_KEY = 'credit_pricing_blobdraw_happy_horse_offline_v1'
+/** 复刻 / 婚礼流水对外文案：类型与说明统一为「视频复刻」「婚礼微电影」 */
+const REMAKE_WEDDING_CREDIT_COPY_KEY = 'credit_copy_remake_wedding_v1'
 
 const IMAGE_12_PRICING_KEY = 'credit_pricing_image_12_v1'
 const NANO_BANANA_2_PRICING_KEY = 'credit_pricing_nano_banana_19_v1'
 const APIMART_IMAGE_PRICING_KEY = 'credit_pricing_apimart_25_v1'
 const APIMART_IMAGE_LABEL_KEY = 'credit_pricing_apimart_label_v2'
 const APIMART_IMAGE_RESOLUTION_PRICING_KEY = 'credit_pricing_apimart_1k8_2k24_v2'
+const LINGLU_IMAGE25_PRICING_KEY = 'credit_pricing_linglu_image26_sunburst_28_v1'
+const LINGLU_IMAGE25_RESOLUTION_PRICING_KEY = 'credit_pricing_linglu_image26_sunburst_1k28_2k38_4k48_v1'
+const SEEDREAM_55_PRICING_KEY = 'credit_pricing_seedream55_18_v1'
 /** 生图统一 0.15 元 = 15 积分/张 */
 const IMAGE_015_YUAN_PRICING_KEY = 'credit_pricing_image_015_yuan_15_v2'
 const RESTORE_VIDEO_AFTER_FLAT12_KEY = 'credit_pricing_restore_video_after_flat12_v1'
@@ -310,6 +340,40 @@ export function applyApimartImageResolutionPricingMigration() {
   setAppMeta(APIMART_IMAGE_RESOLUTION_PRICING_KEY, now())
 }
 
+/** 灵鹿 Image 2.6 Sunburst 特价：1K=28 */
+export function applyLingluImage25CreditPricingMigration() {
+  if (getAppMeta(LINGLU_IMAGE25_PRICING_KEY)) return
+  const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.IMAGE_GENERATE_LINGLU_IMAGE25)
+  if (def) {
+    updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(LINGLU_IMAGE25_PRICING_KEY, now())
+}
+
+/** 灵鹿 Image 2.6 Sunburst：1K=28 / 2K=38 / 4K=48 */
+export function applyLingluImage25ResolutionPricingMigration() {
+  if (getAppMeta(LINGLU_IMAGE25_RESOLUTION_PRICING_KEY)) return
+  for (const action of [
+    CREDIT_ACTIONS.IMAGE_GENERATE_LINGLU_IMAGE25,
+    CREDIT_ACTIONS.IMAGE_GENERATE_LINGLU_IMAGE25_2K,
+    CREDIT_ACTIONS.IMAGE_GENERATE_LINGLU_IMAGE25_4K,
+  ]) {
+    const def = DEFAULT_CREDIT_PRICING.find(item => item.action === action)
+    if (def) updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(LINGLU_IMAGE25_RESOLUTION_PRICING_KEY, now())
+}
+
+/** 即梦通道4 Seedream 5.5：18 积分/张 */
+export function applySeedream55CreditPricingMigration() {
+  if (getAppMeta(SEEDREAM_55_PRICING_KEY)) return
+  const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.IMAGE_GENERATE_SEEDREAM_55)
+  if (def) {
+    updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(SEEDREAM_55_PRICING_KEY, now())
+}
+
 /** 生图统一 0.15 元 = 15 积分/张（须在 1:100 恢复之后） */
 export function applyImage015YuanCreditPricingMigration() {
   if (getAppMeta(IMAGE_015_YUAN_PRICING_KEY)) return
@@ -461,6 +525,31 @@ export function applyFunshionSeedance25CreditPricingMigration() {
   setAppMeta(FUNSHION_25_PRICING_KEY, now())
 }
 
+/** S通道8：接入 Seedance 2.5 普惠，仅 480p，72 积分/秒 */
+export function applyFunshionSeedance25PuhuiCreditPricingMigration() {
+  if (getAppMeta(FUNSHION_25_PUHUI_PRICING_KEY)) return
+  const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_FUNSHION_SEEDANCE_2_5_PUHUI)
+  if (def) {
+    updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(FUNSHION_25_PUHUI_PRICING_KEY, now())
+}
+
+/** 通道8：原 S 2.5 改记已下线；普惠对外名称改为 S 2.5 Plus。不改已有单价。 */
+export function applyFunshionSeedance25PlusLabelMigration() {
+  if (getAppMeta(FUNSHION_25_PLUS_LABEL_KEY)) return
+  for (const action of [
+    CREDIT_ACTIONS.VIDEO_GENERATE_FUNSHION_SEEDANCE_2_5,
+    CREDIT_ACTIONS.VIDEO_GENERATE_FUNSHION_SEEDANCE_2_5_PUHUI,
+  ]) {
+    const item = DEFAULT_CREDIT_PRICING.find(row => row.action === action)
+    if (!item) continue
+    const [row] = db.select().from(schema.creditPricing).where(eq(schema.creditPricing.action, action)).all()
+    updateCreditPricing(action, row?.cost ?? item.defaultCost, item.label, item.description)
+  }
+  setAppMeta(FUNSHION_25_PLUS_LABEL_KEY, now())
+}
+
 /** S通道9：按星月梦上游价表（时长×清晰度）一口价；管理端单价仅作参考 */
 export function applyXingyuemengCreditPricingMigration() {
   if (getAppMeta(XINGYUEMENG_PRICING_KEY)) return
@@ -527,14 +616,43 @@ export function applySparkHubJimengOfficialSync20261012Pricing() {
   setAppMeta(SPARK_HUB_JIMENG_OFFICIAL_SYNC_KEY, now())
 }
 
-/** 特价通道：统一 19 积分/秒（0.19 元/秒） */
+/** 特价通道：先落到旧的按秒价，再改成灵鹿按条占位说明。实际扣费仍以提交时的 flatCost 为准。 */
 export function applySpecialOfferCreditPricingMigration() {
   if (!getAppMeta(SPECIAL_OFFER_PRICING_KEY)) {
+    setAppMeta(SPECIAL_OFFER_PRICING_KEY, now())
+  }
+  if (!getAppMeta(SPECIAL_OFFER_LINGLU_PRICING_KEY)) {
     const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL)
     if (def) {
       updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
     }
-    setAppMeta(SPECIAL_OFFER_PRICING_KEY, now())
+    setAppMeta(SPECIAL_OFFER_LINGLU_PRICING_KEY, now())
+  }
+  if (!getAppMeta(SPECIAL_OFFER_ACTIVITY_LABEL_KEY)) {
+    const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL)
+    const [existing] = db.select().from(schema.creditPricing).where(eq(schema.creditPricing.action, CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL)).all()
+    if (def) {
+      updateCreditPricing(
+        def.action,
+        existing ? Number(existing.cost) : def.defaultCost,
+        def.label,
+        def.description,
+      )
+    }
+    setAppMeta(SPECIAL_OFFER_ACTIVITY_LABEL_KEY, now())
+  }
+  if (!getAppMeta(SPECIAL_OFFER_NO_UPSTREAM_X2_LABEL_KEY)) {
+    const def = DEFAULT_CREDIT_PRICING.find(item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL)
+    const [existing] = db.select().from(schema.creditPricing).where(eq(schema.creditPricing.action, CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL)).all()
+    if (def) {
+      updateCreditPricing(
+        def.action,
+        existing ? Number(existing.cost) : def.defaultCost,
+        def.label,
+        def.description,
+      )
+    }
+    setAppMeta(SPECIAL_OFFER_NO_UPSTREAM_X2_LABEL_KEY, now())
   }
   applySpecialOffer2CreditPricingMigration()
 }
@@ -724,6 +842,123 @@ export function applyBlobdrawWan30PublicLabelMigration() {
     )
   }
   setAppMeta(BLOBDRAW_WAN30_PUBLIC_LABEL_KEY, now())
+}
+
+/** 通道11：上新 Seedance2.5-BO渠道A（480p 980 / 720p 1200，默认档 980） */
+export function applyBlobdrawSd25BoACreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_SD25_BO_A_PRICING_KEY)) return
+  const def = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_BO_A,
+  )
+  if (def) {
+    updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(BLOBDRAW_SD25_BO_A_PRICING_KEY, now())
+}
+
+/** 通道11：改挂 Seedance2.5-AP渠道A（仅 720p，本站 980 积分/条） */
+export function applyBlobdrawSd25ApACreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_SD25_AP_A_PRICING_KEY)) return
+  const def = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_AP_A,
+  )
+  if (def) {
+    updateCreditPricing(def.action, def.defaultCost, def.label, def.description)
+  }
+  setAppMeta(BLOBDRAW_SD25_AP_A_PRICING_KEY, now())
+}
+
+/** 通道11：改挂 Seedance2.5-TW渠道A（480p 980 / 720p 1200） */
+export function applyBlobdrawSd25TwACreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_SD25_TW_A_PRICING_KEY)) return
+  const tw = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_TW_A,
+  )
+  if (tw) {
+    updateCreditPricing(tw.action, tw.defaultCost, tw.label, tw.description)
+  }
+  const ap = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_AP_A,
+  )
+  if (ap) {
+    updateCreditPricing(ap.action, ap.defaultCost, ap.label, ap.description)
+  }
+  setAppMeta(BLOBDRAW_SD25_TW_A_PRICING_KEY, now())
+}
+
+/** 通道11：改挂 Seedance2.5-TJA渠道A（仅 480p，本站 980 积分/条） */
+export function applyBlobdrawSd25TjaACreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_SD25_TJA_A_PRICING_KEY)) return
+  const tja = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_TJA_A,
+  )
+  if (tja) {
+    updateCreditPricing(tja.action, tja.defaultCost, tja.label, tja.description)
+  }
+  const tw = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_TW_A,
+  )
+  if (tw) {
+    updateCreditPricing(tw.action, tw.defaultCost, tw.label, tw.description)
+  }
+  setAppMeta(BLOBDRAW_SD25_TJA_A_PRICING_KEY, now())
+}
+
+/** 通道11 Happy-horse-2.0-VT：720p 最低价改为 450 积分（4.5 元）。只改这一条。 */
+export function applyBlobdrawHappyHorseVt450CreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_HAPPY_HORSE_VT_450_KEY)) return
+  const row = DEFAULT_CREDIT_PRICING.find(
+    item => item.action === CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_VT,
+  )
+  if (row) {
+    updateCreditPricing(row.action, row.defaultCost, row.label, row.description)
+  }
+  setAppMeta(BLOBDRAW_HAPPY_HORSE_VT_450_KEY, now())
+}
+
+/** 通道11 Happy-horse 两种已随上游下架：只改这两条的展示名，不动其它定价。 */
+export function applyBlobdrawHappyHorseOfflineCreditPricingMigration() {
+  if (getAppMeta(BLOBDRAW_HAPPY_HORSE_OFFLINE_KEY)) return
+  for (const action of [
+    CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_VT,
+    CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_PRIME_VT,
+  ]) {
+    const row = DEFAULT_CREDIT_PRICING.find(item => item.action === action)
+    if (row) updateCreditPricing(row.action, row.defaultCost, row.label, row.description)
+  }
+  setAppMeta(BLOBDRAW_HAPPY_HORSE_OFFLINE_KEY, now())
+}
+
+/**
+ * 视频复刻 / 婚礼微电影对外文案。
+ * 不写库：历史流水靠 listCreditTransactions 运行时覆盖展示；新扣费直接写短 summary。
+ */
+export function applyRemakeWeddingCreditCopyMigration() {
+  // 故意空操作，避免启动时 UPDATE credit_transactions / credit_pricing
+  void REMAKE_WEDDING_CREDIT_COPY_KEY
+}
+
+function isViralRemakeCreditRow(row: {
+  action: string
+  summary: string | null
+  resourceType: string | null
+  metadata: Record<string, unknown> | null
+}) {
+  if (row.action === CREDIT_ACTIONS.VIRAL_REMAKE) return true
+  if (String(row.resourceType || '') === 'viral_remake') return true
+  if (row.metadata && (row.metadata.viral_remake === true || row.metadata.viral_remake === 'true')) return true
+  const summary = String(row.summary || '')
+  return /一键复刻|视频复刻/.test(summary)
+}
+
+function isWeddingFilmCreditRow(row: {
+  action: string
+  summary: string | null
+  resourceType: string | null
+}) {
+  if (String(row.action || '').startsWith('wedding_film.')) return true
+  if (String(row.resourceType || '') === 'wedding_film_order') return true
+  return /婚礼微电影/.test(String(row.summary || ''))
 }
 
 /** 通道12：局域网 Comfy MiniMax Hailuo 3 按条 300 */
@@ -1331,6 +1566,7 @@ export function chargeCredits(userId: number, action: string, context: ChargeCon
 
     const newBalance = balance - cost
     const ts = now()
+    consumeCreditBatchesInTx(userId, cost)
     db.update(schema.users)
       .set({ creditsBalance: newBalance, updatedAt: ts })
       .where(eq(schema.users.id, userId))
@@ -1389,7 +1625,7 @@ function findRefundForCharge(chargeTransactionId: number) {
 /** 将扣费交易退回用户余额（幂等：同一 charge 只退一次） */
 export function refundCreditTransaction(
   chargeTransactionId: number,
-  context: ChargeContext & { metadata?: Record<string, unknown> } = {},
+  context: ChargeContext & { metadata?: Record<string, unknown>; amount?: number } = {},
 ): RefundResult | null {
   if (!chargeTransactionId) return null
 
@@ -1410,7 +1646,11 @@ export function refundCreditTransaction(
   if (!charge) return { ok: false, cost: 0, balance: 0, message: '扣费记录不存在' }
   if (charge.type !== 'charge') return { ok: false, cost: 0, balance: 0, message: '非扣费交易，无法退款' }
 
-  const refundAmount = Math.abs(charge.amount)
+  const fullAmount = Math.abs(charge.amount)
+  const requested = Number(context.amount)
+  const refundAmount = Number.isFinite(requested) && requested > 0
+    ? Math.min(fullAmount, Math.floor(requested))
+    : fullAmount
   if (refundAmount <= 0) {
     return { ok: true, cost: 0, balance: getUserBalance(charge.userId) }
   }
@@ -1444,11 +1684,20 @@ export function refundCreditTransaction(
       createdAt: ts,
     }).run()
 
+    const refundTxId = Number(res.lastInsertRowid)
+    insertRefundCreditBatchInTx({
+      userId: charge.userId,
+      amount: refundAmount,
+      expiresAt: expiresAtFromDays(REFUND_CREDIT_VALID_DAYS, ts),
+      chargeTransactionId,
+      refundTransactionId: refundTxId,
+    })
+
     return {
       ok: true,
       cost: refundAmount,
       balance,
-      transactionId: Number(res.lastInsertRowid),
+      transactionId: refundTxId,
     }
   })
 }
@@ -1492,7 +1741,17 @@ export function grantCredits(
       createdAt: ts,
     }).run()
 
-    return { ok: true, cost: -delta, balance, transactionId: Number(res.lastInsertRowid) }
+    const txId = Number(res.lastInsertRowid)
+    insertCreditBatchInTx({
+      userId,
+      amount: delta,
+      source: 'admin_grant',
+      expiresAt: null,
+      grantTransactionId: txId,
+      metadata: { operator_id: operatorId },
+    })
+
+    return { ok: true, cost: -delta, balance, transactionId: txId }
   })
 }
 
@@ -1521,6 +1780,7 @@ export function deductCredits(
 
     const newBalance = balance - delta
     const ts = now()
+    consumeCreditBatchesInTx(userId, delta)
     db.update(schema.users)
       .set({ creditsBalance: newBalance, updatedAt: ts })
       .where(eq(schema.users.id, userId))
@@ -1556,6 +1816,7 @@ export function clearCredits(
     }
 
     const ts = now()
+    clearCreditBatchesInTx(userId)
     db.update(schema.users)
       .set({ creditsBalance: 0, updatedAt: ts })
       .where(eq(schema.users.id, userId))
@@ -1585,6 +1846,9 @@ export function grantCreditsFromPayment(
     amountYuan: number
     transactionId?: string | null
     source?: string
+    /** 积分有效天数；缺省按普通充值 90 天 */
+    validDays?: number | null
+    packageId?: string | null
   },
 ): ChargeResult {
   const delta = Math.floor(amount)
@@ -1605,6 +1869,11 @@ export function grantCreditsFromPayment(
     return { ok: true, cost: -delta, balance: existing.balanceAfter, transactionId: existing.id }
   }
 
+  const validDaysRaw = meta.validDays != null ? Math.floor(Number(meta.validDays)) : STANDARD_RECHARGE_CREDIT_VALID_DAYS
+  const validDays = Number.isFinite(validDaysRaw) && validDaysRaw > 0
+    ? validDaysRaw
+    : STANDARD_RECHARGE_CREDIT_VALID_DAYS
+
   return db.transaction(() => {
     const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
     if (!user) return { ok: false, cost: 0, balance: 0, message: '用户不存在' }
@@ -1619,6 +1888,7 @@ export function grantCreditsFromPayment(
     const action = meta.provider === 'alipay' ? 'payment.alipay' : 'payment.wechat'
     const providerLabel = meta.provider === 'alipay' ? '支付宝' : '微信'
     const displayYuan = Number.isInteger(meta.amountYuan) ? String(meta.amountYuan) : meta.amountYuan.toFixed(2)
+    const expiresAt = expiresAtFromDays(validDays, ts)
 
     const res = db.insert(schema.creditTransactions).values({
       userId,
@@ -1626,18 +1896,116 @@ export function grantCreditsFromPayment(
       balanceAfter: balance,
       type: 'recharge',
       action,
-      summary: `${providerLabel}支付充值 ${displayYuan} 元（${delta} 积分）`,
+      summary: `${providerLabel}支付充值 ${displayYuan} 元（${delta} 积分，有效期 ${validDays} 天）`,
       metadata: JSON.stringify({
         order_no: meta.orderNo,
         provider: meta.provider,
         amount_yuan: meta.amountYuan,
         transaction_id: meta.transactionId || null,
         source: meta.source || 'notify',
+        package_id: meta.packageId || null,
+        valid_days: validDays,
+        expires_at: expiresAt,
       }),
       createdAt: ts,
     }).run()
 
-    return { ok: true, cost: -delta, balance, transactionId: Number(res.lastInsertRowid) }
+    const txId = Number(res.lastInsertRowid)
+    insertCreditBatchInTx({
+      userId,
+      amount: delta,
+      source: 'recharge',
+      expiresAt,
+      grantTransactionId: txId,
+      metadata: {
+        order_no: meta.orderNo,
+        package_id: meta.packageId || null,
+        valid_days: validDays,
+      },
+    })
+
+    return { ok: true, cost: -delta, balance, transactionId: txId }
+  })
+}
+
+/** 会员每月订阅积分入账（有效期默认 30 天）；periodKey 幂等 */
+export function grantMembershipMonthlyCredits(
+  userId: number,
+  amount: number,
+  meta: {
+    periodKey: string
+    packageId?: string | null
+    tier?: string | null
+    reason?: string
+  },
+): ChargeResult {
+  const delta = Math.floor(amount)
+  if (delta <= 0) return { ok: false, cost: 0, balance: getUserBalance(userId), message: '会员月赠积分必须大于 0' }
+  const periodKey = String(meta.periodKey || '').trim()
+  if (!periodKey) return { ok: false, cost: 0, balance: getUserBalance(userId), message: '缺少 periodKey' }
+
+  const existing = db.select().from(schema.creditTransactions)
+    .where(eq(schema.creditTransactions.type, 'grant'))
+    .all()
+    .find(row => {
+      if (row.action !== 'membership.monthly') return false
+      try {
+        const parsed = row.metadata ? JSON.parse(row.metadata) : null
+        return parsed?.period_key === periodKey && row.userId === userId
+      } catch {
+        return false
+      }
+    })
+  if (existing) {
+    return { ok: true, cost: -delta, balance: existing.balanceAfter, transactionId: existing.id }
+  }
+
+  const validDays = MEMBERSHIP_MONTHLY_CREDIT_VALID_DAYS
+  return db.transaction(() => {
+    const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+    if (!user) return { ok: false, cost: 0, balance: 0, message: '用户不存在' }
+
+    const balance = (user.creditsBalance ?? 0) + delta
+    const ts = now()
+    const expiresAt = expiresAtFromDays(validDays, ts)
+    db.update(schema.users)
+      .set({ creditsBalance: balance, updatedAt: ts })
+      .where(eq(schema.users.id, userId))
+      .run()
+
+    const res = db.insert(schema.creditTransactions).values({
+      userId,
+      amount: delta,
+      balanceAfter: balance,
+      type: 'grant',
+      action: 'membership.monthly',
+      summary: `会员每月积分 ${delta}（有效期 ${validDays} 天）`,
+      metadata: JSON.stringify({
+        period_key: periodKey,
+        package_id: meta.packageId || null,
+        tier: meta.tier || null,
+        reason: meta.reason || 'monthly',
+        valid_days: validDays,
+        expires_at: expiresAt,
+      }),
+      createdAt: ts,
+    }).run()
+
+    const txId = Number(res.lastInsertRowid)
+    insertCreditBatchInTx({
+      userId,
+      amount: delta,
+      source: 'membership_monthly',
+      expiresAt,
+      grantTransactionId: txId,
+      metadata: {
+        period_key: periodKey,
+        package_id: meta.packageId || null,
+        tier: meta.tier || null,
+      },
+    })
+
+    return { ok: true, cost: -delta, balance, transactionId: txId }
   })
 }
 
@@ -1646,8 +2014,12 @@ const ADMIN_CREDIT_ACTION_LABELS: Record<string, string> = {
   'admin.grant': '管理员充值',
   'admin.deduct': '管理员扣减',
   'admin.clear': '管理员清零',
+  'membership.monthly': '会员每月积分',
+  'credit.expire': '积分过期',
   [COMFY_QWEN_CREDIT_ACTIONS['1k']]: `${COMFY_QWEN_IMAGE_MODEL_LABEL} · 1K`,
   [COMFY_QWEN_CREDIT_ACTIONS['2k']]: `${COMFY_QWEN_IMAGE_MODEL_LABEL} · 2K`,
+  [COMFY_MINIMAX_CREDIT_ACTIONS['1k']]: `${COMFY_MINIMAX_IMAGE_MODEL_LABEL} · 1K`,
+  [COMFY_MINIMAX_CREDIT_ACTIONS['2k']]: `${COMFY_MINIMAX_IMAGE_MODEL_LABEL} · 2K`,
 }
 
 export function listCreditTransactions(opts: {
@@ -1669,31 +2041,38 @@ export function listCreditTransactions(opts: {
     return { items: [], total: 0, limit, offset }
   }
 
-  let query = db.select().from(schema.creditTransactions).orderBy(desc(schema.creditTransactions.createdAt))
+  const conditions: SQL[] = []
   if (opts.userIds?.length) {
-    query = query.where(inArray(schema.creditTransactions.userId, opts.userIds)) as typeof query
+    conditions.push(inArray(schema.creditTransactions.userId, opts.userIds))
   } else if (opts.userId) {
-    query = query.where(eq(schema.creditTransactions.userId, opts.userId)) as typeof query
+    conditions.push(eq(schema.creditTransactions.userId, opts.userId))
   }
-  let rows = query.all()
   if (actionFilter?.length) {
-    const allowed = new Set(actionFilter)
-    rows = rows.filter((row) => allowed.has(row.action))
+    conditions.push(inArray(schema.creditTransactions.action, actionFilter))
   }
-
-  // 管理员加减明细：不展示「给自己加减」的记录
+  // 管理员加减明细：不展示「给自己加减」
   if (opts.adminOnly) {
-    rows = rows.filter((row) => {
-      try {
-        const meta = row.metadata ? JSON.parse(row.metadata) : null
-        const oid = Number(meta?.operator_id)
-        if (Number.isFinite(oid) && oid > 0 && oid === row.userId) return false
-      } catch { /* ignore */ }
-      return true
-    })
+    conditions.push(sql`(
+      json_extract(${schema.creditTransactions.metadata}, '$.operator_id') IS NULL
+      OR CAST(json_extract(${schema.creditTransactions.metadata}, '$.operator_id') AS INTEGER) != ${schema.creditTransactions.userId}
+    )`)
   }
+  const whereClause = conditions.length ? and(...conditions) : undefined
 
-  const slice = rows.slice(offset, offset + limit)
+  const [totalRow] = db.select({ value: count() })
+    .from(schema.creditTransactions)
+    .where(whereClause)
+    .all()
+  const total = Number(totalRow?.value || 0)
+
+  const slice = db.select()
+    .from(schema.creditTransactions)
+    .where(whereClause)
+    .orderBy(desc(schema.creditTransactions.createdAt))
+    .limit(limit)
+    .offset(offset)
+    .all()
+
   const targetUserIds = [...new Set(slice.map(row => row.userId))]
   const operatorIds: number[] = []
   for (const row of slice) {
@@ -1705,7 +2084,7 @@ export function listCreditTransactions(opts: {
   }
   const lookupIds = [...new Set([...targetUserIds, ...operatorIds])]
   const users = lookupIds.length
-    ? db.select().from(schema.users).all().filter(u => lookupIds.includes(u.id))
+    ? db.select().from(schema.users).where(inArray(schema.users.id, lookupIds)).all()
     : []
   const userMap = new Map(users.map(u => [u.id, u]))
   const pricing = new Map(listCreditPricing().map(item => [item.action, item.label]))
@@ -1731,7 +2110,19 @@ export function listCreditTransactions(opts: {
         || (operatorId != null ? `用户#${operatorId}` : null)
         || (isAdminAction ? '管理员' : (u?.displayName || u?.username || null))
 
-      const baseLabel = publicizeUpstreamModelCopy(
+      const viral = isViralRemakeCreditRow({
+        action: row.action,
+        summary: row.summary,
+        resourceType: row.resourceType,
+        metadata: meta,
+      })
+      const wedding = !viral && isWeddingFilmCreditRow({
+        action: row.action,
+        summary: row.summary,
+        resourceType: row.resourceType,
+      })
+      const publicLabel = viral ? '视频复刻' : wedding ? '婚礼微电影' : null
+      const baseLabel = publicLabel || publicizeUpstreamModelCopy(
         ADMIN_CREDIT_ACTION_LABELS[row.action]
         || pricing.get(row.action)
         || row.action,
@@ -1739,7 +2130,16 @@ export function listCreditTransactions(opts: {
       let metaOut = meta
       if (metaOut && typeof metaOut === 'object') {
         metaOut = { ...metaOut }
-        if (metaOut.model != null) metaOut.model = publicizeUpstreamModelCopy(String(metaOut.model))
+        if (publicLabel) {
+          // 对外流水不暴露通道 / 模型 / 分辨率
+          delete metaOut.model
+          delete metaOut.provider
+          delete metaOut.channel
+          delete metaOut.resolution
+          delete metaOut.billing_action
+        } else if (metaOut.model != null) {
+          metaOut.model = publicizeUpstreamModelCopy(String(metaOut.model))
+        }
       }
       return {
         id: row.id,
@@ -1755,7 +2155,7 @@ export function listCreditTransactions(opts: {
         action_label: row.type === 'refund'
           ? `${baseLabel}（退款）`
           : baseLabel,
-        summary: publicizeUpstreamModelCopy(row.summary),
+        summary: publicLabel || publicizeUpstreamModelCopy(row.summary),
         drama_id: row.dramaId,
         episode_id: row.episodeId,
         resource_type: row.resourceType,
@@ -1764,7 +2164,7 @@ export function listCreditTransactions(opts: {
         created_at: row.createdAt,
       }
     }),
-    total: rows.length,
+    total,
     limit,
     offset,
   }

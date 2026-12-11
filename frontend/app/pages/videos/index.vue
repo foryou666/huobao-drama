@@ -252,12 +252,12 @@ import { videoAPI } from '~/composables/useApi'
 import { useAuth } from '~/composables/useAuth'
 import { useTeam } from '~/composables/useTeam'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, seedMediaUrlCacheFromLedgerItems, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, seedMediaUrlCacheFromLedgerItems, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -377,7 +377,7 @@ const selectedCreditHint = computed(() => {
 })
 
 function lineOptionLabel(m) {
-  const name = modelLabel(m?.id) || m?.label || m?.id
+  const name = modelLabel(m?.id) || publicVideoModelLabel(m?.id, m?.label)
   const hint = m?.ref_limits_hint
     || (m?.max_images != null ? `${m.max_images}图` : '')
   const parts = [name]
@@ -397,11 +397,7 @@ function lineOptionLabel(m) {
 function modelLabel(model) {
   const key = String(model || '').trim()
   const fromApi = chengmengModels.value.find(item => item.id === key)
-  const label = fromApi?.label
-    || CHENGMENG_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, fromApi?.label || CHENGMENG_MODEL_LABELS[key] || '')
 }
 
 const statusTabs = [
@@ -465,7 +461,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

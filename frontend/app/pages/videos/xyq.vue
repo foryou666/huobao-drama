@@ -338,7 +338,7 @@ import { videoAPI, videoUpscaleAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
@@ -355,6 +355,7 @@ import {
   setLastStudioEpisodeNumber,
 } from '~/utils/studio-episode-preference.js'
 import { studioChannelLabel } from '~/utils/studio-channel-label.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
 import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 
@@ -362,6 +363,7 @@ const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-xyq-v1'
 
 const XYQ_MODEL_IDS = [
   'xyq-video-seedance-2.5',
+  'xyq-video-seedance-2.5-flash',
   'xyq-video-seedance-2.0-fast',
   'xyq-video-seedance-2.0',
 ]
@@ -371,9 +373,12 @@ const DEFAULT_XYQ_MODEL = 'xyq-video-seedance-2.0-fast'
 const XYQ_REF_LIMITS = VIDEO_CHANNEL_REF_LIMITS['/videos/xyq']
 
 const XYQ_SEEDANCE_25_REF_LIMITS = { images: 50, audios: 3, videos: 3 }
+const XYQ_SEEDANCE_25_FLASH_REF_LIMITS = { images: 10, audios: 5, videos: 5, max_total: 20 }
 
 function refLimitsForModel(modelId) {
-  if (String(modelId || '').includes('seedance-2.5')) return XYQ_SEEDANCE_25_REF_LIMITS
+  const id = String(modelId || '')
+  if (id.includes('seedance-2.5-flash')) return XYQ_SEEDANCE_25_FLASH_REF_LIMITS
+  if (id.includes('seedance-2.5')) return XYQ_SEEDANCE_25_REF_LIMITS
   return XYQ_REF_LIMITS
 }
 
@@ -394,6 +399,7 @@ const refLimitsHint = computed(() => formatRefLimitsHint(selectedRefLimits.value
 
 const DEFAULT_XYQ_MODELS = [
   { id: 'xyq-video-seedance-2.5', label: 'S 2.5', billing_unit: 'second', credit_cost_per_second: 130, credit_cost_flat: null, duration_min: 5, duration_max: 30, duration_default: 10, ref_limits: { images: 50, audios: 3, videos: 3, max_total: 50 } },
+  { id: 'xyq-video-seedance-2.5-flash', label: 'S 2.5 Flash', billing_unit: 'second', credit_cost_per_second: 104, credit_cost_flat: null, duration_min: 5, duration_max: 30, duration_default: 10, ref_limits: { images: 10, audios: 5, videos: 5, max_total: 20 } },
   { id: 'xyq-video-seedance-2.0-fast', label: 'S 2.0 Fast VIP', billing_unit: 'flat', credit_cost_flat: 750, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'xyq-video-seedance-2.0', label: 'S 2.0 VIP', billing_unit: 'flat', credit_cost_flat: 900, duration_min: 5, duration_max: 15, duration_default: 10, ref_limits: { images: 9, audios: 3, videos: 3 } },
 ]
@@ -486,13 +492,14 @@ const selectedCreditCostPerSecond = computed(() => {
 })
 
 function modelLabel(modelId) {
-  const label = displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^xyq-video-/, '通道5 ').replace(/-/g, ' ')
-  // S 2.5 保持原样；其余走 Seedance→S 展示规则
-  if (/^S\s*2\.5$/i.test(String(label).trim())) {
-    return String(label).trim()
-  }
-  return toSeedanceDisplayLabel(label)
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  if (/^S\s*2\.5$/i.test(String(fromApi).trim())) return String(fromApi).trim()
+  const legacy = fromApi
+    ? ''
+    : (/^xyq-video-/i.test(String(modelId || ''))
+      ? String(modelId).replace(/^xyq-video-/i, '通道5 ').replace(/-/g, ' ')
+      : '')
+  return publicVideoModelLabel(modelId, fromApi || legacy)
 }
 
 function statsForTab(id) {
@@ -534,7 +541,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

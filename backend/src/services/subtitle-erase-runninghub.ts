@@ -8,7 +8,7 @@ import fs from 'fs'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { downloadFile } from '../utils/storage.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { resolveMediaUrlForExternalApi } from '../utils/oss-upload.js'
 import { tryRefundCharge } from '../utils/credit-charge.js'
 import { logTaskError, logTaskProgress, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
@@ -448,8 +448,8 @@ export async function processSubtitleEraseJob(jobId: number) {
     if (!row || !row.sourceVideoPath) return
     if (row.status === 'completed') return
 
-    const abs = resolveMediaFilePath(row.sourceVideoPath)
-    if (!abs || !fs.existsSync(abs)) {
+    const abs = await ensureLocalMediaPath(row.sourceVideoPath)
+    if (!abs) {
       await failJob(jobId, '源视频文件不存在', row.creditTransactionId)
       return
     }

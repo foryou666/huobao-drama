@@ -7,9 +7,9 @@ export const MAX_ATTACHMENTS = 12
 export const MAX_EPISODES = 300
 
 export const CATEGORIES = [
-  { id: 'short_drama', label: '短剧制作' },
+  { id: 'short_produce', label: '短剧承制' },
+  { id: 'short_edit', label: '短剧剪辑' },
   { id: 'comic_drama', label: '漫剧制作' },
-  { id: 'brand', label: '品牌内容' },
 ] as const
 
 export const MODES = [

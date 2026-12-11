@@ -363,8 +363,8 @@
         <div class="asset-foot">
           <button v-if="activeType !== 'voice'" type="button" class="btn btn-sm" @click="openAssetPreview(item)">预览</button>
           <button v-if="!item.is_showcase" type="button" class="btn btn-sm" @click="openEdit(item)">编辑</button>
-          <button v-if="!item.is_showcase" type="button" class="btn btn-sm danger ml-auto" @click="removeAsset(item)">删除</button>
-          <span v-else class="dim asset-showcase-hint ml-auto">平台示例</span>
+          <button v-if="canDeleteWholeAsset(item)" type="button" class="btn btn-sm danger ml-auto" @click="removeAsset(item)">删除</button>
+          <span v-if="item.is_showcase" class="dim asset-showcase-hint ml-auto">平台示例</span>
         </div>
       </div>
     </div>
@@ -382,7 +382,7 @@
         <div class="image-viewer-bar">
           <span class="image-viewer-title">{{ imageViewer.title }}</span>
           <button
-            v-if="isAdmin && imageViewer.canDelete"
+            v-if="imageViewer.canDelete"
             type="button"
             class="btn btn-sm danger"
             :disabled="deletingImage"
@@ -571,6 +571,21 @@ const openEditModal = ref(false)
 const route = useRoute()
 const selectedDramaId = ref('')
 const activeType = ref('character')
+
+function canDeleteWholeAsset(item) {
+  if (!item || item.is_showcase) return false
+  if (isAdmin.value) return true
+  return item.can_delete_asset === true || item.canDeleteAsset === true
+}
+
+function canDeleteAssetImage(item, rawPath) {
+  if (!rawPath || activeType.value === 'voice') return false
+  if (isAdmin.value) return true
+  if (item?.is_showcase) return false
+  const path = normalizeMediaPath(rawPath)
+  const list = item?.deletable_image_paths || item?.deletableImagePaths || []
+  return list.some(entry => normalizeMediaPath(entry) === path)
+}
 const keyword = ref('')
 const createForm = ref({
   type: 'character',
@@ -935,7 +950,7 @@ function openOutfitCandidatePreview(item, outfit, candidate) {
     title: `${item.name} · ${outfit.label} · ${candidate.label || '图片'}`,
     rawPath: raw,
     item,
-    canDelete: false,
+    canDelete: canDeleteAssetImage(item, raw),
   })
 }
 
@@ -947,7 +962,7 @@ function openPrimaryImagePreview(item) {
     title: `${item.name} · 角色主图`,
     rawPath: raw,
     item,
-    canDelete: false,
+    canDelete: canDeleteAssetImage(item, raw),
   })
 }
 
@@ -1586,7 +1601,7 @@ function openAssetPreview(item) {
     title: item.name,
     rawPath: raw,
     item,
-    canDelete: activeType.value !== 'voice',
+    canDelete: canDeleteAssetImage(item, raw),
   })
 }
 
@@ -1599,7 +1614,7 @@ function openCharacterMediaPreview(item, img) {
     title,
     rawPath: raw,
     item,
-    canDelete: true,
+    canDelete: canDeleteAssetImage(item, raw),
   })
 }
 
@@ -1612,7 +1627,7 @@ function openEntityMediaPreview(item, img) {
     title,
     rawPath: raw,
     item,
-    canDelete: true,
+    canDelete: canDeleteAssetImage(item, raw),
   })
 }
 
@@ -1640,8 +1655,8 @@ function closeImageViewer() {
 }
 
 async function deleteViewerImage() {
-  if (!isAdmin.value) return
   const ctx = imageViewer.value
+  if (!ctx.canDelete) return
   const assetId = ctx.item?.id
   const rawPath = ctx.rawPath
   if (!assetId || !rawPath) return
@@ -1686,7 +1701,8 @@ async function loadAssets({ silent = false } = {}) {
     let nextCounts = counts || {}
     let fromShowcase = false
 
-    if (!nextItems.length && !dramaId && !q) {
+    // 仅个人空库可用平台示例；当前活跃团队下列表为空时不得回落展示别人资产
+    if (!nextItems.length && !dramaId && !q && activeTeamId.value == null) {
       const showcase = await assetAPI.showcase({
         type: activeType.value,
         limit: 48,

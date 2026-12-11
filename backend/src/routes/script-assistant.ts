@@ -21,8 +21,15 @@ import {
   type ScriptAssistantAttachment,
 } from '../services/script-assistant-files.js'
 import { logActivity } from '../services/activity.js'
+import {
+  assertUserTokenAllowed,
+  listRecentTokenUsage,
+  listTokenUsageByUser,
+  recordLlmTokenUsage,
+  resolveUsageTokens,
+} from '../services/llm-token-usage.js'
 import { tryChargeUser } from '../utils/credit-charge.js'
-import { badRequest, success } from '../utils/response.js'
+import { badRequest, forbidden, success } from '../utils/response.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
@@ -45,8 +52,15 @@ function parseThreadId(raw: unknown): number | null {
 }
 
 const FORM_SKIP_KEYS = new Set([
-  'message', 'text', 'thread_id', 'course_day', 'include_course_context', 'attachment_texts',
+  'message', 'text', 'thread_id', 'course_day', 'include_course_context',
+  'drama_id', 'episode_id', 'attachment_texts', 'video_overrides',
 ])
+
+function parsePositiveId(raw: unknown): number | null {
+  if (raw == null || String(raw).trim() === '') return null
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null
+}
 
 async function collectAttachmentsFromForm(form: Record<string, unknown>) {
   const list: unknown[] = []
@@ -135,13 +149,43 @@ app.post('/chat', async (c) => {
   let courseDay: number | null = null
   let includeCourseContext = true
   let threadId: number | null = null
+  let dramaId: number | null = null
+  let episodeId: number | null = null
   let attachments: ScriptAssistantAttachment[] = []
+  let videoOverrides: {
+    model?: string
+    aspect_ratio?: string
+    resolution?: string
+    duration?: number
+  } | null = null
+
+  function parseVideoOverrides(raw: unknown) {
+    if (!raw || typeof raw !== 'object') return null
+    const o = raw as Record<string, unknown>
+    const model = String(o.model || '').trim()
+    const aspect_ratio = String(o.aspect_ratio || '').trim()
+    const resolution = String(o.resolution || '').trim()
+    const durationNum = Number(o.duration)
+    const out: {
+      model?: string
+      aspect_ratio?: string
+      resolution?: string
+      duration?: number
+    } = {}
+    if (model) out.model = model
+    if (aspect_ratio) out.aspect_ratio = aspect_ratio
+    if (resolution) out.resolution = resolution
+    if (Number.isFinite(durationNum) && durationNum > 0) out.duration = Math.floor(durationNum)
+    return Object.keys(out).length ? out : null
+  }
 
   try {
     if (contentType.includes('multipart/form-data')) {
       const form = await c.req.parseBody({ all: true }) as Record<string, unknown>
       message = String(form.message || form.text || '').trim()
       threadId = parseThreadId(form.thread_id)
+      dramaId = parsePositiveId(form.drama_id)
+      episodeId = parsePositiveId(form.episode_id)
       const dayRaw = form.course_day
       if (dayRaw != null && String(dayRaw).trim() !== '') {
         const n = Number(dayRaw)
@@ -150,6 +194,16 @@ app.post('/chat', async (c) => {
       const includeRaw = form.include_course_context
       if (includeRaw != null) {
         includeCourseContext = !['0', 'false', 'no', 'off'].includes(String(includeRaw).trim().toLowerCase())
+      }
+      if (form.video_overrides != null) {
+        try {
+          const raw = typeof form.video_overrides === 'string'
+            ? JSON.parse(String(form.video_overrides))
+            : form.video_overrides
+          videoOverrides = parseVideoOverrides(raw)
+        } catch {
+          videoOverrides = null
+        }
       }
       attachments = await collectAttachmentsFromForm(form)
       const extraRaw = form.attachment_texts
@@ -170,12 +224,18 @@ app.post('/chat', async (c) => {
         thread_id?: number | null
         course_day?: number | null
         include_course_context?: boolean
+        drama_id?: number | null
+        episode_id?: number | null
+        video_overrides?: Record<string, unknown>
         attachments?: Array<{ filename?: string; text?: string; kind?: string; url?: string }>
       }
       message = String(body.message || '').trim()
       threadId = parseThreadId(body.thread_id)
       courseDay = body.course_day ?? null
       includeCourseContext = body.include_course_context !== false
+      dramaId = parsePositiveId(body.drama_id)
+      episodeId = parsePositiveId(body.episode_id)
+      videoOverrides = parseVideoOverrides(body.video_overrides)
       attachments = (body.attachments || [])
         .map((a) => ({
           filename: String(a.filename || 'attachment').trim() || 'attachment',
@@ -191,15 +251,26 @@ app.post('/chat', async (c) => {
 
   if (!message && !attachments.length) return badRequest(c, '请输入内容，或上传图片 / 文件')
 
+  // 预留额度检查：当前只统计不拦截
+  assertUserTokenAllowed(user.id)
+
   const billed = tryChargeUser(c, CREDIT_ACTIONS.SCRIPT_ASSISTANT_CHAT, {
     summary: '剧本助手对话',
-    metadata: { course_day: courseDay, attachment_count: attachments.length, thread_id: threadId },
+    metadata: {
+      course_day: courseDay,
+      attachment_count: attachments.length,
+      thread_id: threadId,
+      drama_id: dramaId,
+      episode_id: episodeId,
+    },
   })
   if (billed.error) return billed.error
 
   logTaskStart('ScriptAssistant', 'chat', {
     userId: user.id,
     threadId,
+    dramaId,
+    episodeId,
     message: message.slice(0, 80),
     attachments: attachments.map((a) => a.filename),
   })
@@ -207,13 +278,43 @@ app.post('/chat', async (c) => {
   try {
     const result = await chatScriptAssistant({
       userId: user.id,
+      user,
       threadId,
       message,
       courseDay,
       includeCourseContext,
+      dramaId,
+      episodeId,
       attachments,
       authHeader: c.req.header('authorization') || c.req.header('Authorization') || '',
+      videoOverrides,
     })
+    const tokenResolved = resolveUsageTokens({
+      usage: result.usage,
+      estimateInputChars: Number(result.project?.drama_id ? 8000 : 2000)
+        + String(message || '').length
+        + (attachments?.reduce((s, a) => s + String(a.text || '').length, 0) || 0),
+      estimateOutputChars: String(result.reply || '').length,
+    })
+    const usageId = recordLlmTokenUsage({
+      userId: user.id,
+      feature: 'script_assistant',
+      model: result.model,
+      inputTokens: tokenResolved.input_tokens,
+      outputTokens: tokenResolved.output_tokens,
+      totalTokens: tokenResolved.total_tokens,
+      cachedInputTokens: tokenResolved.cached_input_tokens,
+      estimated: tokenResolved.estimated,
+      threadId: result.thread_id,
+      dramaId: result.project?.drama_id ?? dramaId,
+      episodeId: result.project?.episode_id ?? episodeId,
+      metadata: {
+        project_context_attached: result.project_context_attached,
+        course_context_attached: result.course_context_attached,
+        generation_action: result.generation_action || null,
+      },
+    })
+
     logActivity(user, {
       action: 'script_assistant.chat',
       summary: result.generation_action
@@ -231,23 +332,45 @@ app.post('/chat', async (c) => {
         upstream_task_id: result.upstream_task_id,
         upstream_credit_cost: result.upstream_credit_cost,
         course_context_attached: result.course_context_attached,
+        project_context_attached: result.project_context_attached,
+        project: result.project || null,
         attachment_names: result.attachment_names,
         generation_action: result.generation_action || null,
         media: result.media || [],
         credit_tx_id: billed.charge.transactionId,
+        token_usage_id: usageId,
+        token_usage: tokenResolved,
       },
     })
     logTaskSuccess('ScriptAssistant', 'chat', {
       upstream_task_id: result.upstream_task_id,
       model: result.model,
       generation_action: result.generation_action || null,
+      token_usage: tokenResolved,
     })
-    return success(c, result)
+    return success(c, {
+      ...result,
+      token_usage: tokenResolved,
+    })
   } catch (err: any) {
     const msg = String(err?.message || err || '对话失败')
     logTaskError('ScriptAssistant', 'chat', { error: msg })
     return badRequest(c, msg)
   }
+})
+
+/** 管理端：按用户汇总剧本助手 Token 用量（先统计不限额） */
+app.get('/admin/token-usage', (c) => {
+  const user = getAuthUser(c)
+  if (user.role !== 'admin') return forbidden(c, '需要管理员权限')
+  const from = c.req.query('from') || null
+  const to = c.req.query('to') || null
+  const limit = Number(c.req.query('limit') || 100)
+  return success(c, {
+    ...listTokenUsageByUser({ feature: 'script_assistant', from, to, limit }),
+    recent: listRecentTokenUsage({ feature: 'script_assistant', limit: 30 }),
+    note: '当前仅统计，不限制。后续可按月额度拦截并提示「资源紧张」。',
+  })
 })
 
 export default app

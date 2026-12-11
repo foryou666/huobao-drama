@@ -19,6 +19,12 @@ export type SparkHubVideoModel =
 
 export const SPARK_HUB_DEFAULT_VIDEO_MODEL = SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST
 
+/** WorkBuddy / Agent-IM 会话默认（与前台工作室默认可不同） */
+export const SPARK_HUB_AGENT_DEFAULT_VIDEO_MODEL = SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0
+export const SPARK_HUB_AGENT_DEFAULT_RESOLUTION = '480p'
+/** Agent / MCP 画幅仅开放竖屏 / 横屏 */
+export const SPARK_HUB_AGENT_ASPECT_RATIOS = ['9:16', '16:9'] as const
+
 /** 前台可选：已下架 Mini，仅 Fast / 2.0 / 2.5 */
 export const SPARK_HUB_ENABLED_VIDEO_MODELS: readonly SparkHubVideoModel[] = [
   SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST,
@@ -320,3 +326,13 @@ export const SPARK_HUB_SEEDANCE_2_0_MINI_CREDIT_REF = resolveSparkHubUserCreditC
   5,
   '480p',
 )
+
+/**
+ * 参考样片常带版权配乐。这些业务关 generate_audio，
+ * 避免上游 OutputAudioSensitiveContentDetected.PolicyViolation。
+ */
+export const SPARK_HUB_MUTE_AUDIO_STYLES = new Set(['wedding_film', 'viral_remake', 'long_repaint'])
+
+export function sparkHubShouldGenerateAudio(style?: string | null): boolean {
+  return !SPARK_HUB_MUTE_AUDIO_STYLES.has(String(style || '').trim())
+}

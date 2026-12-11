@@ -4,9 +4,10 @@
       <div class="studio-header-copy">
         <h1 class="studio-title">通道11</h1>
         <StudioGuideButton title="通道11 使用说明">
-          <p class="studio-guide-line">与通道10新相同的左右分栏布局。可选模型：Seedance2.5-DD、MiniMax-H3、s2.5 ww。点封面或详情会弹窗播放与操作，列表位置保持不变。</p>
+          <p class="studio-guide-line">与通道10新相同的左右分栏布局。当前模型：Seedance2.5-TJA渠道A、WAN3.0-VT渠道。Happy-horse 两种已随上游下架。点封面或详情会弹窗播放与操作，列表位置保持不变。</p>
           <p class="studio-guide-line">{{ STUDIO_PROJECT_REF_GUIDE }}</p>
-          <p class="studio-guide-line studio-guide-emphasize">三档均为按条 980 积分（9.8 元）。Seedance2.5-DD：480p、4–30s、30 图/10 音频；MiniMax-H3：768p、4–15s、9 图/3 视频/3 音频；s2.5 ww：480p、2–30s、10 图/3 视频/3 音频。</p>
+          <p class="studio-guide-line studio-guide-emphasize">Seedance2.5-TJA渠道A：按条一口价，仅 480p 980 积分；4–30s、30 图/10 视频/10 音频。</p>
+          <p class="studio-guide-line studio-guide-emphasize">WAN3.0-VT渠道：720p 450 / 1080p 500 积分/条；3–30s、10 图/5 视频/5 音频。</p>
           <p class="studio-guide-line studio-guide-emphasize">成片后可 LTX / 火山去字幕，以及 SeedVR2 跑高清。建议先去字幕再高清。</p>
         </StudioGuideButton>
         <StudioStatusDropdown
@@ -260,13 +261,13 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioVideoDetailModal from '~/components/StudioVideoDetailModal.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE, canUseBlobdrawChannel } from '~/constants/video-channels.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   buildVideoLedgerCacheKey,
@@ -421,10 +422,21 @@ const blobdrawDefaultResolution = computed(() =>
 function modelLabel(model) {
   const key = String(model || '').trim()
   const fromApi = blobdrawModels.value.find(item => item.id === key)
+  if (/happy-horse/i.test(key) || /happy-horse/i.test(String(fromApi?.label || ''))) {
+    const name = String(fromApi?.label || key).replace(/（已下线）$/, '').trim()
+    return `${name}（已下线）`
+  }
+  if (/wan3\.0-vt|wan-3\.0-vt/i.test(key) || /wan3\.0-vt|wan-3\.0-vt/i.test(String(fromApi?.label || ''))) {
+    return String(fromApi?.label || key).trim()
+  }
   let legacy = ''
   // 对用户不暴露上游 wan3.0，统一显示 s2.5 ww（分辨率由 modelTag 另拼）
   if (/wan3\.0-video|wan3\.0|^s2\.5\s*ww$/i.test(key)) legacy = 's2.5 ww'
   else if (/minimax-h3|minimax_h3/i.test(key)) legacy = 'MiniMax-H3'
+  else if (/seedance2\.5-tja|2\.5-tja/i.test(key)) legacy = 'Seedance2.5-TJA渠道A'
+  else if (/seedance2\.5-tw|2\.5-tw/i.test(key)) legacy = 'Seedance2.5-TW渠道A'
+  else if (/seedance2\.5-ap|2\.5-ap/i.test(key)) legacy = 'Seedance2.5-AP渠道A'
+  else if (/seedance2\.5-bo|bo-2\.5-301010|2\.5-bo/i.test(key)) legacy = 'Seedance2.5-BO渠道A'
   else if (/dd-2\.5-3010|seedance2\.5-dd|seedance-2\.5-dd/i.test(key)) legacy = 'Seedance2.5-DD'
   else if (/hss-seedance-2\.5-301010/i.test(key)) legacy = 'hss · 2.5 · 301010（已下线）'
   else if (/hss-seedance-2\.0-933/i.test(key)) legacy = 'hss · 2.0 · 933（已下线）'
@@ -439,12 +451,17 @@ function modelLabel(model) {
   let label = fromApi?.label
     || legacy
     || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  if (/wan3\.0/i.test(String(label))) label = 's2.5 ww'
-  // DD / MiniMax / s2.5 ww 保留展示名；其它标签去掉冗余 480p 后缀
-  if (/seedance2\.5-dd|dd-2\.5-3010|minimax-h3|s2\.5\s*ww/i.test(String(label))) return String(label).trim()
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+    || ''
+  if (/wan3\.0/i.test(String(label)) && !/wan3\.0-vt|wan-3\.0-vt/i.test(String(label))) label = 's2.5 ww'
+  if (/tja渠道a/i.test(String(label))) label = 'Seedance2.5-TJA渠道A'
+  if (/tw渠道a/i.test(String(label))) label = 'Seedance2.5-TW渠道A'
+  if (/ap渠道a/i.test(String(label))) label = 'Seedance2.5-AP渠道A'
+  if (/bo-2\.5-301010/i.test(String(label))) label = 'Seedance2.5-BO渠道A'
+  // TJA / TW / AP / BO / DD / MiniMax / s2.5 ww 保留展示名；其它走统一对外映射（禁止回退真实 id）
+  if (/seedance2\.5-tja|seedance2\.5-tw|seedance2\.5-ap|seedance2\.5-bo|seedance2\.5-dd|dd-2\.5-3010|minimax-h3|s2\.5\s*ww/i.test(String(label))) {
+    return String(label).trim()
+  }
+  return publicVideoModelLabel(key, label)
 }
 
 function modelTagLabel(item) {
@@ -510,7 +527,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -1021,11 +1038,12 @@ async function loadBlobdrawOptions() {
     blobdrawConfigId.value = res?.config_id ?? null
     blobdrawModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
       credit_cost_1080p: item.credit_cost_1080p,
+      aspect_ratios: item.aspect_ratios || item.aspectRatios || null,
       resolutions: item.resolutions,
       default_resolution: item.default_resolution,
       credit_cost_matrix: item.credit_cost_matrix || null,
@@ -1042,13 +1060,13 @@ async function loadBlobdrawOptions() {
       const preferred = [
         res?.default_model,
         blobdrawModels.value.find(item => item.default_option)?.id,
-        blobdrawModels.value.find(item => /dd-2\.5-3010/i.test(String(item.id)))?.id,
+        blobdrawModels.value.find(item => /seedance2\.5-tja/i.test(String(item.id)))?.id,
         blobdrawModels.value[0]?.id,
-        'DD-2.5-3010',
+        'Seedance2.5-TJA渠道A',
       ].map(v => String(v || '')).find(id => blobdrawModels.value.some(item => item.id === id))
       const current = String(selectedBlobdrawModel.value || '')
       if (!blobdrawModels.value.some(item => item.id === current)) {
-        selectedBlobdrawModel.value = preferred || blobdrawModels.value[0]?.id || 'DD-2.5-3010'
+        selectedBlobdrawModel.value = preferred || blobdrawModels.value[0]?.id || 'Seedance2.5-TJA渠道A'
       }
     }
   } catch {

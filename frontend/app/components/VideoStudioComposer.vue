@@ -371,7 +371,7 @@
                 :class="{ active: fixedModel === model.id }"
                 @click="selectOfficialModel(model.id)"
               >
-                {{ toSeedanceDisplayLabel(model.label || model.id) }}
+                {{ publicVideoModelLabel(model.id, model.label) }}
               </button>
             </div>
 
@@ -735,7 +735,7 @@ import {
   setLastStudioEpisodeNumber,
 } from '~/utils/studio-episode-preference.js'
 import VoiceAssetPickerModal from '~/components/VoiceAssetPickerModal.vue'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel, toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
 import { validateSeedanceReferenceImageDimensions } from '~/utils/seedance-ref-image.js'
 
 const props = defineProps({
@@ -1051,7 +1051,8 @@ const webChannelResolutionChoices = computed(() => {
   if (props.hideResolution) {
     return [{ id: '480p', label: '480p' }]
   }
-  if (!props.blobdrawMode && normalized.length < 2) {
+  const explicitList = Array.isArray(sourceList) && sourceList.length > 0
+  if (!props.blobdrawMode && !explicitList && normalized.length < 2) {
     for (const id of ['480p', '720p']) {
       if (!normalized.includes(id)) normalized.push(id)
     }
@@ -1071,6 +1072,12 @@ const effectiveAspectRatios = computed(() => {
   if (props.cozeMode) return cozeAspectRatios
   if (props.funshionMode || props.xingyuemengMode) return cozeAspectRatios
   if (jimengLikeMode.value) return jimengAspectRatios
+  if (props.sparkHubMode || props.blobdrawMode) {
+    const models = Array.isArray(props.sparkHubModels) ? props.sparkHubModels : []
+    const model = models.find(item => item.id === props.fixedModel) || models[0]
+    const fromModel = model?.aspect_ratios
+    if (Array.isArray(fromModel) && fromModel.length) return fromModel.map(item => String(item))
+  }
   return defaultAspectRatios
 })
 
@@ -1308,9 +1315,20 @@ function clampDuration(value) {
 }
 
 watch(
-  () => [props.blobdrawMode, durationSelectOptions.value, props.fixedModel],
+  () => [props.fixedModel, effectiveAspectRatios.value.join('|')],
   () => {
-    if (!props.blobdrawMode) return
+    if (!props.sparkHubMode && !props.blobdrawMode) return
+    const allowed = effectiveAspectRatios.value
+    if (!allowed.length || allowed.includes(aspectRatio.value)) return
+    aspectRatio.value = allowed.includes('9:16') ? '9:16' : allowed[0]
+  },
+)
+
+watch(
+  () => [props.blobdrawMode, props.durationOptions, durationSelectOptions.value, props.fixedModel],
+  () => {
+    const discrete = Array.isArray(props.durationOptions) && props.durationOptions.length
+    if (!props.blobdrawMode && !discrete) return
     const opts = durationSelectOptions.value
     if (!Array.isArray(opts) || !opts.length) return
     if (!opts.includes(duration.value)) {
@@ -1318,6 +1336,7 @@ watch(
       duration.value = opts.includes(def) ? def : opts[0]
     }
   },
+  { immediate: true },
 )
 
 watch(
@@ -1378,15 +1397,55 @@ const displayCreditHint = computed(() => {
       return `${Number(cost)} 积分（${secs}s · ${res}）`
     }
   }
-  // 通道10 / 11：优先矩阵一口价，避免首页把 5s 参考价误当成「每秒」再 × 时长
+  // 通道10 / 11 / 活动通道：优先矩阵一口价；Magi 按秒用秒价 × 时长
   if (sparkHubLikeMode.value) {
     const model = selectedSparkHubModelMeta.value
+    if (model?.billing_unit === 'second') {
+      const secs = Number(duration.value)
+      const res = String(resolution.value || props.sparkHubDefaultResolution || '')
+      const matrix = model?.credit_cost_matrix
+      const matrixCost = matrix?.[res]?.[secs] ?? matrix?.[res]?.[String(secs)]
+      if (matrixCost != null && Number.isFinite(Number(matrixCost)) && Number.isFinite(secs) && secs > 0) {
+        const total = Number(matrixCost)
+        const rate = Math.max(1, Math.round(total / secs))
+        return `${total} 积分（${rate}×${secs}s）`
+      }
+      const perSecByRes = res === '480p' ? model?.credit_cost_480p
+        : res === '720p' ? model?.credit_cost_720p
+          : res === '768p' ? model?.credit_cost_768p
+            : res === '1080p' ? model?.credit_cost_1080p
+              : res === '2k' ? model?.credit_cost_2k
+                : res === '4k' ? model?.credit_cost_4k
+                  : null
+      const perSec = Number(perSecByRes ?? model?.credit_cost_per_second)
+      if (Number.isFinite(perSec) && perSec > 0 && Number.isFinite(secs) && secs > 0) {
+        const total = Math.max(1, Math.round(perSec * secs))
+        return `${total} 积分（${perSec}×${secs}s）`
+      }
+    }
     if (props.blobdrawMode) {
       const perSec = Number(model?.credit_cost_per_second)
       const secs = Number(duration.value)
       if (Number.isFinite(perSec) && perSec > 0 && Number.isFinite(secs) && secs > 0) {
         const total = Math.max(1, Math.round(perSec * secs))
         return `${total} 积分（${perSec}×${secs}s）`
+      }
+      // 分档分辨率一口价：优先矩阵（如 BO 480p=980 / 720p=1200）
+      const matrix = model?.credit_cost_matrix
+      const res = String(resolution.value || props.sparkHubDefaultResolution || '480p')
+      const matrixCost = matrix?.[res]?.[secs] ?? matrix?.[res]?.[String(secs)]
+      if (matrixCost != null && Number.isFinite(Number(matrixCost))) {
+        return `${Number(matrixCost)} 积分/次`
+      }
+      const byRes = res === '1080p'
+        ? model?.credit_cost_1080p
+        : res === '720p'
+          ? model?.credit_cost_720p
+          : res === '768p'
+            ? model?.credit_cost_768p
+            : model?.credit_cost_480p
+      if (byRes != null && Number.isFinite(Number(byRes))) {
+        return `${Number(byRes)} 积分/次`
       }
       const flat = model?.credit_cost_flat ?? model?.credit_cost
       if (flat != null && Number.isFinite(Number(flat))) {
@@ -1399,7 +1458,7 @@ const displayCreditHint = computed(() => {
     const cost = matrix?.[res]?.[secs] ?? matrix?.[res]?.[String(secs)]
     if (cost != null && Number.isFinite(Number(cost))) {
       const total = Number(cost)
-      if (props.blobdrawMode) return `${total} 积分/次`
+      if (props.blobdrawMode || model?.billing_unit === 'flat') return `${total} 积分/条`
       if (Number.isFinite(secs) && secs > 0) {
         const rate = Math.max(1, Math.round(total / secs))
         return `${total} 积分（${rate}×${secs}s）`
@@ -3097,6 +3156,46 @@ function selectOfficialModel(modelId) {
   emit('update:fixedModel', modelId)
 }
 
+function composerRefLimitMessage(payload) {
+  const keyOf = (url) => String(url || '').trim().split('?')[0].split('#')[0].toLowerCase()
+  const images = new Set()
+  const videos = new Set()
+  const audios = new Set()
+  const refs = Array.isArray(payload?.content_refs) ? payload.content_refs : []
+  for (const ref of refs) {
+    const key = keyOf(ref?.url)
+    if (!key) continue
+    const type = String(ref?.type || '').toLowerCase()
+    if (type === 'video') videos.add(key)
+    else if (type === 'audio') audios.add(key)
+    else if (type === 'image') images.add(key)
+  }
+  for (const url of payload?.reference_image_urls || []) {
+    const key = keyOf(url)
+    if (key && !/\.(mp4|mov|webm|mkv|m4v|avi)$/.test(key)) images.add(key)
+  }
+  for (const url of [payload?.image_url, payload?.first_frame_url, payload?.last_frame_url]) {
+    const key = keyOf(url)
+    if (key && !/\.(mp4|mov|webm|mkv|m4v|avi)$/.test(key) && !videos.has(key)) images.add(key)
+  }
+  for (const key of videos) images.delete(key)
+  if (images.size > maxImages.value) {
+    return `最多 ${maxImages.value} 张参考图，当前 ${images.size} 张。请删掉多余参考图后再生成`
+  }
+  if (videos.size > maxVideoRefs.value) {
+    return `最多 ${maxVideoRefs.value} 个参考视频，当前 ${videos.size} 个`
+  }
+  if (audios.size > maxVoiceRefs.value) {
+    return `最多 ${maxVoiceRefs.value} 个参考音频，当前 ${audios.size} 个`
+  }
+  const maxTotal = activeOverrideRefLimits.value?.max_total
+  const total = images.size + videos.size + audios.size
+  if (maxTotal != null && total > maxTotal) {
+    return `参考素材合计最多 ${maxTotal} 个，当前 ${total} 个`
+  }
+  return ''
+}
+
 async function submit() {
   if (props.generating || composerSubmitting.value) {
     toast.warning('正在提交中，请稍候')
@@ -3223,6 +3322,11 @@ async function submit() {
         return
       }
     }
+    const limitMsg = composerRefLimitMessage(payload)
+    if (limitMsg) {
+      toast.error(limitMsg)
+      return
+    }
     emit('generate', applyFixedOfficialPayload(payload))
     return
   }
@@ -3266,6 +3370,11 @@ async function submit() {
     }
   }
 
+  const limitMsg = composerRefLimitMessage(payload)
+  if (limitMsg) {
+    toast.error(limitMsg)
+    return
+  }
   emit('generate', applyFixedOfficialPayload(payload))
   } finally {
     composerSubmitting.value = false
@@ -4448,7 +4557,8 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft, setPromptText })
 }
 
 .composer-option-label {
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-dim);
   white-space: nowrap;
 }
@@ -4480,8 +4590,9 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft, setPromptText })
 }
 
 .composer-pills-official .composer-option-label {
-  font-size: 11px;
-  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
   padding: 0 2px;
   white-space: nowrap;
 }
@@ -4493,7 +4604,7 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft, setPromptText })
 .composer-pill {
   border: none;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-dim);
   font-size: 11px;
   padding: 4px 10px;
   border-radius: 999px;

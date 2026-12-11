@@ -7,9 +7,14 @@ import { hashPassword, verifyPassword } from '../utils/password.js'
 import { signUserToken, requireAuth, type AuthVariables } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { getUserBalance, ensureUserCredits } from '../services/credits.js'
-import { getUserTeams, ensureUserPersonalTeam, isOpcReviewUser } from '../services/teams.js'
+import { getUserTeams, ensureUserPersonalTeam, canEnterReview } from '../services/teams.js'
 import { isCampTeamName } from '../services/comic-course.js'
 import { getClientIp } from '../utils/client-ip.js'
+import {
+  createUserLoginSession,
+  getUserAuthEpoch,
+  revokeUserLoginSession,
+} from '../services/user-login-sessions.js'
 import { evaluateLoginIpAccess } from '../utils/login-ip.js'
 import { isAliyunSmsConfigured, sendAliyunSmsCode } from '../services/aliyun-sms.js'
 import { normalizeAccessTier } from '../utils/access-tier.js'
@@ -18,6 +23,10 @@ import {
   SPECIAL_OFFER_SIGNUP_SOURCE,
   specialChannelsForSignup,
 } from '../constants/special-offer-invite.js'
+import {
+  isWorkbuddyConnectorInvite,
+  WORKBUDDY_SIGNUP_SOURCE,
+} from '../constants/workbuddy-invite.js'
 import { isMembershipExpired } from '../utils/membership-expiry.js'
 import {
   getUserEnabledVideoChannels,
@@ -28,8 +37,8 @@ const PHONE_RE = /^1[3-9]\d{9}$/
 const CODE_TTL_MS = 5 * 60 * 1000
 const SEND_COOLDOWN_MS = 60 * 1000
 const MAX_VERIFY_ATTEMPTS = 5
-/** 暂时关闭公开注册（改回 true 即可恢复） */
-const PUBLIC_REGISTRATION_ENABLED = false
+/** 全站开放手机号注册（婚礼微电影、企业微短剧和主站共用） */
+const PUBLIC_REGISTRATION_ENABLED = true
 /** 同一 IP 每小时最多发短信次数（防刷） */
 const SMS_IP_HOURLY_LIMIT = 20
 const smsIpHits = new Map<string, number[]>()
@@ -56,20 +65,21 @@ function recordSmsIpHit(ip: string) {
 }
 
 function registrationAccess(body: Record<string, unknown>):
-  | { ok: true, viaInvite: boolean }
+  | { ok: true, viaInvite: boolean, viaWorkbuddy: boolean }
   | { ok: false, message: string } {
   const raw = body.invite_code ?? body.invite
   if (String(raw || '').trim()) {
+    if (isWorkbuddyConnectorInvite(raw)) return { ok: true, viaInvite: false, viaWorkbuddy: true }
     if (!isSpecialOfferInviteCode(raw)) return { ok: false, message: '注册链接无效' }
-    return { ok: true, viaInvite: true }
+    return { ok: true, viaInvite: true, viaWorkbuddy: false }
   }
   if (!PUBLIC_REGISTRATION_ENABLED) {
     return { ok: false, message: '暂不开放注册，请联系管理员开通账号' }
   }
-  return { ok: true, viaInvite: false }
+  return { ok: true, viaInvite: false, viaWorkbuddy: false }
 }
 
-function userPayload(row: typeof schema.users.$inferSelect) {
+export function buildAuthUserPayload(row: typeof schema.users.$inferSelect) {
   ensureUserCredits(row.id)
   ensureUserPersonalTeam(row.id, row.displayName || row.username)
   const teams = getUserTeams(row.id)
@@ -94,13 +104,17 @@ function userPayload(row: typeof schema.users.$inferSelect) {
     teams,
     active_team_id: teams[0]?.id ?? null,
     can_use_funshion: true,
-    can_use_review: isOpcReviewUser(row.id, row.role),
+    can_use_review: canEnterReview(row.id, row.role),
     can_use_special_offer: specialChannels.special,
     can_use_special_offer_2: specialChannels.special2,
     can_access_camp_course: row.role === 'admin' || teams.some((t) => isCampTeamName(t.name)),
     created_at: row.createdAt,
   }
   return payload
+}
+
+function userPayload(row: typeof schema.users.$inferSelect) {
+  return buildAuthUserPayload(row)
 }
 
 function normalizePhone(raw: unknown): string {
@@ -111,7 +125,10 @@ const app = new Hono<{ Variables: AuthVariables }>()
 
 /** GET /auth/invite/:code — 专用注册链接是否有效（不要求登录） */
 app.get('/invite/:code', (c) => {
-  if (!isSpecialOfferInviteCode(c.req.param('code'))) return badRequest(c, '注册链接无效')
+  const code = c.req.param('code')
+  if (!isSpecialOfferInviteCode(code) && !isWorkbuddyConnectorInvite(code)) {
+    return badRequest(c, '注册链接无效')
+  }
   return success(c, { valid: true })
 })
 
@@ -230,7 +247,9 @@ app.post('/register', async (c) => {
     isActive: true,
     creditsBalance: 0,
     accessTier: 'public',
-    signupSource: access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null,
+    signupSource: access.viaWorkbuddy
+      ? WORKBUDDY_SIGNUP_SOURCE
+      : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
     createdAt: ts,
     updatedAt: ts,
   }).run()
@@ -250,12 +269,36 @@ app.post('/register', async (c) => {
     displayName: created.displayName || created.username,
     role: created.role as 'admin' | 'user',
   }
-  const token = await signUserToken(user)
+  const clientIp = getClientIp(c)
+  const session = createUserLoginSession({
+    userId: created.id,
+    ip: clientIp,
+    userAgent: c.req.header('user-agent'),
+  })
+  const token = await signUserToken(user, {
+    sessionId: session.id,
+    authEpoch: getUserAuthEpoch(created.id),
+  })
   logActivity(user, {
     action: 'auth.register',
     summary: '手机号注册',
-    metadata: { phone, signup_source: access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null },
+    metadata: {
+      phone,
+      signup_source: access.viaWorkbuddy
+        ? WORKBUDDY_SIGNUP_SOURCE
+        : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
+      session_id: session.id,
+    },
   })
+
+  void import('../services/ops-notify.js').then(({ notifyUserRegistered }) => notifyUserRegistered({
+    userId: created.id,
+    username: created.username,
+    displayName: created.displayName,
+    signupSource: access.viaWorkbuddy
+      ? WORKBUDDY_SIGNUP_SOURCE
+      : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
+  })).catch(() => {})
 
   return success(c, {
     token,
@@ -315,11 +358,22 @@ app.post('/login', async (c) => {
     displayName: row.displayName || row.username,
     role: row.role as 'admin' | 'user',
   }
-  const token = await signUserToken(user)
+  const session = createUserLoginSession({
+    userId: row.id,
+    ip: clientIp,
+    userAgent: c.req.header('user-agent'),
+  })
+  const token = await signUserToken(user, {
+    sessionId: session.id,
+    authEpoch: getUserAuthEpoch(row.id),
+  })
   logActivity(user, {
     action: 'auth.login',
     summary: clientIp ? `用户登录（${clientIp}）` : '用户登录',
-    metadata: clientIp ? { client_ip: clientIp } : undefined,
+    metadata: {
+      ...(clientIp ? { client_ip: clientIp } : {}),
+      session_id: session.id,
+    },
   })
 
   return success(c, {
@@ -334,6 +388,25 @@ app.get('/me', requireAuth, async (c) => {
   const [row] = db.select().from(schema.users).where(eq(schema.users.id, authUser.id)).all()
   if (!row) return unauthorized(c, '用户不存在')
   return success(c, userPayload(row))
+})
+
+// POST /auth/logout — 退出当前设备会话
+app.post('/logout', requireAuth, async (c) => {
+  const authUser = c.get('user')
+  if (authUser.sessionId) {
+    revokeUserLoginSession({
+      sessionId: authUser.sessionId,
+      userId: authUser.id,
+      revokedBy: authUser.id,
+      reason: 'self_logout',
+    })
+  }
+  logActivity(authUser, {
+    action: 'auth.logout',
+    summary: '用户退出登录',
+    metadata: authUser.sessionId ? { session_id: authUser.sessionId } : undefined,
+  })
+  return success(c, { ok: true })
 })
 
 export default app

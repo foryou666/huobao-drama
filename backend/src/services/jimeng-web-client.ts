@@ -491,9 +491,10 @@ export async function uploadJimengMedia(
   session: JimengWebSession,
   buffer: Buffer,
   mediaType: 'video' | 'audio',
+  maxVideoSec?: number,
 ) {
   const auth = await getJimengUploadCredentials(session, 1)
-  return uploadJimengMediaViaVod(auth, buffer, mediaType)
+  return uploadJimengMediaViaVod(auth, buffer, mediaType, maxVideoSec)
 }
 
 /** 国内站上传参考图后需走 algo_proxy 人脸/IP 安全确认，否则 generate 会报「需要安全确认」 */
@@ -540,6 +541,115 @@ export function extractJimengVideoUrl(item: any): string | null {
     || item?.video?.download_url
     || item?.video?.url
     || null
+}
+
+/** 网页播放地址带水印。下载按钮走 get_local_item_list，无水印地址在 video_model.video_list.*.main_url（Base64）。 */
+const JIMENG_DOWNLOAD_QUALITY_KEYS = ['video_4', 'video_3', 'video_2', 'video_1']
+
+function decodeJimengMediaUrl(raw: unknown): string | null {
+  const text = String(raw || '').trim()
+  if (!text) return null
+  if (text.startsWith('http')) return text.replace(/\\u0026/g, '&')
+  try {
+    const decoded = Buffer.from(text, 'base64').toString('utf8').trim().replace(/\\u0026/g, '&')
+    if (decoded.startsWith('http')) return decoded
+  } catch {
+    /* 不是 Base64 */
+  }
+  return null
+}
+
+export function extractJimengUnwatermarkedVideoUrl(item: any): string | null {
+  const videoModelStr = item?.video?.video_model
+  if (typeof videoModelStr !== 'string' || !videoModelStr.trim()) return null
+  let videoModel: any
+  try {
+    videoModel = JSON.parse(videoModelStr)
+  } catch {
+    return null
+  }
+  const videoList = videoModel?.video_list
+  if (!videoList || typeof videoList !== 'object') return null
+  const keys = [
+    ...JIMENG_DOWNLOAD_QUALITY_KEYS.filter(key => key in videoList),
+    ...Object.keys(videoList).filter(key => !JIMENG_DOWNLOAD_QUALITY_KEYS.includes(key)),
+  ]
+  for (const key of keys) {
+    const url = decodeJimengMediaUrl(videoList[key]?.main_url)
+    if (url) return url
+  }
+  return null
+}
+
+export function jimengHistoryItemId(item: any): string | null {
+  const id = item?.item_id || item?.id || item?.local_item_id || item?.common_attr?.id
+  const text = String(id || '').trim()
+  return text || null
+}
+
+/** 即梦网页「下载」按钮使用的接口，返回无水印原片。失败时返回 null，调用方再退回播放地址。 */
+export async function fetchJimengDownloadVideoUrl(session: JimengWebSession, itemId: string): Promise<string | null> {
+  const id = String(itemId || '').trim()
+  if (!id) return null
+  const result = await jimengRequest<any>(session, 'POST', '/mweb/v1/get_local_item_list', {
+    data: {
+      item_id_list: [id],
+      pack_item_opt: {
+        scene: 1,
+        need_data_integrity: true,
+      },
+      is_for_video_download: true,
+    },
+  })
+  const itemList = result?.item_list || result?.local_item_list || []
+  const item = Array.isArray(itemList) ? itemList[0] : null
+  if (!item) return null
+  return extractJimengUnwatermarkedVideoUrl(item)
+}
+
+/** 从 get_local_item_list 结果取无水印大图（aigc_resize，非 aigc_resize_mark） */
+export function extractJimengUnwatermarkedImageUrl(item: any): string | null {
+  if (!item || typeof item !== 'object') return null
+  const large = item?.image?.large_images?.[0]
+    || item?.common_attr?.large_images?.[0]
+    || item?.large_images?.[0]
+  const candidates = [
+    large?.image_url,
+    large?.url,
+    item?.image?.image_url,
+    item?.image_url,
+    item?.url,
+  ]
+  for (const c of candidates) {
+    const url = String(c || '').trim()
+    if (!/^https?:\/\//i.test(url)) continue
+    // 优先无 mark 水印模板
+    if (!/aigc_resize_mark/i.test(url)) return url
+  }
+  for (const c of candidates) {
+    const url = String(c || '').trim()
+    if (/^https?:\/\//i.test(url)) return url
+  }
+  return null
+}
+
+/** 即梦网页图片「下载」：get_local_item_list 返回 aigc_resize 无水印原图 */
+export async function fetchJimengDownloadImageUrl(session: JimengWebSession, itemId: string): Promise<string | null> {
+  const id = String(itemId || '').trim()
+  if (!id) return null
+  const result = await jimengRequest<any>(session, 'POST', '/mweb/v1/get_local_item_list', {
+    data: {
+      item_id_list: [id],
+      pack_item_opt: {
+        scene: 1,
+        need_data_integrity: true,
+      },
+    },
+  })
+  const itemList = result?.item_list || result?.local_item_list || []
+  const item = Array.isArray(itemList) ? itemList[0] : null
+  if (!item) return null
+  return extractJimengUnwatermarkedImageUrl(item)
 }
 
 export function parseJimengHistoryStatus(historyData: any): {

@@ -1,4 +1,5 @@
 <template>
+  <DistributionDesk>
   <div class="dist-page">
     <header class="dist-hero">
       <div>
@@ -13,14 +14,33 @@
         <p class="dist-balance">可提现 <strong>¥{{ yuan(wallet.available_cents) }}</strong></p>
         <div class="dist-actions">
           <NuxtLink to="/distribution/new" class="btn btn-primary">新建漫剧</NuxtLink>
-          <NuxtLink to="/distribution/revenue" class="btn">收益明细</NuxtLink>
-          <NuxtLink to="/distribution/withdraw" class="btn">提现申请</NuxtLink>
+          <NuxtLink to="/distribution/revenue" class="btn">收入详情</NuxtLink>
+          <NuxtLink to="/distribution/withdraw" class="btn">提现管理</NuxtLink>
           <NuxtLink v-if="isAdmin" to="/distribution/admin" class="btn">审核台</NuxtLink>
         </div>
       </div>
     </header>
 
     <p v-if="error" class="dist-error">{{ error }}</p>
+
+    <section class="dist-modules">
+      <NuxtLink to="/distribution/desk?channel=douyin" class="dist-module">
+        <strong>内容管理与经营</strong>
+        <span>抖音、微信、TikTok 上传、审核和活动报名</span>
+      </NuxtLink>
+      <NuxtLink to="/distribution/data?platform=douyin" class="dist-module">
+        <strong>数据中心</strong>
+        <span>抖音、红果、TikTok、视频号的播放和收益</span>
+      </NuxtLink>
+      <NuxtLink to="/distribution/revenue" class="dist-module">
+        <strong>结算中心</strong>
+        <span>收入详情、结算公示、提现</span>
+      </NuxtLink>
+      <NuxtLink to="/distribution/account" class="dist-module">
+        <strong>个人中心</strong>
+        <span>账户、团员和发布账号</span>
+      </NuxtLink>
+    </section>
 
     <ol class="dist-steps">
       <li>确认合作</li>
@@ -100,40 +120,11 @@
           <div><dt>开票</dt><dd>企业开 6% 增值税专用发票；个人代扣代缴</dd></div>
           <div><dt>提现</dt><dd>满 100 元，周一至周六开放</dd></div>
         </dl>
-        <form class="dist-form" @submit.prevent="saveProfile">
-          <label>
-            主体
-            <select v-model="profile.entity_type" class="input">
-              <option value="personal">个人</option>
-              <option value="company">企业</option>
-            </select>
-          </label>
-          <label>
-            联系人
-            <input v-model="profile.contact_name" class="input" maxlength="40" />
-          </label>
-          <label>
-            手机
-            <input v-model="profile.phone" class="input" maxlength="20" />
-          </label>
-          <label>
-            微信
-            <input v-model="profile.wechat" class="input" maxlength="40" />
-          </label>
-          <label>
-            邮箱
-            <input v-model="profile.email" class="input" maxlength="80" />
-          </label>
-          <label v-if="profile.entity_type === 'company'">
-            公司名称
-            <input v-model="profile.company_name" class="input" maxlength="80" />
-          </label>
-          <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存联系方式' }}</button>
-          <p v-if="profileMsg" class="dim">{{ profileMsg }}</p>
-        </form>
+        <NuxtLink to="/distribution/account">去个人中心改联系方式</NuxtLink>
       </div>
     </section>
   </div>
+  </DistributionDesk>
 </template>
 
 <script setup>
@@ -157,8 +148,6 @@ const profile = reactive({
 })
 const region = ref('all')
 const error = ref('')
-const saving = ref(false)
-const profileMsg = ref('')
 
 const visibleGroups = computed(() => {
   const list = (meta.value?.platforms || []).filter((item) => region.value === 'all' || item.region === region.value)
@@ -180,19 +169,6 @@ function statusLabel(id) {
 
 function liveCount(item) {
   return Object.values(item.platform_status || {}).filter((status) => status === 'live').length
-}
-
-async function saveProfile() {
-  saving.value = true
-  profileMsg.value = ''
-  try {
-    await distributionAPI.saveProfile({ ...profile })
-    profileMsg.value = '已保存。信息不对可以随时改。'
-  } catch (err) {
-    profileMsg.value = err?.message || '保存失败'
-  } finally {
-    saving.value = false
-  }
 }
 
 onMounted(async () => {
@@ -240,6 +216,10 @@ onMounted(async () => {
 .dist-balance strong { color: var(--text-0); font-size: 22px; }
 .dist-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .dist-error { color: #f87171; }
+.dist-modules { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+.dist-module { display: grid; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-1); color: inherit; text-decoration: none; }
+.dist-module strong { color: var(--text-0); }
+.dist-module span { color: var(--text-2); font-size: 13px; line-height: 1.5; }
 .dist-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0; padding: 0; list-style: none; }
 .dist-steps li { padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-2); color: var(--text-2); font-size: 13px; }
 .dist-regions { display: grid; grid-template-columns: 1.2fr 1.2fr 0.8fr; gap: 12px; }
@@ -272,7 +252,7 @@ onMounted(async () => {
 .dist-form { display: grid; gap: 8px; }
 .dist-form label { display: grid; gap: 4px; font-size: 13px; color: var(--text-2); }
 @media (max-width: 860px) {
-  .dist-hero, .dist-split, .dist-regions { display: grid; grid-template-columns: 1fr; }
+  .dist-hero, .dist-split, .dist-regions, .dist-modules { display: grid; grid-template-columns: 1fr; }
   .dist-hero-side { align-items: flex-start; }
 }
 </style>

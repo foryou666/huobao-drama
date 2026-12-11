@@ -98,7 +98,7 @@ import { computed, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { videoAPI } from '~/composables/useApi'
 import { useOverlayDismiss } from '~/composables/useOverlayDismiss'
-import { mediaDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
@@ -134,7 +134,7 @@ function normalizeRow(row) {
 }
 
 function playableUrl(item) {
-  return item?.localPath || item?.videoUrl || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

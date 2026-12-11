@@ -44,6 +44,8 @@ export interface UpsertAssetInput {
   mimeType?: string | null
   duration?: number | null
   fileSize?: number | null
+  /** 仅新建时写入，更新已有资产不改归属 */
+  createdBy?: number | null
 }
 
 function normalizePath(raw?: string | null): string | null {
@@ -108,8 +110,10 @@ export function upsertLibraryAsset(input: UpsertAssetInput) {
     return existing.id
   }
 
+  const createdBy = Number(input.createdBy)
   const res = db.insert(schema.assets).values({
     ...payload,
+    createdBy: Number.isFinite(createdBy) && createdBy > 0 ? createdBy : null,
     createdAt: ts,
   }).run()
   return Number(res.lastInsertRowid)
@@ -127,6 +131,7 @@ export function createReferenceUploadAsset(input: {
   dramaId?: number | null
   localPath: string
   originalName?: string | null
+  userId?: number | null
 }): number {
   const localPath = normalizePath(input.localPath)
   if (!localPath) throw new Error('localPath is required')
@@ -148,6 +153,7 @@ export function createReferenceUploadAsset(input: {
     url: localPath,
     localPath,
     sourceType: 'reference_upload',
+    createdBy: input.userId ?? null,
   })
 }
 

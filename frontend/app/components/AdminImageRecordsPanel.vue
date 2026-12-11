@@ -14,6 +14,9 @@
           <option value="">全部通道</option>
           <option value="dream5.0-pro">dream5.0 pro</option>
           <option value="gpt-image-2">Image 2</option>
+          <option value="image-2.6-sunburst">Image 2.6 Sunburst</option>
+          <option value="image2.5">image2.5（旧）</option>
+          <option value="seedream-5.5">seedream 5.5</option>
         </select>
         <select v-model="filterStatus" class="input" @change="reload">
           <option value="">全部状态</option>

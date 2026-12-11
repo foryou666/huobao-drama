@@ -58,7 +58,7 @@ const { onOverlayMouseDown, onOverlayClick } = useOverlayDismiss(emitCancel)
 .studio-prompt-overwrite-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 12400;
   display: flex;
   align-items: center;
   justify-content: center;

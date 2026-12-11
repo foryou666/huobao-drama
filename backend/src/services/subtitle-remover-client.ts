@@ -3,7 +3,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { v4 as uuid } from 'uuid'
 import { resolveSubtitleRemoverConfig } from './subtitle-remover-config.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -44,8 +44,8 @@ export async function submitSubtitleRemovalJob(opts: {
   subtitleAreas?: number[][]
 }) {
   const config = resolveSubtitleRemoverConfig()
-  const absPath = resolveMediaFilePath(opts.sourceRelativePath)
-  if (!absPath || !fs.existsSync(absPath)) {
+  const absPath = await ensureLocalMediaPath(opts.sourceRelativePath)
+  if (!absPath) {
     throw new Error('源视频文件不存在')
   }
 

@@ -2,13 +2,13 @@ import ffmpeg from 'fluent-ffmpeg'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import { v4 as uuid } from 'uuid'
 import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
 import { logTaskError, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
+import { enqueueFfmpegOp, waitFfmpegLanJob } from './ffmpeg-lan-queue.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const STORAGE_ROOT = process.env.STORAGE_PATH || path.resolve(__dirname, '../../../data/static')
@@ -72,49 +72,21 @@ export async function mergeRepaintJobSegments(jobId: number): Promise<{
 
   logTaskStart('RepaintMerge', 'concat', { jobId, clips: videoPaths.length })
 
-  const listDir = path.join(STORAGE_ROOT, 'temp')
-  fs.mkdirSync(listDir, { recursive: true })
-  const listPath = path.join(listDir, `${uuid()}.txt`)
-  fs.writeFileSync(
-    listPath,
-    videoPaths.map(v => `file '${toAbsPath(v).replace(/'/g, "'\\''")}'`).join('\n'),
-    'utf-8',
-  )
-
-  const outputDir = path.join(STORAGE_ROOT, 'repaint', 'merged')
-  fs.mkdirSync(outputDir, { recursive: true })
-  const outputFilename = `job-${jobId}-${uuid()}.mp4`
-  const outputPath = path.join(outputDir, outputFilename)
-
+  let mergedRelative = ''
   try {
-    await new Promise<void>((resolve, reject) => {
-      ffmpeg()
-        .input(listPath)
-        .inputOptions(['-f', 'concat', '-safe', '0'])
-        .outputOptions([
-          '-fflags', '+genpts',
-          '-c:v', 'libx264',
-          '-preset', 'medium',
-          '-crf', '23',
-          '-c:a', 'aac',
-          '-ar', '48000',
-          '-b:a', '192k',
-          '-movflags', '+faststart',
-        ])
-        .output(outputPath)
-        .on('end', () => resolve())
-        .on('error', reject)
-        .run()
+    const mergeId = enqueueFfmpegOp({
+      dramaId: job.dramaId,
+      title: `转绘拼接 #${jobId}`,
+      spec: { op: 'concat', sources: videoPaths, output_dir: 'repaint/merged' },
     })
+    mergedRelative = await waitFfmpegLanJob(mergeId)
   } catch (err: any) {
     logTaskError('RepaintMerge', 'concat', { jobId, error: err.message })
-    throw new Error(err.message || 'ffmpeg 拼接失败')
-  } finally {
-    try { fs.unlinkSync(listPath) } catch { /* ignore */ }
+    throw new Error(err.message || '成片处理失败')
   }
 
+  const outputPath = toAbsPath(mergedRelative)
   const duration = await probeDuration(outputPath)
-  const mergedRelative = `static/repaint/merged/${outputFilename}`
 
   db.update(schema.videoRepaintJobs).set({
     mergedVideoPath: mergedRelative,

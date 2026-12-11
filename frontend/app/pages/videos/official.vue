@@ -313,12 +313,12 @@ import { copyText } from '~/utils/copy-text.js'
 import { videoAPI, videoUpscaleAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   VIDEO_CHANNEL_REF_LIMITS,
@@ -500,11 +500,13 @@ const officialConfigId = computed(() => {
 
 function modelLabel(modelId) {
   const id = String(modelId || '')
-  const label = displayModels.value.find(item => item.id === modelId)?.label
-    || (id.includes('2-5') || id.includes('2.5')
-      ? 'Seedance 2.5'
-      : (id.includes('fast') ? 'Seedance 2.0 Fast' : 'Seedance 2.0'))
-  return toSeedanceDisplayLabel(label)
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  const legacy = fromApi
+    ? ''
+    : (id.includes('2-5') || id.includes('2.5')
+      ? 'S 2.5'
+      : (id.includes('fast') ? 'S 2.0 Fast' : 'S 2.0'))
+  return publicVideoModelLabel(modelId, fromApi || legacy)
 }
 
 function modelTagLabel(item) {
@@ -576,7 +578,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

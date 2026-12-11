@@ -14,7 +14,7 @@
           <div class="setup-title">限时消耗折（仅会员）</div>
           <div class="setup-desc">
             非会员刊例不变。会员常驻九折；此处开启后，活动窗内会员再打到设定倍率（默认四折）。
-            特价通道不参与。倍率不得低于 0.35。
+            活动通道不参与。倍率不得低于 0.35。
           </div>
         </div>
         <button type="button" class="btn btn-sm btn-ghost" :disabled="promoLoading" @click="loadPromo">

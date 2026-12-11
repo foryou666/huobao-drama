@@ -1,7 +1,7 @@
 /**
  * 通道4 即梦 Session 按「用户 + 项目」粘滞分配，实现创作隔离。
  * 同一用户同一剧复用同一 Session；新用户或新剧优先分配池中尚未占用的 Session。
- * 若绑定账号积分耗尽，不再改分到其他通道4 Session，由视频提交链路切到通道10新。
+ * 若绑定账号积分耗尽：仅在通道4启用号内改分到有余额的号；禁止自动切到其它通道。
  * （无法自动创建即梦账号，仅从管理员配置的 Session 池中分配。）
  */
 import { getAppMeta, setAppMeta } from '../db/index.js'
@@ -326,7 +326,7 @@ function countBindingsPerSession(store: BindingStore): Map<string, number> {
   return counts
 }
 
-/** 通道4 VIP 视频优先看 vip + purchase；过低视为当前账号不可用（切通道10新，不轮换其他即梦号） */
+/** 通道4 VIP 视频优先看 vip + purchase；过低视为当前账号不可用（应改分到其它通道4启用号，禁止切其它通道） */
 export function hasUsableJimengCredit(credit: { totalCredit: number; vipCredit: number; purchaseCredit: number } | null): boolean | null {
   if (!credit) return null
   const usable = credit.vipCredit + credit.purchaseCredit
@@ -348,12 +348,13 @@ function rankSessionsForBinding(
     if (aHas !== bHas) return bHas - aHas
     if (ca !== cb) return cb - ca
 
+    // 同等积分时优先后台「设为当前」的启用号
+    if (a.id === activeId) return -1
+    if (b.id === activeId) return 1
+
     const ba = counts.get(a.id) || 0
     const bb = counts.get(b.id) || 0
     if (ba !== bb) return ba - bb
-
-    if (a.id === activeId) return 1
-    if (b.id === activeId) return -1
     return String(a.updatedAt).localeCompare(String(b.updatedAt))
   })
 }
@@ -408,10 +409,10 @@ export function isJimengUpstreamCreditError(message?: string | null): boolean {
  * - 全局强制 Session（设置页）：所有用户发布一律用该号，忽略粘滞分配与改分
  * - 设置页「项目账号分配」：关联该项目时固定用指定 Session（低于强制全员、高于用户指定）
  * - 设置页「用户账号分配」：该用户所有通道4任务固定用指定 Session（无项目指定时生效）
- * - 有 userId + dramaId：按粘滞规则复用 / 新分配；绑定号无积分时保持原号（提交时切通道10新）
+ * - 有 userId + dramaId：按粘滞规则复用 / 新分配；绑定号无积分时改分到其它通道4启用号
  * - preferredSessionId（管理员）：强制该 Session，并写入粘滞绑定（全局强制开启时仍优先生效）
  * - 无 dramaId：回退全局启用 Session，不写绑定
- * - excludeSessionIds：仅避开已停用等异常号，积分耗尽不再改分到其他通道4账号
+ * - excludeSessionIds：避开指定号（如已停用、积分耗尽刚失败的号）
  */
 export async function resolveJimengSessionForUserDrama(opts: {
   userId: number
@@ -495,17 +496,17 @@ export async function resolveJimengSessionForUserDrama(opts: {
           return { session, source: 'reused', bindingKey: key }
         }
 
-        logTaskWarn('JimengBind', 'session-no-credit-keep', {
+        // 积分不足：排除该号，落到下方通道4启用池改分（禁止切其它通道）
+        excludeIds.add(session.id)
+        logTaskWarn('JimengBind', 'session-no-credit-reassign', {
           bindingKey: key,
           sessionId: session.id,
           label: session.label,
           total: credit?.totalCredit ?? 0,
           vip: credit?.vipCredit ?? 0,
-          hint: '不改分到其他通道4账号，提交时切通道10新',
+          purchase: credit?.purchaseCredit ?? 0,
+          hint: '改分到其它通道4启用号，不切通道10',
         })
-        store.bindings[key] = { sessionId: session.id, updatedAt: new Date().toISOString() }
-        saveStore(store)
-        return { session, source: 'reused', bindingKey: key }
       }
       if (session?.disabled) {
         excludeIds.add(session.id)

@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, sql } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import type { AuthUser } from '../middleware/auth.js'
@@ -247,6 +247,162 @@ function buildUserMap(userIds: number[]) {
     ? db.select().from(schema.users).all().filter(u => userIds.includes(u.id))
     : []
   return new Map(users.map(u => [u.id, u]))
+}
+
+export type UserTrailKind = 'all' | 'ops' | 'spend' | 'recharge'
+
+function parseMeta(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+function trailDetail(meta: Record<string, unknown> | null): string {
+  if (!meta) return ''
+  const parts: string[] = []
+  const ip = String(meta.client_ip || '').trim()
+  if (ip) parts.push(`IP ${ip}`)
+  const model = publicizeUpstreamModelCopy(String(meta.model || '')).trim()
+  if (model) parts.push(model)
+  const page = String(meta.page || meta.path || meta.route || '').trim()
+  if (page) parts.push(page)
+  return parts.join(' · ')
+}
+
+function linkedTxId(meta: Record<string, unknown> | null): number | null {
+  const n = Number(meta?.transaction_id ?? meta?.credit_tx_id)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** 管理员查看单个用户的操作、扣费、充值轨迹。只取最近一窗，不全表扫描。 */
+export function listUserTrail(userId: number, opts?: { limit?: number; kind?: UserTrailKind }) {
+  const kind: UserTrailKind = opts?.kind === 'ops' || opts?.kind === 'spend' || opts?.kind === 'recharge'
+    ? opts.kind
+    : 'all'
+  const window = Math.min(Math.max(opts?.limit ?? 80, 1), 300)
+
+  const [activityCountRow] = db.select({ value: count() })
+    .from(schema.activityLogs)
+    .where(eq(schema.activityLogs.userId, userId))
+    .all()
+
+  const creditSums = db.select({
+    type: schema.creditTransactions.type,
+    total: sql<number>`COALESCE(SUM(${schema.creditTransactions.amount}), 0)`,
+    n: count(),
+  }).from(schema.creditTransactions)
+    .where(eq(schema.creditTransactions.userId, userId))
+    .groupBy(schema.creditTransactions.type)
+    .all()
+
+  const byType = new Map(creditSums.map(row => [String(row.type), {
+    total: Number(row.total) || 0,
+    n: Number(row.n) || 0,
+  }]))
+  const spent = Math.abs(byType.get('charge')?.total || 0)
+  const recharged = byType.get('recharge')?.total || 0
+  const granted = byType.get('grant')?.total || 0
+  const refunded = byType.get('refund')?.total || 0
+
+  const wantActivity = kind === 'all' || kind === 'ops' || kind === 'spend'
+  const wantCredit = kind === 'all' || kind === 'spend' || kind === 'recharge'
+  const creditTypes = kind === 'spend'
+    ? ['charge', 'refund']
+    : kind === 'recharge'
+      ? ['recharge', 'grant']
+      : null
+
+  const activityRows = wantActivity
+    ? db.select().from(schema.activityLogs)
+      .where(eq(schema.activityLogs.userId, userId))
+      .orderBy(desc(schema.activityLogs.createdAt))
+      .limit(window)
+      .all()
+    : []
+  const creditWhere = creditTypes
+    ? and(
+      eq(schema.creditTransactions.userId, userId),
+      inArray(schema.creditTransactions.type, creditTypes),
+    )
+    : eq(schema.creditTransactions.userId, userId)
+  const creditRows = wantCredit
+    ? db.select().from(schema.creditTransactions)
+      .where(creditWhere)
+      .orderBy(desc(schema.creditTransactions.createdAt))
+      .limit(window)
+      .all()
+    : []
+
+  const linked = new Set<number>()
+  const items: Array<{
+    id: string
+    at: string
+    source: 'activity' | 'credit'
+    action: string
+    summary: string
+    detail: string
+    credit_delta: number | null
+    balance_after: number | null
+    credit_type: string | null
+  }> = []
+
+  for (const row of activityRows) {
+    const meta = parseMeta(row.metadata)
+    const cost = Number(row.creditCost) || 0
+    if (kind === 'spend' && cost <= 0) continue
+    if (kind === 'recharge') continue
+    const txId = linkedTxId(meta)
+    if (txId) linked.add(txId)
+    items.push({
+      id: `act-${row.id}`,
+      at: row.createdAt,
+      source: 'activity',
+      action: row.action,
+      summary: publicizeUpstreamModelCopy(row.summary || ''),
+      detail: trailDetail(meta),
+      credit_delta: cost > 0 ? -cost : null,
+      balance_after: null,
+      credit_type: cost > 0 ? 'charge' : null,
+    })
+  }
+
+  for (const row of creditRows) {
+    if (linked.has(row.id) && kind !== 'recharge') continue
+    items.push({
+      id: `tx-${row.id}`,
+      at: row.createdAt,
+      source: 'credit',
+      action: row.action,
+      summary: publicizeUpstreamModelCopy(row.summary || ''),
+      detail: '',
+      credit_delta: Number(row.amount) || 0,
+      balance_after: row.balanceAfter,
+      credit_type: row.type,
+    })
+  }
+
+  items.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+  const sliced = items.slice(0, window)
+
+  return {
+    kind,
+    limit: window,
+    has_more: activityRows.length >= window || creditRows.length >= window,
+    stats: {
+      activity_count: Number(activityCountRow?.value || 0),
+      spent_credits: spent,
+      recharge_credits: recharged,
+      grant_credits: granted,
+      refund_credits: refunded,
+      charge_count: byType.get('charge')?.n || 0,
+      recharge_count: byType.get('recharge')?.n || 0,
+    },
+    items: sliced,
+  }
 }
 
 export function listEpisodeActivityLogs(episodeId: number, opts?: { limit?: number; offset?: number }) {

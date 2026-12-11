@@ -1,35 +1,31 @@
-import path from 'path'
-import { v4 as uuid } from 'uuid'
-import ffmpeg from 'fluent-ffmpeg'
-import { ensureFfmpegConfigured } from './ffmpeg-path.js'
-import { resolveMediaFilePath } from './media-path.js'
-import { getAbsolutePath } from './storage.js'
+import { enqueueFfmpegOp, waitFfmpegLanJob } from '../services/ffmpeg-lan-queue.js'
+import { ensureLocalMediaPath } from './media-path.js'
+
+export async function extractVideoFramesAt(
+  relativeVideoPath: string,
+  times: number[],
+): Promise<Array<{ time: number; path: string }>> {
+  const marks = times.map((item) => Number(item)).filter((item) => Number.isFinite(item) && item >= 0)
+  if (!marks.length) return []
+  const inputPath = await ensureLocalMediaPath(relativeVideoPath)
+  if (!inputPath) throw new Error('无法定位视频文件')
+  const source = String(relativeVideoPath || '').replace(/^\/+/, '')
+  const id = enqueueFfmpegOp({
+    title: '抽帧',
+    spec: { op: 'frames', sources: [source], times: marks, output_dir: 'frames/repaint' },
+  })
+  const raw = await waitFfmpegLanJob(id, 12 * 60 * 1000)
+  const parsed = JSON.parse(raw)
+  return Array.isArray(parsed?.frames) ? parsed.frames : []
+}
 
 /** 从视频中在指定时刻抽取一帧 JPEG */
 export async function extractVideoFrameAt(
   relativeVideoPath: string,
   timeSec: number,
 ): Promise<string> {
-  const inputPath = resolveMediaFilePath(relativeVideoPath)
-  if (!inputPath) throw new Error('无法定位视频文件')
-
-  ensureFfmpegConfigured()
-  const filename = `${uuid()}.jpg`
-  const relativeOut = `static/frames/repaint/${filename}`
-  const outputPath = getAbsolutePath(relativeOut)
-  await import('fs').then(fs => fs.promises.mkdir(path.dirname(outputPath), { recursive: true }))
-
-  const mark = Math.max(0, timeSec).toFixed(3)
-
-  await new Promise<void>((resolve, reject) => {
-    ffmpeg(inputPath)
-      .seekInput(mark)
-      .frames(1)
-      .outputOptions(['-q:v', '2'])
-      .on('error', reject)
-      .on('end', () => resolve())
-      .save(outputPath)
-  })
-
-  return relativeOut
+  const frames = await extractVideoFramesAt(relativeVideoPath, [timeSec])
+  const hit = frames.find((item) => Math.abs(Number(item.time) - timeSec) < 0.05) || frames[0]
+  if (!hit?.path) throw new Error('抽帧失败')
+  return hit.path
 }

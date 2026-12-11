@@ -1,6 +1,9 @@
 /**
  * 净影 API（https://api.vidtidy.cn）— 短视频链接解析 / 无水印直链
+ * 失败时自动回退 nologo（NOLOGO_API_TOKEN），见 nologo-client.ts
  */
+import { NOLOGO_PARSE_URL, parseShareUrlNologo } from './nologo-client.js'
+
 const VIDTIDY_PARSE_URL = process.env.VIDTIDY_PARSE_URL || 'https://api.vidtidy.cn/api/v1/parse'
 
 export type VidtidyParseData = {
@@ -30,13 +33,9 @@ function getApiKey(): string {
   return key
 }
 
-/** 解析抖音等平台分享链接，返回无水印直链（需立即转存） */
-export async function parseShareUrl(shareUrl: string): Promise<VidtidyParseResult> {
-  const url = String(shareUrl || '').trim()
-  if (!url) throw new Error('请提供视频链接')
-
+async function parseShareUrlVidtidy(shareUrl: string): Promise<VidtidyParseResult> {
   const endpoint = new URL(VIDTIDY_PARSE_URL)
-  endpoint.searchParams.set('url', url)
+  endpoint.searchParams.set('url', shareUrl)
 
   const resp = await fetch(endpoint.toString(), {
     method: 'GET',
@@ -77,5 +76,107 @@ export async function parseShareUrl(shareUrl: string): Promise<VidtidyParseResul
     data: { ...data, url: videoUrl },
     cost: json?.cost != null ? String(json.cost) : undefined,
     balance: json?.balance != null ? String(json.balance) : undefined,
+  }
+}
+
+export type DouyinDownloadProviderId = 'vidtidy' | 'nologo'
+
+function maskSecret(value: string) {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  if (text.length <= 8) return '••••'
+  return `${text.slice(0, 4)}…${text.slice(-4)}`
+}
+
+/** 后台可见的两套抖音下载上游。只返回是否配置和打码后的密钥。 */
+export function listDouyinDownloadProviders() {
+  const vidtidyKey = String(process.env.VIDTIDY_API_KEY || '').trim()
+  const nologoToken = String(process.env.NOLOGO_API_TOKEN || '').trim()
+  return [
+    {
+      id: 'vidtidy' as const,
+      name: '净影',
+      role: '主用',
+      endpoint: VIDTIDY_PARSE_URL,
+      configured: Boolean(vidtidyKey),
+      keyMasked: maskSecret(vidtidyKey),
+    },
+    {
+      id: 'nologo' as const,
+      name: 'nologo',
+      role: '备用',
+      endpoint: NOLOGO_PARSE_URL,
+      configured: Boolean(nologoToken),
+      keyMasked: maskSecret(nologoToken),
+    },
+  ]
+}
+
+/** 指定上游解析；auto 先净影，失败再走 nologo */
+export async function parseDouyinShare(
+  shareUrl: string,
+  provider: 'auto' | DouyinDownloadProviderId = 'auto',
+): Promise<{ provider: DouyinDownloadProviderId; data: VidtidyParseData }> {
+  const url = String(shareUrl || '').trim()
+  if (!url) throw new Error('请提供视频链接')
+  if (provider === 'vidtidy') {
+    const parsed = await parseShareUrlVidtidy(url)
+    return { provider: 'vidtidy', data: parsed.data }
+  }
+  if (provider === 'nologo') {
+    const parsed = await parseShareUrlNologo(url)
+    return {
+      provider: 'nologo',
+      data: {
+        url: parsed.data.url,
+        title: parsed.data.title || null,
+        desc: parsed.data.desc || null,
+      },
+    }
+  }
+  try {
+    const parsed = await parseShareUrlVidtidy(url)
+    return { provider: 'vidtidy', data: parsed.data }
+  } catch (primaryErr) {
+    if (!String(process.env.NOLOGO_API_TOKEN || '').trim()) throw primaryErr
+    try {
+      const parsed = await parseShareUrlNologo(url)
+      return {
+        provider: 'nologo',
+        data: {
+          url: parsed.data.url,
+          title: parsed.data.title || null,
+          desc: parsed.data.desc || null,
+        },
+      }
+    } catch {
+      throw primaryErr
+    }
+  }
+}
+
+/** 解析抖音等平台分享链接，返回无水印直链（需立即转存）；净影失败则回退 nologo */
+export async function parseShareUrl(shareUrl: string): Promise<VidtidyParseResult> {
+  const url = String(shareUrl || '').trim()
+  if (!url) throw new Error('请提供视频链接')
+
+  try {
+    return await parseShareUrlVidtidy(url)
+  } catch (primaryErr) {
+    if (!String(process.env.NOLOGO_API_TOKEN || '').trim()) throw primaryErr
+    try {
+      const backup = await parseShareUrlNologo(url)
+      return {
+        data: {
+          url: backup.data.url,
+          title: backup.data.title || null,
+          desc: backup.data.desc || null,
+        },
+        balance:
+          backup.remainingCount != null ? String(backup.remainingCount) : undefined,
+      }
+    } catch {
+      throw primaryErr
+    }
   }
 }

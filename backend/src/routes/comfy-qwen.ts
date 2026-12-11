@@ -12,8 +12,10 @@ import {
   heartbeatComfyQwenJob,
   readComfyQwenWorkerId,
 } from '../services/comfy-qwen-queue.js'
+import { comfyWorkerAuthMiddleware } from '../services/comfy-worker-auth.js'
 
 const app = new Hono()
+app.use('*', comfyWorkerAuthMiddleware)
 
 /** complete 的 multipart 文件字段，按顺序取第一个存在的；多文件只收第一张 */
 const IMAGE_FILE_FIELDS = ['image', 'images', 'file']

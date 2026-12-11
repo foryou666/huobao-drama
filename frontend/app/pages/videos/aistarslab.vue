@@ -253,11 +253,11 @@ import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
 import { videoAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import SeedanceMaterialSpecModal from '~/components/SeedanceMaterialSpecModal.vue'
-import { toAistarslabChannelDisplayTitle, toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel, toAistarslabChannelDisplayTitle } from '~/utils/seedance-display.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
 import {
@@ -482,9 +482,11 @@ function applyAistarslabSelection(res) {
 }
 
 function modelLabel(modelId) {
-  const label = displayModels.value.find(item => item.model === modelId || item.id === modelId)?.label
-    || String(modelId || '').replace(/^seedance-2\.0-/i, 'Seedance 2.0 ')
-  return toSeedanceDisplayLabel(label)
+  const fromApi = displayModels.value.find(item => item.model === modelId || item.id === modelId)?.label || ''
+  const legacy = fromApi
+    ? ''
+    : String(modelId || '').replace(/^seedance-2\.0-/i, 'S 2.0 ')
+  return publicVideoModelLabel(modelId, fromApi || legacy)
 }
 
 function statsForTab(id) {
@@ -524,7 +526,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

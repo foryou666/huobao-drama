@@ -5,7 +5,7 @@
         <h1 class="studio-title">通道8</h1>
         <StudioGuideButton
           title="通道8 使用说明"
-          :text="`通道8：2.0 Fast / 2.0 参考 9图 3音 3视频、时长 4–15 秒；S 2.5 参考 30图 10视频 10音频（合计≤50）、时长 4–30 秒。`"
+          :text="`通道8：2.0 Fast / 2.0 参考 9图 3音 3视频、时长 4–15 秒；S 2.5 Plus 参考 30图 10视频 10音频（合计≤50）、时长 4–30 秒，只开放 480p，72 积分/秒。`"
         />
       </div>
       <div class="studio-header-actions">
@@ -344,7 +344,7 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
 import StudioChannel8SubtitleErase from '~/components/StudioChannel8SubtitleErase.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
@@ -370,6 +370,7 @@ const FUNSHION_MODEL_IDS = [
   'funshion-video-seedance-2.0-fast',
   'funshion-video-seedance-2.0',
   'funshion-video-seedance-2.5',
+  'funshion-video-seedance-2.5-puhui',
 ]
 
 const DEFAULT_FUNSHION_MODEL = 'funshion-video-seedance-2.0-fast'
@@ -406,6 +407,7 @@ const FUNSHION_RESOLUTION_MULTIPLIER = {
   'funshion-video-seedance-2.0-fast': { '480p': 1, '720p': 49 / 23 },
   'funshion-video-seedance-2.0': { '480p': 1, '720p': 61 / 28, '1080p': (61 / 28) * 2 },
   'funshion-video-seedance-2.5': { '480p': 1, '720p': 92 / 43 },
+  'funshion-video-seedance-2.5-puhui': { '480p': 1 },
 }
 
 function buildFunshionCreditCosts(modelId, base480, resolutions) {
@@ -424,7 +426,7 @@ function buildFunshionCreditCosts(modelId, base480, resolutions) {
 const DEFAULT_FUNSHION_MODELS = [
   { id: 'funshion-video-seedance-2.0-fast', label: 'S 2.0 Fast', billing_unit: 'duration_resolution', credit_cost_per_second: 60, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, resolutions: ['480p', '720p'], credit_costs: buildFunshionCreditCosts('funshion-video-seedance-2.0-fast', 60, ['480p', '720p']), ref_limits: { images: 9, audios: 3, videos: 3 } },
   { id: 'funshion-video-seedance-2.0', label: 'S 2.0', billing_unit: 'duration_resolution', credit_cost_per_second: 80, credit_cost_flat: null, duration_min: 4, duration_max: 15, duration_default: 5, resolutions: ['480p', '720p', '1080p'], credit_costs: buildFunshionCreditCosts('funshion-video-seedance-2.0', 80, ['480p', '720p', '1080p']), ref_limits: { images: 9, audios: 3, videos: 3 } },
-  { id: 'funshion-video-seedance-2.5', label: 'S 2.5', billing_unit: 'duration_resolution', credit_cost_per_second: 90, credit_cost_flat: null, duration_min: 4, duration_max: 30, duration_default: 5, resolutions: ['480p', '720p'], credit_costs: buildFunshionCreditCosts('funshion-video-seedance-2.5', 90, ['480p', '720p']), ref_limits: { images: 30, audios: 10, videos: 10, max_total: 50 } },
+  { id: 'funshion-video-seedance-2.5-puhui', label: 'S 2.5 Plus', billing_unit: 'duration_resolution', credit_cost_per_second: 72, credit_cost_flat: null, duration_min: 4, duration_max: 30, duration_default: 5, resolutions: ['480p'], credit_costs: buildFunshionCreditCosts('funshion-video-seedance-2.5-puhui', 72, ['480p']), ref_limits: { images: 30, audios: 10, videos: 10, max_total: 50 } },
 ]
 
 const route = useRoute()
@@ -513,9 +515,16 @@ const selectedCreditCostFlat = computed(() => null)
 const selectedCreditCostPerSecond = computed(() => null)
 
 function modelLabel(modelId) {
-  return displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^funshion-video-/, '').replace(/-/g, ' ')
-    || 'S 2.0 Fast'
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  if (fromApi) return fromApi
+  const id = String(modelId || '')
+  if (id === 'funshion-video-seedance-2.5-puhui') return 'S 2.5 Plus'
+  if (id === 'funshion-video-seedance-2.5') return 'S 2.5'
+  if (/^funshion-video-/i.test(id)) {
+    const legacy = id.replace(/^funshion-video-/i, '').replace(/-/g, ' ').trim()
+    if (legacy && !/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(legacy) && !/doubao_/i.test(legacy)) return legacy
+  }
+  return 'S 2.0 Fast'
 }
 
 function statsForTab(id) {
@@ -556,7 +565,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -1040,13 +1049,11 @@ function applyFunshionResolutionsForModel(modelId, optionsRes) {
     && !String(modelId || '').includes('fast')
     && !String(modelId || '').includes('2.5')
   const fallback = isFull ? ['480p', '720p', '1080p'] : ['480p', '720p']
-  const list = Array.isArray(byModel) && byModel.length >= 2
+  const list = Array.isArray(byModel) && byModel.length
     ? byModel.map(item => String(item))
-    : (Array.isArray(optionsRes?.resolutions) && optionsRes.resolutions.length >= 2
+    : (Array.isArray(optionsRes?.resolutions) && optionsRes.resolutions.length
       ? optionsRes.resolutions.map(item => String(item))
-      : (Array.isArray(byModel) && byModel.length
-        ? [...new Set([...byModel.map(item => String(item)), ...fallback])]
-        : fallback))
+      : fallback)
   funshionResolutions.value = list
   const preferred = String(model?.default_resolution || optionsRes?.default_resolution || '480p')
   funshionDefaultResolution.value = list.includes(preferred) ? preferred : (list[0] || '480p')

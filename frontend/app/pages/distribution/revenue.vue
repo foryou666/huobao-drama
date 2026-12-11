@@ -1,9 +1,10 @@
 <template>
+  <DistributionDesk>
   <div class="dist-page">
     <header class="dist-head">
       <div>
         <NuxtLink to="/distribution" class="dist-back">返回全球发行</NuxtLink>
-        <h1>收益明细</h1>
+        <h1>收入详情</h1>
         <p>金额是各平台核对后的实际结算。创作者拿到其中 70%，发行服务费 30%。</p>
       </div>
       <p class="dist-sum">当前筛选 <strong>¥{{ yuan(total) }}</strong></p>
@@ -44,6 +45,7 @@
       </tbody>
     </table>
   </div>
+  </DistributionDesk>
 </template>
 
 <script setup>

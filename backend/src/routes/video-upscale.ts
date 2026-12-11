@@ -5,7 +5,7 @@ import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now, forbidden } from '../utils/response.js'
 import { downloadFile, saveUploadedFile } from '../utils/storage.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { getAuthUser, type AuthVariables } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
@@ -83,7 +83,7 @@ import {
 const app = new Hono<{ Variables: AuthVariables }>()
 
 async function probeVideoDuration(relativePath: string): Promise<number> {
-  const filePath = resolveMediaFilePath(relativePath)
+  const filePath = await ensureLocalMediaPath(relativePath)
   if (!filePath) return 0
   ensureFfmpegConfigured()
   return new Promise((resolve) => {
@@ -401,8 +401,8 @@ async function resolveUpscaleSourceFromGeneration(
 ): Promise<{ sourcePath: string; fileSize: number }> {
   const local = String(row.localPath || '').trim()
   if (local) {
-    const abs = resolveMediaFilePath(local)
-    if (abs && fs.existsSync(abs)) {
+    const abs = await ensureLocalMediaPath(local)
+    if (abs) {
       const normalized = local.replace(/^\/+/, '')
       return {
         sourcePath: normalized.startsWith('static/') ? normalized : `static/${normalized}`,
@@ -418,8 +418,8 @@ async function resolveUpscaleSourceFromGeneration(
     return { sourcePath: path, fileSize }
   }
   if (remote) {
-    const abs = resolveMediaFilePath(remote)
-    if (abs && fs.existsSync(abs)) {
+    const abs = await ensureLocalMediaPath(remote)
+    if (abs) {
       const normalized = remote.replace(/^\/+/, '')
       return {
         sourcePath: normalized.startsWith('static/') ? normalized : `static/${normalized}`,
@@ -430,10 +430,10 @@ async function resolveUpscaleSourceFromGeneration(
   throw new Error('视频文件不可用，请稍后重试')
 }
 
-function resolveSourceFromCompletedUpscaleJob(
+async function resolveSourceFromCompletedUpscaleJob(
   job: typeof schema.videoUpscaleJobs.$inferSelect,
   videoGenerationId: number,
-): { sourcePath: string; fileSize: number } {
+): Promise<{ sourcePath: string; fileSize: number }> {
   if (Number(job.videoGenerationId) !== Number(videoGenerationId)) {
     throw new Error('源任务与当前视频不匹配')
   }
@@ -447,8 +447,8 @@ function resolveSourceFromCompletedUpscaleJob(
   if (!raw) throw new Error('去字幕成品文件不可用')
   const normalized = raw.replace(/^\/+/, '')
   const sourcePath = normalized.startsWith('static/') ? normalized : `static/${normalized}`
-  const abs = resolveMediaFilePath(sourcePath)
-  if (!abs || !fs.existsSync(abs)) throw new Error('去字幕成品文件不存在')
+  const abs = await ensureLocalMediaPath(sourcePath)
+  if (!abs) throw new Error('去字幕成品文件不存在')
   return { sourcePath, fileSize: fs.statSync(abs).size }
 }
 
@@ -631,7 +631,7 @@ app.post('/from-generation', async (c) => {
   let sourcePath = ''
   let fileSize = 0
   let sourceFromEraseJobId: number | null = null
-  if (!isFunshion && Number.isFinite(sourceJobId) && sourceJobId > 0) {
+  if (Number.isFinite(sourceJobId) && sourceJobId > 0) {
     const [sourceJob] = db.select().from(schema.videoUpscaleJobs)
       .where(and(
         eq(schema.videoUpscaleJobs.id, sourceJobId),
@@ -639,13 +639,29 @@ app.post('/from-generation', async (c) => {
       ))
       .all()
     if (!sourceJob) return badRequest(c, '指定的去字幕任务不存在')
-    try {
-      const resolved = resolveSourceFromCompletedUpscaleJob(sourceJob, videoGenerationId)
-      sourcePath = resolved.sourcePath
-      fileSize = resolved.fileSize
+    if (isFunshion) {
+      if (String(sourceJob.instanceType || '') !== FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE) {
+        return badRequest(c, '通道8高清仅可基于本通道去字幕成品')
+      }
+      if (sourceJob.status !== 'completed') {
+        return badRequest(c, '去字幕任务尚未完成')
+      }
+      if (Number(sourceJob.videoGenerationId || 0) !== videoGenerationId) {
+        return badRequest(c, '去字幕任务与源视频不匹配')
+      }
+      // 橙星超分吃擦除资源 ID；写入标记供 processFunshionEnhanceJob 解析
+      sourcePath = `funshion-erase-job:${sourceJob.id}`
       sourceFromEraseJobId = sourceJob.id
-    } catch (err: any) {
-      return badRequest(c, String(err?.message || '无法使用去字幕成品'))
+      fileSize = Number(sourceJob.fileSize || 0) || 0
+    } else {
+      try {
+        const resolved = await resolveSourceFromCompletedUpscaleJob(sourceJob, videoGenerationId)
+        sourcePath = resolved.sourcePath
+        fileSize = resolved.fileSize
+        sourceFromEraseJobId = sourceJob.id
+      } catch (err: any) {
+        return badRequest(c, String(err?.message || '无法使用去字幕成品'))
+      }
     }
   } else {
     try {
@@ -679,7 +695,9 @@ app.post('/from-generation', async (c) => {
   }
 
   const title = isFunshion
-    ? `通道8超分2K #${videoGenerationId}.mp4`
+    ? (sourceFromEraseJobId
+      ? `通道8超分1080p(去字幕后) #${videoGenerationId}.mp4`
+      : `通道8超分1080p #${videoGenerationId}.mp4`)
     : isVolc
       ? (sourceFromEraseJobId
         ? `火山高清(去字幕后) #${videoGenerationId}.mp4`
@@ -1054,14 +1072,16 @@ app.get('/:id/download', async (c) => {
   if (!assertAccess(c, row)) return forbidden(c, '无权下载')
   if (!row.outputVideoPath) return badRequest(c, '成品尚未就绪')
 
-  const abs = resolveMediaFilePath(row.outputVideoPath)
-  if (!abs || !fs.existsSync(abs)) return notFound(c, '成品文件不存在')
-
   const filename = sanitizeDownloadFilename(
     `${String(row.title || 'video').replace(/\.mp4$/i, '')}-upscale.mp4`,
     `upscale-${id}.mp4`,
   )
-  const { stream } = await openMediaReadStream(row.outputVideoPath)
+  let stream: any
+  try {
+    stream = (await openMediaReadStream(row.outputVideoPath)).stream
+  } catch {
+    return notFound(c, '成品文件不存在')
+  }
   const webStream = Readable.toWeb(stream) as ReadableStream
   return new Response(webStream, {
     headers: {

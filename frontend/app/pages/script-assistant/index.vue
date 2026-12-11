@@ -33,13 +33,21 @@
     <div class="sa-main">
       <header class="sa-hero">
         <h1 class="sa-title">剧本助手</h1>
-        <span v-if="meta?.course?.enrolled" class="sa-pill on">
-          Day {{ meta.course.current_day || '—' }}
+        <span v-if="meta?.course?.enrolled" class="sa-pill on" :title="courseDayHint">
+          第 {{ meta.course.current_day || '—' }} 天
+        </span>
+        <span v-if="linkedDramaLabel" class="sa-pill on sa-pill-clip" :title="linkedDramaLabel">
+          {{ linkedDramaLabel }}
         </span>
         <span v-if="activeTitle" class="sa-pill sa-pill-clip">{{ activeTitle }}</span>
         <span v-if="meta && !meta.ready" class="sa-pill">{{ meta.detail || '检查中…' }}</span>
+        <span
+          v-if="meta?.token_usage"
+          class="sa-pill sa-pill-usage"
+          :title="tokenUsageTitle"
+        >{{ tokenUsageLabel }}</span>
         <div class="sa-hero-actions">
-          <NuxtLink to="/course" class="btn btn-sm btn-ghost">返回实战营</NuxtLink>
+          <NuxtLink v-if="meta?.course?.enrolled" to="/course" class="btn btn-sm btn-ghost">返回实战营</NuxtLink>
           <button type="button" class="btn btn-sm btn-ghost" :disabled="clearing || sending || !activeThreadId" @click="clearChat">
             {{ clearing ? '清空中…' : '清空本会话' }}
           </button>
@@ -72,6 +80,98 @@
           >
             <header>{{ m.role === 'user' ? '我' : '助手' }}</header>
             <div class="sa-content">{{ m.content }}</div>
+            <div
+              v-if="m.role === 'assistant' && (m.offer_generate_video || m.offer_generate_image || videoConfirmForId === m.id)"
+              class="sa-offer-row"
+            >
+              <template v-if="videoConfirmForId === m.id">
+                <div class="sa-video-confirm">
+                  <p class="sa-video-confirm-title">确认生成参数</p>
+                  <label class="sa-video-confirm-label">模型</label>
+                  <select v-model="videoConfirm.model" class="sa-video-confirm-select">
+                    <option
+                      v-for="opt in videoModelOptions"
+                      :key="opt.id"
+                      :value="opt.id"
+                    >
+                      {{ opt.label }}
+                    </option>
+                  </select>
+                  <label class="sa-video-confirm-label">画幅</label>
+                  <div class="sa-video-confirm-chips">
+                    <button
+                      v-for="a in videoAspectOptions"
+                      :key="a.id"
+                      type="button"
+                      class="sa-chip"
+                      :class="{ active: videoConfirm.aspect_ratio === a.id }"
+                      @click="videoConfirm.aspect_ratio = a.id"
+                    >
+                      {{ a.label }}
+                    </button>
+                  </div>
+                  <label class="sa-video-confirm-label">分辨率</label>
+                  <div class="sa-video-confirm-chips">
+                    <button
+                      v-for="r in videoResolutionOptions"
+                      :key="r"
+                      type="button"
+                      class="sa-chip"
+                      :class="{ active: videoConfirm.resolution === r }"
+                      @click="videoConfirm.resolution = r"
+                    >
+                      {{ r }}
+                    </button>
+                  </div>
+                  <div class="sa-video-confirm-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-primary"
+                      :disabled="sending"
+                      @click="submitVideoConfirm"
+                    >
+                      确认生成视频
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost"
+                      :disabled="sending"
+                      @click="cancelVideoConfirm"
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <button
+                  v-if="m.offer_generate_video"
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  :disabled="sending"
+                  @click="openVideoConfirm(m)"
+                >
+                  用上面的提示词生成视频
+                </button>
+                <button
+                  v-if="m.offer_generate_image"
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  :disabled="sending"
+                  @click="confirmGenerateImage"
+                >
+                  用上面的提示词生成图片
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  :disabled="sending"
+                  @click="dismissGenerationOffer(m)"
+                >
+                  暂不
+                </button>
+              </template>
+            </div>
             <div v-if="m.media?.length" class="sa-media">
               <div v-for="(media, mi) in m.media" :key="`${m.id}-${media.generation_id}-${mi}`" class="sa-media-item">
                 <template v-if="media.status === 'completed' && displayMediaUrl(media.url)">
@@ -187,10 +287,36 @@
                   type="button"
                   class="sa-chip"
                   :class="{ on: includeCourse }"
+                  :title="courseDayHint"
                   @click="includeCourse = !includeCourse"
                 >
-                  今日课表
+                  第{{ meta.course.current_day || '—' }}天课表
                 </button>
+                <label class="sa-project-pick" title="关联项目：人物/场景/道具/分镜/音色/成片文字清单（不挂参考图，历史缩短）">
+                  <span class="dim">项目</span>
+                  <select
+                    v-model="selectedDramaId"
+                    class="input sa-project-select"
+                    :disabled="sending || loadingProjects"
+                    @change="onDramaChange"
+                  >
+                    <option :value="0">不关联</option>
+                    <option v-for="d in projectOptions" :key="d.id" :value="d.id">{{ d.title }}</option>
+                  </select>
+                </label>
+                <label v-if="selectedDramaId" class="sa-project-pick" title="可选：带上某一集剧本">
+                  <span class="dim">分集</span>
+                  <select
+                    v-model="selectedEpisodeId"
+                    class="input sa-project-select"
+                    :disabled="sending || loadingEpisodes"
+                  >
+                    <option :value="0">整剧设定</option>
+                    <option v-for="ep in episodeOptions" :key="ep.id" :value="ep.id">
+                      第{{ ep.episode_number }}集 {{ ep.title }}
+                    </option>
+                  </select>
+                </label>
                 <button
                   type="button"
                   class="sa-chip"
@@ -295,6 +421,7 @@ import { ArrowUp, FileText, Image as ImageIcon, Paperclip, Plus } from 'lucide-v
 import { toast } from 'vue-sonner'
 import {
   autoProduceAPI,
+  dramaAPI,
   scriptAssistantAPI,
   type ScriptAssistantChatResult,
   type ScriptAssistantMessage,
@@ -377,16 +504,107 @@ const meta = ref<{
   ready: boolean
   model: string
   detail: string
-  course: { enrolled: boolean; current_day: number | null; start_date: string | null }
-    upload?: {
-      max_files: number
-      max_file_bytes: number
-      max_chars: number
-      accept: string
-      accept_image?: string
-      accept_file?: string
+  course: {
+    enrolled: boolean
+    current_day: number | null
+    current_day_title?: string | null
+    calendar_day?: number | null
+    max_content_day?: number | null
+    incomplete_days?: number[]
+    start_date: string | null
+  }
+  upload?: {
+    max_files: number
+    max_file_bytes: number
+    max_chars: number
+    accept: string
+    accept_image?: string
+    accept_file?: string
+  }
+  video_generate?: {
+    channel_id: string
+    channel_label: string
+    models: Array<{
+      id: string
+      label: string
+      resolutions: string[]
+      default_resolution: string
+      duration_min: number
+      duration_max: number
+      duration_default: number
+    }>
+    aspect_ratios: Array<{ id: string; label: string }>
+    default_model: string
+    default_aspect_ratio: string
+    default_resolution: string
+    default_duration: number
+    last: {
+      model: string | null
+      aspect_ratio: string | null
+      resolution: string | null
+      duration: number | null
+    } | null
+    selected: {
+      model: string
+      aspect_ratio: string
+      resolution: string
+      duration: number
     }
+  }
+  token_usage?: {
+    this_month?: { calls: number; total_tokens: number }
+    all_time?: { calls: number; total_tokens: number }
+  }
 } | null>(null)
+
+function formatTokensShort(n: number) {
+  const v = Math.max(0, Math.floor(Number(n) || 0))
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 10_000) return `${(v / 1000).toFixed(1)}k`
+  return v.toLocaleString('zh-CN')
+}
+
+const tokenUsageLabel = computed(() => {
+  const m = meta.value?.token_usage?.this_month
+  const total = Math.floor(Number(m?.total_tokens) || 0)
+  const calls = Math.floor(Number(m?.calls) || 0)
+  return `本月用量 ${formatTokensShort(total)}（${calls} 次）`
+})
+
+const tokenUsageTitle = computed(() => {
+  const u = meta.value?.token_usage
+  if (!u) return '剧本助手 Token 用量（仅统计，暂不限额）'
+  const month = u.this_month || { calls: 0, total_tokens: 0 }
+  const all = u.all_time || { calls: 0, total_tokens: 0 }
+  return [
+    `本月 ${month.calls || 0} 次 / ${Math.floor(month.total_tokens || 0).toLocaleString('zh-CN')} tokens`,
+    `累计 ${all.calls || 0} 次 / ${Math.floor(all.total_tokens || 0).toLocaleString('zh-CN')} tokens`,
+    '仅统计，暂不限额',
+  ].join('\n')
+})
+
+const courseDayHint = computed(() => {
+  const c = meta.value?.course
+  if (!c?.enrolled || c.current_day == null) return ''
+  const title = String(c.current_day_title || '').trim()
+  const head = title
+    ? `第 ${c.current_day} 天  ${title}`
+    : `第 ${c.current_day} 天课表`
+  if (c.calendar_day != null && c.calendar_day !== c.current_day) {
+    return `${head}（全营日历第 ${c.calendar_day} 天）`
+  }
+  return head
+})
+
+const linkedDramaLabel = computed(() => {
+  if (!selectedDramaId.value) return ''
+  const drama = projectOptions.value.find((d) => d.id === selectedDramaId.value)
+  const title = drama?.title || `项目#${selectedDramaId.value}`
+  if (!selectedEpisodeId.value) return `项目 · ${title}`
+  const ep = episodeOptions.value.find((e) => e.id === selectedEpisodeId.value)
+  if (!ep) return `项目 · ${title}`
+  return `项目 · ${title} · 第${ep.episode_number}集`
+})
 
 const threads = ref<ScriptAssistantThread[]>([])
 const activeThreadId = ref<number | null>(null)
@@ -394,6 +612,12 @@ const activeTitle = ref('')
 const messages = ref<ScriptAssistantMessage[]>([])
 const draft = ref('')
 const includeCourse = ref(true)
+const selectedDramaId = ref(0)
+const selectedEpisodeId = ref(0)
+const projectOptions = ref<Array<{ id: number; title: string }>>([])
+const episodeOptions = ref<Array<{ id: number; episode_number: number; title: string }>>([])
+const loadingProjects = ref(false)
+const loadingEpisodes = ref(false)
 const pendingFiles = ref<File[]>([])
 const loadingHistory = ref(false)
 const loadingThreads = ref(true)
@@ -533,6 +757,45 @@ async function loadMeta() {
   }
 }
 
+async function loadProjects() {
+  loadingProjects.value = true
+  try {
+    const data = await dramaAPI.listLite({ pageSize: 100 })
+    projectOptions.value = (data.items || [])
+      .map((d: any) => ({ id: Number(d.id), title: String(d.title || `项目#${d.id}`) }))
+      .filter((d: { id: number }) => Number.isFinite(d.id) && d.id > 0)
+  } catch {
+    projectOptions.value = []
+  } finally {
+    loadingProjects.value = false
+  }
+}
+
+async function loadEpisodesForDrama(dramaId: number) {
+  selectedEpisodeId.value = 0
+  episodeOptions.value = []
+  if (!dramaId) return
+  loadingEpisodes.value = true
+  try {
+    const data = await dramaAPI.get(dramaId)
+    episodeOptions.value = (data.episodes || [])
+      .map((ep: any) => ({
+        id: Number(ep.id),
+        episode_number: Number(ep.episode_number || 0),
+        title: String(ep.title || ''),
+      }))
+      .filter((ep: { id: number }) => Number.isFinite(ep.id) && ep.id > 0)
+  } catch {
+    episodeOptions.value = []
+  } finally {
+    loadingEpisodes.value = false
+  }
+}
+
+async function onDramaChange() {
+  await loadEpisodesForDrama(Number(selectedDramaId.value) || 0)
+}
+
 async function loadThreads() {
   loadingThreads.value = true
   const cached = readSaThreadsCache(userId.value)
@@ -607,7 +870,7 @@ async function bootstrap() {
     return
   }
   await loadMeta()
-  await loadThreads()
+  await Promise.all([loadThreads(), loadProjects()])
   // 每次进入页面都从空白新对话开始，不自动打开上次会话
   resetToBlank()
 }
@@ -716,7 +979,129 @@ async function ensureThread(): Promise<number | null> {
 }
 
 function looksLikeGenerateIntent(text: string) {
-  return /生成|出图|出视频|文生图|文生视频|画一张|做.*视频|配乐|背景音乐|BGM|bgm|做.*音乐|画一|画个|来一张|给我一张/.test(text)
+  return /生成|出图|出视频|文生图|文生视频|画一张|做.*视频|配乐|背景音乐|BGM|bgm|做.*音乐|画一|画个|来一张|给我一张|用上面的提示词/.test(text)
+}
+
+const SA_VIDEO_PREFS_KEY = 'sa_video_prefs_v1'
+const videoConfirmForId = ref<string | number | null>(null)
+const videoConfirm = reactive({
+  model: '',
+  aspect_ratio: '9:16',
+  resolution: '720p',
+  duration: 15,
+})
+
+const videoModelOptions = computed(() => meta.value?.video_generate?.models || [])
+const videoAspectOptions = computed(() => meta.value?.video_generate?.aspect_ratios || [
+  { id: '9:16', label: '竖屏 9:16' },
+  { id: '16:9', label: '横屏 16:9' },
+])
+const videoResolutionOptions = computed(() => {
+  const models = videoModelOptions.value
+  const hit = models.find((m) => m.id === videoConfirm.model)
+  return hit?.resolutions?.length ? hit.resolutions : ['480p', '720p']
+})
+
+watch(() => videoConfirm.model, () => {
+  const allowed = videoResolutionOptions.value
+  if (allowed.length && !allowed.includes(videoConfirm.resolution)) {
+    const hit = videoModelOptions.value.find((m) => m.id === videoConfirm.model)
+    videoConfirm.resolution = (hit?.default_resolution && allowed.includes(hit.default_resolution))
+      ? hit.default_resolution
+      : allowed[0]
+  }
+})
+
+function readLocalVideoPrefs(): { model?: string; aspect_ratio?: string; resolution?: string; duration?: number } | null {
+  try {
+    const raw = localStorage.getItem(SA_VIDEO_PREFS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeLocalVideoPrefs(prefs: { model: string; aspect_ratio: string; resolution: string; duration: number }) {
+  try {
+    localStorage.setItem(SA_VIDEO_PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    /* ignore */
+  }
+}
+
+function hydrateVideoConfirmFromPrefs() {
+  const vg = meta.value?.video_generate
+  const local = readLocalVideoPrefs()
+  const selected = vg?.selected
+  const models = vg?.models || []
+  const modelIds = new Set(models.map((m) => m.id))
+  let model = String(local?.model || selected?.model || vg?.default_model || models[0]?.id || '')
+  if (model && !modelIds.has(model) && models[0]) model = models[0].id
+  const modelOpt = models.find((m) => m.id === model)
+  const aspects = (vg?.aspect_ratios || []).map((a) => a.id)
+  let aspect = String(local?.aspect_ratio || selected?.aspect_ratio || vg?.default_aspect_ratio || '9:16')
+  if (aspects.length && !aspects.includes(aspect)) aspect = aspects[0]
+  const resAllowed = modelOpt?.resolutions || ['480p', '720p']
+  let resolution = String(local?.resolution || selected?.resolution || vg?.default_resolution || '720p')
+  if (!resAllowed.includes(resolution)) {
+    resolution = (modelOpt?.default_resolution && resAllowed.includes(modelOpt.default_resolution))
+      ? modelOpt.default_resolution
+      : resAllowed[0]
+  }
+  let duration = Number(local?.duration || selected?.duration || vg?.default_duration || 15)
+  if (!Number.isFinite(duration) || duration < 4) duration = 15
+  videoConfirm.model = model
+  videoConfirm.aspect_ratio = aspect
+  videoConfirm.resolution = resolution
+  videoConfirm.duration = Math.min(15, Math.max(4, Math.floor(duration)))
+}
+
+function dismissGenerationOffer(m: ScriptAssistantMessage) {
+  m.offer_generate_video = false
+  m.offer_generate_image = false
+  if (videoConfirmForId.value === m.id) videoConfirmForId.value = null
+}
+
+async function openVideoConfirm(m: ScriptAssistantMessage) {
+  if (sending.value) return
+  await loadMeta()
+  hydrateVideoConfirmFromPrefs()
+  videoConfirmForId.value = m.id
+}
+
+function cancelVideoConfirm() {
+  videoConfirmForId.value = null
+}
+
+async function submitVideoConfirm() {
+  if (sending.value) return
+  const prefs = {
+    model: videoConfirm.model,
+    aspect_ratio: videoConfirm.aspect_ratio,
+    resolution: videoConfirm.resolution,
+    duration: videoConfirm.duration || 15,
+  }
+  writeLocalVideoPrefs(prefs)
+  for (const m of messages.value) {
+    if (m.offer_generate_video) m.offer_generate_video = false
+    if (m.offer_generate_image) m.offer_generate_image = false
+  }
+  videoConfirmForId.value = null
+  draft.value = '请用上面的提示词直接生成一条约15秒视频'
+  await send({ videoOverrides: prefs })
+}
+
+async function confirmGenerateImage() {
+  if (sending.value) return
+  videoConfirmForId.value = null
+  for (const m of messages.value) {
+    if (m.offer_generate_video) m.offer_generate_video = false
+    if (m.offer_generate_image) m.offer_generate_image = false
+  }
+  draft.value = '请用上面的提示词直接生成图片'
+  await send()
 }
 
 function optimisticMediaKind(text: string): 'image' | 'video' | 'music' {
@@ -725,12 +1110,15 @@ function optimisticMediaKind(text: string): 'image' | 'video' | 'music' {
   return 'image'
 }
 
-async function send() {
+async function send(opts?: {
+  videoOverrides?: { model?: string; aspect_ratio?: string; resolution?: string; duration?: number }
+}) {
   const text = draft.value.trim()
   const files = [...pendingFiles.value]
   if ((!text && !files.length) || sending.value || !meta.value?.ready) return
   error.value = ''
   sending.value = true
+  const videoOverrides = opts?.videoOverrides || null
   const maybeGenerate = looksLikeGenerateIntent(text)
   pendingHint.value = maybeGenerate ? '正在生成，请稍候…' : '思考中…'
   stopMediaPoll()
@@ -785,6 +1173,9 @@ async function send() {
           form.append('course_day', String(meta.value.course.current_day))
         }
         form.append('include_course_context', includeCourse.value ? '1' : '0')
+        if (selectedDramaId.value) form.append('drama_id', String(selectedDramaId.value))
+        if (selectedEpisodeId.value) form.append('episode_id', String(selectedEpisodeId.value))
+        if (videoOverrides) form.append('video_overrides', JSON.stringify(videoOverrides))
         for (const file of leftover) form.append('files', file, file.name || 'file')
         for (const a of attachments) {
           form.append('attachment_texts', JSON.stringify(a))
@@ -796,7 +1187,10 @@ async function send() {
           thread_id: threadId,
           course_day: meta.value.course?.current_day,
           include_course_context: includeCourse.value,
+          drama_id: selectedDramaId.value || null,
+          episode_id: selectedEpisodeId.value || null,
           attachments,
+          video_overrides: videoOverrides || undefined,
         })
       }
     } else {
@@ -805,6 +1199,9 @@ async function send() {
         thread_id: threadId,
         course_day: meta.value.course?.current_day,
         include_course_context: includeCourse.value,
+        drama_id: selectedDramaId.value || null,
+        episode_id: selectedEpisodeId.value || null,
+        video_overrides: videoOverrides || undefined,
       })
     }
     activeThreadId.value = res.thread_id
@@ -816,6 +1213,8 @@ async function send() {
       role: 'assistant',
       content: res.reply,
       media: res.media || [],
+      offer_generate_video: !!res.offer_generate_video,
+      offer_generate_image: !!res.offer_generate_image,
     })
     upsertThreadLocal({
       id: res.thread_id,
@@ -829,6 +1228,7 @@ async function send() {
     scrollBottom()
     startMediaPoll()
     void refreshMessagesQuiet(res.thread_id)
+    void loadMeta()
   } catch (e: any) {
     error.value = e?.message || '发送失败'
     messages.value = messages.value.filter((m) => m.id !== tempId && m.id !== tempAssistantId)
@@ -1180,9 +1580,74 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 .sa-pill.on {
-  color: var(--accent-text, #8ec7ff);
+  color: var(--accent-text, #5ddcff);
   border-color: transparent;
   background: var(--accent-bg, rgba(76, 157, 255, 0.14));
+}
+.sa-pill-usage {
+  color: var(--text-2, #a8a8a8);
+  cursor: help;
+}
+.sa-offer-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.sa-video-confirm {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2, #1c1c1c);
+}
+.sa-video-confirm-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-0, #f7f7f7);
+}
+.sa-video-confirm-label {
+  font-size: 12px;
+  color: var(--text-2, #a8a8a8);
+}
+.sa-video-confirm-select {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-1, #141414);
+  color: var(--text-0, #f7f7f7);
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.sa-video-confirm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sa-chip {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-1, #d4d4d4);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sa-chip.active {
+  color: var(--accent-text, #5ddcff);
+  border-color: transparent;
+  background: var(--accent-bg, rgba(76, 157, 255, 0.14));
+}
+.sa-video-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
 }
 .sa-chat {
   flex: 1 1 auto;
@@ -1317,8 +1782,8 @@ onBeforeUnmount(() => {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid color-mix(in srgb, var(--accent, #4c9dff) 30%, transparent);
-  border-top-color: var(--accent, #4c9dff);
+  border: 2px solid color-mix(in srgb, var(--accent, #09caf5) 30%, transparent);
+  border-top-color: var(--accent, #09caf5);
   animation: sa-spin 0.8s linear infinite;
   flex: 0 0 auto;
 }
@@ -1527,9 +1992,20 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .sa-chip.on {
-  border-color: color-mix(in srgb, var(--accent, #3b82f6) 55%, var(--border));
-  color: var(--accent-text, #2563eb);
-  background: color-mix(in srgb, var(--accent, #3b82f6) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #09caf5) 55%, var(--border));
+  color: var(--accent-text, #05a3c5);
+  background: color-mix(in srgb, var(--accent, #09caf5) 10%, transparent);
+}
+.sa-project-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.sa-project-select {
+  max-width: 148px;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 .sa-send-wrap {
   display: flex;
@@ -1627,71 +2103,8 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 .sa-produce-link {
-  color: var(--accent-text, #4c9dff);
+  color: var(--accent-text, #5ddcff);
   text-decoration: none;
-}
-
-/* 浅色主题：气泡/输入框用浅底深字，保证对比 */
-:global(html[data-theme="light"]) .sa-shell,
-:global(html[data-theme="light"]) .sa-sidebar,
-:global(html[data-theme="light"]) .sa-chat,
-:global(html[data-theme="light"]) .sa-composer,
-:global(html[data-theme="light"]) .sa-title {
-  color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-bubble,
-:global(html[data-theme="light"]) .sa-bubble.assistant {
-  background: var(--bg-0, #ffffff);
-  border-color: var(--border, #dbe4f0);
-  color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-bubble.user {
-  background: var(--accent-bg, rgba(76, 125, 255, 0.12));
-  color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-content {
-  color: var(--text-0, #0a0a0a);
-  -webkit-text-fill-color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-input {
-  background: transparent;
-  color: var(--text-0, #0a0a0a);
-  -webkit-text-fill-color: var(--text-0, #0a0a0a);
-  caret-color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-composer-card,
-:global(html[data-theme="light"]) .sa-plus-menu {
-  background: #fff;
-  border-color: #e6e8eb;
-}
-:global(html:not([data-theme="light"])) .sa-composer-card,
-:global(html:not([data-theme="light"])) .sa-plus-menu {
-  background: #1c1c1c;
-  border-color: #2c2e33;
-  box-shadow: none;
-}
-:global(html:not([data-theme="light"])) .sa-send-btn {
-  background: #f4f4f5;
-  color: #111;
-}
-:global(html:not([data-theme="light"])) .sa-attach-card,
-:global(html:not([data-theme="light"])) .sa-quick-chip {
-  background: #262626;
-}
-:global(html[data-theme="light"]) .sa-suggest {
-  background: var(--bg-0, #ffffff);
-  color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-pill {
-  background: var(--bg-2, #eef3f9);
-  color: var(--text-2, #1a1a1a);
-}
-:global(html[data-theme="light"]) .sa-thread-item,
-:global(html[data-theme="light"]) .sa-thread-title {
-  color: var(--text-0, #0a0a0a);
-}
-:global(html[data-theme="light"]) .sa-produce {
-  background: var(--bg-1, #f8fbff);
 }
 
 @media (max-width: 900px) {
@@ -1717,5 +2130,70 @@ onBeforeUnmount(() => {
   }
   .sa-title { font-size: 20px; }
   .sa-file-hint { display: none; }
+}
+</style>
+
+<style>
+/* 必须非 scoped。写在 scoped 里的 :global(html) 会被编译成作用在整个 html 上，站内跳转后深色字会漏到别的页。 */
+html[data-theme="light"] .sa-shell,
+html[data-theme="light"] .sa-sidebar,
+html[data-theme="light"] .sa-chat,
+html[data-theme="light"] .sa-composer,
+html[data-theme="light"] .sa-title {
+  color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-bubble,
+html[data-theme="light"] .sa-bubble.assistant {
+  background: var(--bg-0, #ffffff);
+  border-color: var(--border, #dbe4f0);
+  color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-bubble.user {
+  background: var(--accent-bg, rgba(76, 125, 255, 0.12));
+  color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-content {
+  color: var(--text-0, #0a0a0a);
+  -webkit-text-fill-color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-input {
+  background: transparent;
+  color: var(--text-0, #0a0a0a);
+  -webkit-text-fill-color: var(--text-0, #0a0a0a);
+  caret-color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-composer-card,
+html[data-theme="light"] .sa-plus-menu {
+  background: #fff;
+  border-color: #e6e8eb;
+}
+html:not([data-theme="light"]) .sa-composer-card,
+html:not([data-theme="light"]) .sa-plus-menu {
+  background: #1c1c1c;
+  border-color: #2c2e33;
+  box-shadow: none;
+}
+html:not([data-theme="light"]) .sa-send-btn {
+  background: #f4f4f5;
+  color: #111;
+}
+html:not([data-theme="light"]) .sa-attach-card,
+html:not([data-theme="light"]) .sa-quick-chip {
+  background: #262626;
+}
+html[data-theme="light"] .sa-suggest {
+  background: var(--bg-0, #ffffff);
+  color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-pill {
+  background: var(--bg-2, #eef3f9);
+  color: var(--text-2, #1a1a1a);
+}
+html[data-theme="light"] .sa-thread-item,
+html[data-theme="light"] .sa-thread-title {
+  color: var(--text-0, #0a0a0a);
+}
+html[data-theme="light"] .sa-produce {
+  background: var(--bg-1, #f8fbff);
 }
 </style>

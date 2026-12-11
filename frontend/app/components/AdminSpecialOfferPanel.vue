@@ -1,10 +1,10 @@
 <template>
   <div class="settings-scroll admin-channel-panel">
     <div class="settings-head">
-      <h2 class="settings-title">特价限量</h2>
+      <h2 class="settings-title">活动通道</h2>
       <p class="settings-desc">
-        只在这里改。用户端不展示每日条数、排队分钟或加价比例。用满次数时才看到下面这句话。
-        特价通道和特价通道2只给从下面这条链接注册的账号看。管理员始终能看，后台单独勾选了通道的账号也能看。
+        只在这里改。用户端不展示每日条数或排队分钟。用满次数时才看到下面这句话。
+        活动通道默认只有管理员能看。其他人要在用户管理里单独勾选「活动通道」，「仅生成视频(新)」不会带上这个通道。
       </p>
     </div>
 
@@ -20,18 +20,24 @@
     <form v-else class="setup-panel card" @submit.prevent="save">
       <div class="setup-panel-head compact">
         <div>
-          <div class="setup-kicker">特价通道</div>
-          <div class="setup-title">Fast 2.0 / 2.5 引流</div>
+          <div class="setup-kicker">活动通道</div>
+          <div class="setup-title">灵鹿 · 四个按条模型</div>
           <div class="setup-desc">
-            走通道10 上游，仍是 0.19 元/秒，清晰度固定 480p，用户端没有清晰度选项。等待分钟是提交上游之前的额外排队，上游生成本身大约还要 5 分钟。
-            默认 0 / 10 / 20，体感大约 5 / 15 / 25 分钟。取消或失败并退款的不占当日次数。管理员不占次数，也不排队。
+            上游是灵鹿。只卖按条的 4 个视频模型，用户价是上游单价的 2 倍，时长不加价。
+            等待分钟是提交上游之前的额外排队。取消或失败并退款的不占当日次数。管理员不占次数，也不排队。
           </div>
         </div>
       </div>
 
       <label class="studio-upstream-row">
         <input v-model="form.enabled" type="checkbox" :disabled="saving">
-        <span>开放特价通道</span>
+        <span>开放活动通道</span>
+      </label>
+
+      <label class="setup-desc">
+        灵鹿 API Key
+        <span v-if="keyMasked" class="dim">当前 {{ keyMasked }}</span>
+        <input v-model="apiKey" class="input" type="password" autocomplete="off" placeholder="留空则不修改" :disabled="saving" style="min-width: 18rem">
       </label>
 
       <label class="setup-desc">
@@ -63,36 +69,6 @@
         </label>
       </div>
 
-      <div class="setup-panel-head compact" style="margin-top: 1.25rem">
-        <div>
-          <div class="setup-kicker">特价通道2</div>
-          <div class="setup-title">通道11 上游，保留利润</div>
-          <div class="setup-desc">
-            不限每日条数。售价 = 上游成本 ×（1 + 加价%）。Seedance2.5-DD 按条，MiniMax-H3 按秒。
-            默认加价 10%：DD 约 4.95 元/条，H3 约 0.22 元/秒。
-          </div>
-        </div>
-      </div>
-
-      <label class="studio-upstream-row">
-        <input v-model="form.special2_enabled" type="checkbox" :disabled="saving">
-        <span>开放特价通道2</span>
-      </label>
-
-      <label class="setup-desc">
-        加价
-        <input v-model.number="form.special2_markup_percent" class="input" type="number" min="0" max="300" :disabled="saving" style="width: 5rem">
-        %
-      </label>
-
-      <div class="setup-desc">
-        可售型号
-        <label v-for="item in special2Choices" :key="item.id" style="margin-right: 1rem">
-          <input v-model="form.special2_models" type="checkbox" :value="item.id" :disabled="saving">
-          {{ item.label }}<span v-if="item.perSecond" class="dim">（按秒）</span>
-        </label>
-      </div>
-
       <div class="studio-upstream-actions">
         <button type="submit" class="btn btn-sm btn-primary" :disabled="saving">
           {{ saving ? '保存中…' : '保存' }}
@@ -118,7 +94,8 @@ const saving = ref(false)
 const error = ref('')
 const modelChoices = ref([])
 const resolutionChoices = ref(['480p', '720p', '1080p'])
-const special2Choices = ref([])
+const apiKey = ref('')
+const keyMasked = ref('')
 const form = reactive({
   enabled: true,
   daily_limit: 8,
@@ -152,8 +129,8 @@ async function load() {
     const res = await videoAPI.specialOfferPolicy()
     modelChoices.value = res?.models || []
     resolutionChoices.value = res?.resolutions || resolutionChoices.value
-    special2Choices.value = res?.special2_models || []
     invitePath.value = String(res?.invite_path || '')
+    keyMasked.value = String(res?.linglu?.api_key_masked || '')
     applyPolicy(res?.policy)
   } catch (e) {
     error.value = e?.message || '加载失败'
@@ -174,24 +151,28 @@ async function copyInvite() {
 
 async function save() {
   if (saving.value) return
-  if (!form.models.length || !form.special2_models.length) {
-    toast.error('型号至少各留一项')
+  if (!form.models.length) {
+    toast.error('型号至少留一项')
     return
   }
   saving.value = true
   try {
-    const res = await videoAPI.saveSpecialOfferPolicy({
+    const payload = {
       enabled: form.enabled,
       daily_limit: form.daily_limit,
       exhausted_message: form.exhausted_message,
       hold_minutes: form.hold_minutes.map(n => Number(n) || 0),
       models: form.models,
-      resolutions: ['480p'],
-      special2_enabled: form.special2_enabled,
+      resolutions: ['480p', '720p'],
+      special2_enabled: false,
       special2_markup_percent: form.special2_markup_percent,
       special2_models: form.special2_models,
-    })
+    }
+    if (apiKey.value.trim()) payload.api_key = apiKey.value.trim()
+    const res = await videoAPI.saveSpecialOfferPolicy(payload)
     applyPolicy(res?.policy)
+    if (res?.linglu?.api_key_masked) keyMasked.value = res.linglu.api_key_masked
+    apiKey.value = ''
     toast.success('已保存')
   } catch (e) {
     toast.error(e?.message || '保存失败')

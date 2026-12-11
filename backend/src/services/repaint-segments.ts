@@ -4,8 +4,8 @@ import { now } from '../utils/response.js'
 import type { RepaintAnalysis } from './repaint-types.js'
 import { generateDetailedSegmentPrompt } from './repaint-segment-prompt.js'
 import type { VideoContentRef } from '../utils/seedance-content.js'
-import { CHENGMENT_DEFAULT_MODEL_ID } from '../constants/chengmeng.js'
-import { extractVideoFrameAt } from '../utils/shot-frame.js'
+import { REMAKE_MODEL } from './viral-remake.js'
+import { extractVideoFramesAt } from '../utils/shot-frame.js'
 
 /** Seedance 2.0 / 橙盟：单段 4–15 秒 */
 const MIN_GEN_SEC = 4
@@ -146,17 +146,22 @@ async function extractSegmentKeyframes(
   packed: PackedSegment,
 ) {
   const keyframeShots = pickKeyframeShotIds(packed.shot_ids)
+  const picked = keyframeShots
+    .map((shotId) => {
+      const shot = analysis.shots.find(s => s.id === shotId)
+      return shot ? { shotId, time: keyframeTimeSec(shot) } : null
+    })
+    .filter((item): item is { shotId: string; time: number } => !!item)
+  let frames: Array<{ time: number; path: string }> = []
+  try {
+    frames = await extractVideoFramesAt(sourceVideoPath, picked.map((item) => item.time))
+  } catch {
+    frames = []
+  }
   const keyframes: Array<{ shotId: string; framePath: string }> = []
-
-  for (const shotId of keyframeShots) {
-    const shot = analysis.shots.find(s => s.id === shotId)
-    if (!shot) continue
-    try {
-      const framePath = await extractVideoFrameAt(sourceVideoPath, keyframeTimeSec(shot))
-      keyframes.push({ shotId, framePath })
-    } catch {
-      // 单镜抽帧失败时跳过
-    }
+  for (const item of picked) {
+    const framePath = frames.find((frame) => Math.abs(Number(frame.time) - item.time) < 0.05)?.path
+    if (framePath) keyframes.push({ shotId: item.shotId, framePath })
   }
 
   return keyframes
@@ -296,6 +301,7 @@ export async function rebuildRepaintSegments(
     .sort((a, b) => a.segmentIndex - b.segmentIndex)
 }
 
+/** 长视频复刻出片：与一键复刻同通道10 · Seedance 2.0 Fast */
 export function getRepaintDefaultVideoModel() {
-  return String(CHENGMENT_DEFAULT_MODEL_ID)
+  return REMAKE_MODEL
 }

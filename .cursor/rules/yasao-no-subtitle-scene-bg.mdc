@@ -1,0 +1,25 @@
+---
+description: 哑嫂 H3 禁止字幕、必须有真实场景背景
+globs: deploy/*yasao*,backend/scripts/*yasao*
+alwaysApply: true
+---
+
+# 《哑嫂开荒》成片：禁字幕 + 必须有场景
+
+## 禁止字幕（硬）
+
+- 画面上不得出现任何字幕、caption、歌词条、花字、UI、水印、可读汉字/英文。
+- 对白只走音频 / `<<[Chinese] ...>>`，**绝不**把台词烧进画面。
+- prompt 必须含：`Hard rule — ZERO on-screen text`（或同等强度英文硬约束）。
+
+## 必须有真实场景背景（硬）
+
+- 每镜 `imgs[0]` / `@Image1` **必须是场景板**（DESC 含 `scene only` / `environment lock`），禁止人物三视图当 Image1。
+- 人物站在场景里：可见墙/地/道具/纵深。禁止纯色底、灰白黑棚、人物立绘虚空、胸口特写贴在色块上。
+- **绝对禁止**人物在空白/纯色背景中说台词：任何有对白或人物出镜的画面都必须落在**本集当前剧本场景**里（与 `@Image1` 场景板一致）。
+- prompt 必须含：`Hard rule — ALWAYS a real location background` + `Hard rule — ABSOLUTE NO BLANK BG`；每条 Shot 后缀 `Visual lock: speaker MUST stand INSIDE current @Image1 location...`。
+
+## 提交前
+
+- `buildPrompt` 应对「Image1 是人物 sheet」直接 `throw`。
+- 已入库旧片若大量出字幕/纯色底/空白棚说台词，对该镜 `FORCE_NEW` 重出，不要凑合。

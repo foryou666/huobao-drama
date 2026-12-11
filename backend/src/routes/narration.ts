@@ -888,14 +888,14 @@ app.post('/:id/generate-all', async (c) => {
 })
 
 // POST /narration/:id/export-jianying
-app.post('/:id/export-jianying', (c) => {
+app.post('/:id/export-jianying', async (c) => {
   const id = Number(c.req.param('id'))
   const row = getJobOr404(id)
   if (!row) return notFound(c, '任务不存在')
   if (!assertJobAccess(c, row)) return notFound(c, '任务不存在')
   try {
     syncSegmentVideos(id)
-    const { draftPath, zipPath } = exportJianyingDraft(id, row.title)
+    const { draftPath, zipPath } = await exportJianyingDraft(id, row.title)
     db.update(schema.narrationJobs).set({
       jianyingDraftPath: draftPath,
       stage: 'export',

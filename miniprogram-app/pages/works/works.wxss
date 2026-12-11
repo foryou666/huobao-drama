@@ -1,0 +1,39 @@
+.small-hero {
+  padding: 36rpx 32rpx;
+}
+
+.work-card {
+  display: flex;
+  align-items: center;
+}
+
+.cover {
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 16rpx;
+  background: linear-gradient(145deg, #7A5A3C, #C7A982);
+  color: #FFF8EF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  margin-right: 24rpx;
+  flex-shrink: 0;
+}
+
+.work-info {
+  flex: 1;
+}
+
+.work-info .card-title {
+  margin-bottom: 4rpx;
+}
+
+.arrow {
+  font-size: 48rpx;
+  color: #B49B83;
+}
+
+.bottom-btn {
+  margin-top: 32rpx;
+}

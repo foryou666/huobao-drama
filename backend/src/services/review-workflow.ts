@@ -4,7 +4,8 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
-import { getOpcTeamId, isOpcReviewUser, listTeamMembers } from './teams.js'
+import { getOpcTeamId, isOpcReviewUser, listTeamMembers, userHasTeamAccess, canManageTeamMembers } from './teams.js'
+import { getSharedTeamIds } from './drama-shares.js'
 import { updateReviewSubmissionStatus } from './episode-review.js'
 
 export type ReviewDramaRole = 'admin' | 'editor' | 'reviewer' | 'viewer' | 'external'
@@ -151,7 +152,7 @@ export function getReviewAcl(dramaId: number, userId: number, platformRole?: str
       source: 'drama_member',
     }
   }
-  // 未单独配置时：OPC 成员默认 reviewer 权限
+  // 未单独配置时：OPC 审片团队成员默认 reviewer 权限
   if (opcOk) {
     const d = ROLE_DEFAULTS.reviewer
     return {
@@ -164,6 +165,57 @@ export function getReviewAcl(dramaId: number, userId: number, platformRole?: str
       can_comment: true,
       can_set_status: true,
       source: 'opc_default',
+    }
+  }
+  // 其余用户按「本站项目权限」推导默认角色，保证进频道后能审自己有权访问的项目：
+  // - 归属团队管理员 → admin（可管理审片成员，权限与团队管理员一致）
+  // - 归属团队普通成员 → reviewer（可上传/批注/设状态）
+  // - 仅被分享到其团队的成员 → reviewer（可批注/下载）
+  const [drama] = db.select().from(schema.dramas).where(eq(schema.dramas.id, dramaId)).all()
+  if (drama && !drama.deletedAt) {
+    const ownerTeamId = drama.teamId
+    const isOwner = ownerTeamId != null && userHasTeamAccess(userId, ownerTeamId)
+    const sharedTeamIds = getSharedTeamIds(dramaId)
+    const isShared = sharedTeamIds.some(tid => userHasTeamAccess(userId, tid))
+
+    if (isOwner && canManageTeamMembers(userId, ownerTeamId!)) {
+      return {
+        role: 'admin' as ReviewDramaRole,
+        can_upload: true,
+        can_download: true,
+        can_share: true,
+        can_delete: true,
+        can_manage_flow: true,
+        can_comment: true,
+        can_set_status: true,
+        source: 'team_admin',
+      }
+    }
+    if (isOwner) {
+      return {
+        role: 'reviewer' as ReviewDramaRole,
+        can_upload: true,
+        can_download: true,
+        can_share: false,
+        can_delete: false,
+        can_manage_flow: false,
+        can_comment: true,
+        can_set_status: true,
+        source: 'team_member',
+      }
+    }
+    if (isShared) {
+      return {
+        role: 'reviewer' as ReviewDramaRole,
+        can_upload: false,
+        can_download: true,
+        can_share: false,
+        can_delete: false,
+        can_manage_flow: false,
+        can_comment: true,
+        can_set_status: false,
+        source: 'shared_member',
+      }
     }
   }
   return {
@@ -633,12 +685,20 @@ export function decideFlowTask(input: {
   })
 }
 
-export function getReviewReports(dramaId?: number | null) {
+/**
+ * 审片报表。visibleDramaIds 传入时只统计该可见集内的项目（admin 传 null = 全部）
+ */
+export function getReviewReports(dramaId?: number | null, visibleDramaIds?: Set<number> | null) {
+  const inScope = (id: number) => !visibleDramaIds || visibleDramaIds.has(id)
+
   const subWhere = dramaId
     ? and(isNull(schema.episodeReviewSubmissions.deletedAt), eq(schema.episodeReviewSubmissions.dramaId, dramaId))
     : isNull(schema.episodeReviewSubmissions.deletedAt)
 
-  const submissions = db.select().from(schema.episodeReviewSubmissions).where(subWhere).all()
+  const submissions = db.select().from(schema.episodeReviewSubmissions)
+    .where(subWhere)
+    .all()
+    .filter(s => inScope(s.dramaId))
   const byStatus = new Map<string, number>()
   for (const s of submissions) {
     byStatus.set(s.status, (byStatus.get(s.status) || 0) + 1)
@@ -656,16 +716,17 @@ export function getReviewReports(dramaId?: number | null) {
   const pendingTaskRows = db.select().from(schema.reviewFlowTasks)
     .where(eq(schema.reviewFlowTasks.status, 'pending'))
     .all()
-    .filter(t => !dramaId || t.dramaId === dramaId)
+    .filter(t => (!dramaId || t.dramaId === dramaId) && inScope(t.dramaId))
 
   const runningFlowRows = db.select().from(schema.reviewFlowInstances)
     .where(eq(schema.reviewFlowInstances.status, 'running'))
     .all()
-    .filter(f => !dramaId || f.dramaId === dramaId)
+    .filter(f => (!dramaId || f.dramaId === dramaId) && inScope(f.dramaId))
 
-  const dramaRows = dramaId
+  const dramaRows = (dramaId
     ? db.select().from(schema.dramas).where(and(eq(schema.dramas.id, dramaId), isNull(schema.dramas.deletedAt))).all()
     : db.select().from(schema.dramas).where(isNull(schema.dramas.deletedAt)).all()
+  ).filter(d => inScope(d.id))
 
   const memberCount = dramaId
     ? listReviewDramaMembers(dramaId).length

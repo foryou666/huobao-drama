@@ -1120,6 +1120,44 @@
           </div>
         </section>
 
+        <section class="setup-panel card admin-token-usage-panel">
+          <div class="setup-title">剧本助手 Token 用量</div>
+          <p class="dim setup-pricing-hint">
+            {{ adminTokenUsageNote || '按用户汇总 DeepSeek/对话 Token（先统计不限额；后续可设月额度并提示「资源紧张」）。' }}
+          </p>
+          <div class="admin-credit-ledger-filters">
+            <button type="button" class="btn btn-ghost btn-sm" :disabled="adminTokenUsageLoading" @click="loadAdminTokenUsage()">
+              {{ adminTokenUsageLoading ? '加载中…' : '刷新' }}
+            </button>
+          </div>
+          <div v-if="adminTokenUsageLoading && !adminTokenUsageItems.length" class="dim">加载中…</div>
+          <div v-else-if="!adminTokenUsageItems.length" class="dim grant-credits-empty">暂无用量记录（用户对话后才会写入）</div>
+          <table v-else class="user-table admin-credit-ledger-table">
+            <thead>
+              <tr>
+                <th>用户</th>
+                <th>调用次数</th>
+                <th>输入 Token</th>
+                <th>输出 Token</th>
+                <th>合计</th>
+                <th>估算条数</th>
+                <th>最近一次</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in adminTokenUsageItems" :key="row.user_id">
+                <td>{{ row.display_name || row.username || `用户#${row.user_id}` }}</td>
+                <td class="mono">{{ row.calls }}</td>
+                <td class="mono">{{ formatTokenCount(row.input_tokens) }}</td>
+                <td class="mono">{{ formatTokenCount(row.output_tokens) }}</td>
+                <td class="mono">{{ formatTokenCount(row.total_tokens) }}</td>
+                <td class="mono dim">{{ row.estimated_calls || 0 }}</td>
+                <td class="mono dim">{{ fmtUserTime(row.last_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
         <section class="setup-panel card">
           <div class="setup-title">视频通道对照</div>
           <p class="dim setup-pricing-hint">以下对照表仅管理员可见，说明顶部导航通道名与实际服务商、积分定价项的对应关系。</p>
@@ -1385,6 +1423,38 @@
         </section>
       </div>
 
+      <!-- ===== 用户轨迹（qiao1 只读） ===== -->
+      <div v-else-if="tab === 'users' && !isAdmin" class="settings-scroll">
+        <div class="settings-head">
+          <h2 class="settings-title">用户轨迹</h2>
+          <p class="settings-desc">查看各用户的操作、扣积分、充值和退款。这里不能改密码、不能冻结账号。</p>
+        </div>
+        <section class="setup-panel card">
+          <table class="user-table">
+            <thead>
+              <tr>
+                <th>用户名</th>
+                <th>姓名</th>
+                <th>角色</th>
+                <th>最近登录</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="u in teamUsers" :key="u.id">
+                <td class="mono">{{ u.username }}</td>
+                <td>{{ u.display_name || '—' }}</td>
+                <td>{{ u.role === 'admin' ? '管理员' : '用户' }}</td>
+                <td class="dim">{{ u.last_login_at ? fmtUserTime(u.last_login_at) : '—' }}</td>
+                <td class="user-table-actions">
+                  <button type="button" class="btn btn-sm" @click="openUserTrailDialog(u)">用户轨迹</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
       <!-- ===== 用户管理 ===== -->
       <div v-else-if="tab === 'users' && isAdmin" class="settings-scroll">
         <div class="settings-head">
@@ -1572,10 +1642,21 @@
                   <div v-if="u.last_login_ip" class="login-ip-last">{{ u.last_login_ip }}</div>
                 </td>
                 <td class="user-table-actions">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    :disabled="!u.is_active || u.id === user?.id || userImpersonateLoadingId === u.id"
+                    :title="u.id === user?.id ? '当前账号' : (!u.is_active ? '账号已冻结' : '以该用户身份登录')"
+                    @click="loginAsUser(u)"
+                  >
+                    {{ userImpersonateLoadingId === u.id ? '登录中…' : '登录该用户' }}
+                  </button>
                   <button type="button" class="btn btn-sm" @click="openProfileDialog(u)">编辑</button>
                   <button type="button" class="btn btn-sm" @click="openExpiryDialog(u)">有效期</button>
                   <button type="button" class="btn btn-sm" @click="openDiscountDialog(u)">折扣</button>
                   <button type="button" class="btn btn-sm" @click="openPasswordDialog(u)">改密码</button>
+                  <button type="button" class="btn btn-sm" @click="openLoginDevicesDialog(u)">登录设备</button>
+                  <button type="button" class="btn btn-sm" @click="openUserTrailDialog(u)">用户轨迹</button>
                   <button
                     v-if="u.role !== 'admin'"
                     type="button"
@@ -1621,8 +1702,24 @@
       <AdminChannel10Panel v-else-if="tab === 'channel10' && isAdmin" />
       <AdminChannel11Panel v-else-if="tab === 'channel11' && isAdmin" />
       <AdminChannel12Panel v-else-if="tab === 'channel12' && isAdmin" />
+      <AdminComfyWorkersPanel v-else-if="tab === 'comfy-workers' && isAdmin" />
+      <AdminWeddingFilmPanel v-else-if="tab === 'wedding-film' && isAdmin" />
+      <AdminWeddingFilmPanel
+        v-else-if="tab === 'enterprise-promo' && isAdmin"
+        api-path="/admin/enterprise-promo"
+        title="企业微短剧"
+        description="收费和婚礼微电影同一套时长一口价。出片只走通道4当前启用的上游老号，标清 S 2.5 Flash 480p。用户只看到标清、高清和价格。"
+        enabled-label="开放企业微短剧下单"
+        show-scripts
+      />
+      <AdminCreatorPanel v-else-if="tab === 'creators' && isAdmin" />
+      <AdminAgentPanel v-else-if="tab === 'agent-sales' && isAdmin" />
       <AdminSpecialOfferPanel v-else-if="tab === 'special-offer' && isAdmin" />
+      <AdminNotifyPanel v-else-if="tab === 'notify' && isAdmin" />
+      <AdminHomeCampaignsPanel v-else-if="tab === 'home-campaigns' && isAdmin" />
+      <AdminDouyinDownloadPanel v-else-if="tab === 'douyin-download' && isAdmin" />
       <AdminUpstreamErrorMapPanel v-else-if="tab === 'error-maps' && isAdmin" />
+      <AdminDramaRankingKeysPanel v-else-if="tab === 'drama-rankings' && isAdmin" />
       <AdminStudioUnifiedPanel v-else-if="tab === 'studio-unified' && isAdmin" />
       <AdminScriptMasterPanel v-else-if="tab === 'script-master' && isAdmin" />
       <AdminVersionPanel v-else-if="tab === 'version'" />
@@ -1632,7 +1729,9 @@
       <AdminPortraitCertsPanel v-else-if="tab === 'portrait-certs' && isAdmin" />
       <AdminMusicRecordsPanel v-else-if="tab === 'music-records' && isAdmin" />
       <AdminRechargeRecordsPanel v-else-if="tab === 'recharge-records' && isAdmin" />
+      <AdminScriptWorkshopOrdersPanel v-else-if="tab === 'script-workshop-orders' && isAdmin" />
       <AdminCampStatsPanel v-else-if="tab === 'camp-stats' && isAdmin" />
+      <AdminCampTracksPanel v-else-if="tab === 'camp-tracks' && isAdmin" />
     </div>
 
     <!-- AI Config Dialog -->
@@ -2049,6 +2148,122 @@
       </form>
     </div>
 
+    <!-- User Login Devices Dialog -->
+    <div v-if="loginDevicesDialogUser" class="overlay" @click.self="closeLoginDevicesDialog">
+      <div class="modal card login-devices-modal">
+        <h2 class="modal-title">登录设备</h2>
+        <p class="dim modal-note">
+          用户：{{ loginDevicesDialogUser.username }}
+          <span v-if="loginDevicesDialogUser.display_name">（{{ loginDevicesDialogUser.display_name }}）</span>
+        </p>
+        <p class="setup-desc">列表展示有会话记录的在线设备。即使列表为空，也可「全部强制退出」让该用户现有登录立即失效，需重新登录。</p>
+        <div class="login-devices-toolbar">
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="loginDevicesLoading"
+            @click="loadLoginDevices"
+          >
+            {{ loginDevicesLoading ? '刷新中…' : '刷新' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger-outline"
+            :disabled="loginDevicesLoading || loginDevicesRevokingAll"
+            @click="revokeAllLoginDevices"
+          >
+            {{ loginDevicesRevokingAll ? '处理中…' : '全部强制退出' }}
+          </button>
+        </div>
+        <div v-if="loginDevicesLoading && !loginDevices.length" class="dim login-devices-empty">加载中…</div>
+        <div v-else-if="!loginDevices.length" class="dim login-devices-empty">
+          暂无登记中的在线设备（升级前旧登录不会出现在列表）。仍可点「全部强制退出」踢掉该用户现有登录态。
+        </div>
+        <ul v-else class="login-devices-list">
+          <li v-for="d in loginDevices" :key="d.id" class="login-device-item">
+            <div class="login-device-main">
+              <div class="login-device-title">
+                <strong>{{ d.device_label || '未知设备' }}</strong>
+                <span v-if="d.is_current" class="tag tag-success">当前</span>
+              </div>
+              <div class="dim mono login-device-meta">
+                <span>{{ d.ip || 'IP 未知' }}</span>
+                <span>最近活跃 {{ d.last_seen_at ? fmtUserTime(d.last_seen_at) : '—' }}</span>
+                <span>登录于 {{ d.created_at ? fmtUserTime(d.created_at) : '—' }}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-danger-outline"
+              :disabled="loginDevicesRevokingId === d.id || loginDevicesRevokingAll"
+              @click="revokeOneLoginDevice(d)"
+            >
+              {{ loginDevicesRevokingId === d.id ? '退出中…' : '强制退出' }}
+            </button>
+          </li>
+        </ul>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeLoginDevicesDialog">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Trail Dialog -->
+    <div v-if="userTrailDialogUser" class="overlay" @click.self="closeUserTrailDialog">
+      <div class="modal card user-trail-modal">
+        <h2 class="modal-title">用户轨迹</h2>
+        <p class="dim modal-note">
+          用户：{{ userTrailDialogUser.username }}
+          <span v-if="userTrailDialogUser.display_name">（{{ userTrailDialogUser.display_name }}）</span>
+          <span v-if="userTrailPayload?.user"> · 当前余额 {{ userTrailPayload.user.credits_balance }} 积分</span>
+        </p>
+        <p class="setup-desc">记录该用户的登录、功能操作、扣积分、充值和退款。页面上每一次点击不会单独记一条，已发生的业务操作和积分变动都会出现在这里。</p>
+        <div v-if="userTrailPayload?.stats" class="user-trail-stats">
+          <span>操作 {{ userTrailPayload.stats.activity_count }} 条</span>
+          <span>扣费 {{ userTrailPayload.stats.spent_credits }} 积分</span>
+          <span>充值 {{ userTrailPayload.stats.recharge_credits }} 积分<span v-if="userTrailPayload.stats.recharge_credits">（{{ Math.floor(userTrailPayload.stats.recharge_credits / 100) }} 元）</span></span>
+          <span v-if="userTrailPayload.stats.grant_credits">入账 {{ userTrailPayload.stats.grant_credits }} 积分</span>
+          <span v-if="userTrailPayload.stats.refund_credits">退回 {{ userTrailPayload.stats.refund_credits }} 积分</span>
+        </div>
+        <div class="login-devices-toolbar">
+          <button
+            v-for="tab in userTrailTabs"
+            :key="tab.id"
+            type="button"
+            class="btn btn-sm"
+            :class="{ 'btn-primary': userTrailKind === tab.id }"
+            @click="setUserTrailKind(tab.id)"
+          >{{ tab.label }}</button>
+          <button type="button" class="btn btn-sm" :disabled="userTrailLoading" @click="loadUserTrail">
+            {{ userTrailLoading ? '刷新中…' : '刷新' }}
+          </button>
+        </div>
+        <div v-if="userTrailLoading && !userTrailItems.length" class="dim login-devices-empty">加载中…</div>
+        <div v-else-if="!userTrailItems.length" class="dim login-devices-empty">这个筛选下还没有记录。</div>
+        <ul v-else class="login-devices-list user-trail-list">
+          <li v-for="item in userTrailItems" :key="item.id" class="user-trail-item">
+            <div class="user-trail-head">
+              <strong>{{ trailActionLabel(item) }}</strong>
+              <span class="dim">{{ item.at ? fmtUserTime(item.at) : '—' }}</span>
+            </div>
+            <div v-if="item.summary" class="user-trail-summary">{{ item.summary }}</div>
+            <div class="user-trail-meta">
+              <span :class="trailCreditClass(item)">{{ trailCreditText(item) }}</span>
+              <span v-if="item.detail" class="dim">{{ item.detail }}</span>
+            </div>
+          </li>
+        </ul>
+        <div v-if="userTrailPayload?.has_more" class="login-devices-toolbar">
+          <button type="button" class="btn btn-sm" :disabled="userTrailLoading" @click="loadMoreUserTrail">
+            {{ userTrailLoading ? '加载中…' : '加载更多' }}
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeUserTrailDialog">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- User Login IP Dialog -->
     <div v-if="loginIpDialogUser" class="overlay" @click.self="closeLoginIpDialog">
       <form class="modal card" @submit.prevent="saveUserLoginIps">
@@ -2083,13 +2298,15 @@
 </template>
 
 <script setup>
-import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Users, Coins, Building2, ImageIcon, BadgeCheck, Music2, Tv, PenLine, MessageSquareWarning, Receipt, Info, BarChart3 } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, FileText, ChevronDown, Check, Loader2, Bot, Cpu, Sparkles, Users, Coins, Building2, ImageIcon, BadgeCheck, Music2, Tv, PenLine, MessageSquareWarning, Receipt, Info, BarChart3, GraduationCap, ListOrdered, Key, Download, Bell, Clapperboard, Store } from 'lucide-vue-next'
 import BaseSelect from '~/components/BaseSelect.vue'
 import AdminImageRecordsPanel from '~/components/AdminImageRecordsPanel.vue'
 import AdminPortraitCertsPanel from '~/components/AdminPortraitCertsPanel.vue'
 import AdminMusicRecordsPanel from '~/components/AdminMusicRecordsPanel.vue'
 import AdminRechargeRecordsPanel from '~/components/AdminRechargeRecordsPanel.vue'
+import AdminScriptWorkshopOrdersPanel from '~/components/AdminScriptWorkshopOrdersPanel.vue'
 import AdminCampStatsPanel from '~/components/AdminCampStatsPanel.vue'
+import AdminCampTracksPanel from '~/components/AdminCampTracksPanel.vue'
 import AdminChannel2Panel from '~/components/AdminChannel2Panel.vue'
 import AdminChannel4Panel from '~/components/AdminChannel4Panel.vue'
 import AdminChannel5Panel from '~/components/AdminChannel5Panel.vue'
@@ -2098,12 +2315,20 @@ import AdminScriptMasterPanel from '~/components/AdminScriptMasterPanel.vue'
 import AdminChannel10Panel from '~/components/AdminChannel10Panel.vue'
 import AdminChannel11Panel from '~/components/AdminChannel11Panel.vue'
 import AdminChannel12Panel from '~/components/AdminChannel12Panel.vue'
+import AdminComfyWorkersPanel from '~/components/AdminComfyWorkersPanel.vue'
+import AdminWeddingFilmPanel from '~/components/AdminWeddingFilmPanel.vue'
+import AdminCreatorPanel from '~/components/AdminCreatorPanel.vue'
+import AdminAgentPanel from '~/components/AdminAgentPanel.vue'
 import AdminSpecialOfferPanel from '~/components/AdminSpecialOfferPanel.vue'
+import AdminNotifyPanel from '~/components/AdminNotifyPanel.vue'
+import AdminHomeCampaignsPanel from '~/components/AdminHomeCampaignsPanel.vue'
+import AdminDouyinDownloadPanel from '~/components/AdminDouyinDownloadPanel.vue'
 import AdminUpstreamErrorMapPanel from '~/components/AdminUpstreamErrorMapPanel.vue'
+import AdminDramaRankingKeysPanel from '~/components/AdminDramaRankingKeysPanel.vue'
 import AdminStudioUnifiedPanel from '~/components/AdminStudioUnifiedPanel.vue'
 import AdminVersionPanel from '~/components/AdminVersionPanel.vue'
 import { toast } from 'vue-sonner'
-import { aiConfigAPI, agentConfigAPI, skillsAPI, usersAPI, creditsAPI, teamsAPI, cozeSessionAPI, xingyuemengSessionAPI, doubaoTrainingSessionAPI, ttsAPI, ttsRunninghubAPI, subtitleRemoverAPI } from '~/composables/useApi'
+import { ACTION_LABELS, aiConfigAPI, agentConfigAPI, skillsAPI, usersAPI, creditsAPI, teamsAPI, cozeSessionAPI, xingyuemengSessionAPI, doubaoTrainingSessionAPI, ttsAPI, ttsRunninghubAPI, subtitleRemoverAPI, scriptAssistantAPI } from '~/composables/useApi'
 import brandLogo from '~/assets/huobao-logo.png'
 import {
   VIDEO_CHANNEL_ADMIN_GUIDE,
@@ -2112,7 +2337,8 @@ import {
   VIDEO_CHANNEL_ACCESS_PUBLIC_IDS,
 } from '~/constants/video-channels.js'
 
-const { isAdmin, user } = useAuth()
+const { isAdmin, user, impersonateUser } = useAuth()
+const canViewUserTrails = computed(() => isAdmin.value || String(user.value?.username || '').trim().toLowerCase() === 'qiao1')
 const { activeTeam, activeTeamId, canManageTeam, refreshTeams, selectTeam } = useTeam()
 const showBrandImage = ref(true)
 const route = useRoute()
@@ -2127,14 +2353,18 @@ watch(
   (q) => {
     const id = String(q || '').trim()
     if (!id) return
-    if (!isAdmin.value && id !== 'team' && id !== 'version') return
+    if (!isAdmin.value && id !== 'team' && id !== 'version' && !(id === 'users' && canViewUserTrails.value)) return
     // AI 服务配置已对后台隐藏，不再接受 ?tab=ai
     const allowed = new Set([
-      'channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12',
+      'channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12', 'comfy-workers', 'wedding-film', 'enterprise-promo', 'creators', 'agent-sales',
       'special-offer',
+      'notify',
+      'home-campaigns',
+      'douyin-download',
       'studio-unified', 'script-master', 'team', 'credits', 'error-maps', 'users',
       'image-records', 'portrait-certs', 'music-records', 'agents', 'skills', 'version',
       'recharge-records',
+      'script-workshop-orders',
     ])
     if (allowed.has(id)) {
       tab.value = id
@@ -2153,28 +2383,45 @@ const baseTabs = computed(() => {
       { id: 'channel10', label: '通道10', icon: Tv },
       { id: 'channel11', label: '通道11', icon: Tv },
       { id: 'channel12', label: '通道12', icon: Tv },
-      { id: 'special-offer', label: '特价限量', icon: Tv },
+      { id: 'comfy-workers', label: 'Comfy节点', icon: Key },
+      { id: 'wedding-film', label: '婚礼微电影', icon: Clapperboard },
+      { id: 'enterprise-promo', label: '企业微短剧', icon: Store },
+      { id: 'creators', label: '创作者', icon: BadgeCheck },
+      { id: 'agent-sales', label: '代理合作', icon: Coins },
+      { id: 'special-offer', label: '活动通道', icon: Tv },
+      { id: 'notify', label: '通知通道', icon: Bell },
+      { id: 'home-campaigns', label: '首页活动', icon: Sparkles },
+      { id: 'douyin-download', label: '抖音下载', icon: Download },
       { id: 'studio-unified', label: '生成视频(新)', icon: Tv },
       { id: 'script-master', label: '编剧大师', icon: PenLine },
       { id: 'team', label: '团队', icon: Building2 },
       { id: 'credits', label: '积分', icon: Coins },
       { id: 'error-maps', label: '失败提示', icon: MessageSquareWarning },
+      { id: 'drama-rankings', label: '数据榜单Key', icon: ListOrdered },
       { id: 'users', label: '用户', icon: Users },
       { id: 'camp-stats', label: '训练营用量', icon: BarChart3 },
+      { id: 'camp-tracks', label: '训练营班次', icon: GraduationCap },
       { id: 'recharge-records', label: '充值记录', icon: Receipt },
+      { id: 'script-workshop-orders', label: '剧本工场订单', icon: FileText },
       { id: 'image-records', label: '生图记录', icon: ImageIcon },
       { id: 'portrait-certs', label: '人像认证', icon: BadgeCheck },
       { id: 'music-records', label: '音乐记录', icon: Music2 },
       { id: 'version', label: '版本', icon: Info },
     ]
   }
+  const tabs = []
+  if (!isAdmin.value && canViewUserTrails.value) {
+    tabs.push({ id: 'users', label: '用户轨迹', icon: Users })
+  }
   if (canManageTeam.value) {
-    return [
+    tabs.push(
       { id: 'team', label: '团队', icon: Building2 },
       { id: 'version', label: '版本', icon: Info },
-    ]
+    )
+  } else if (tabs.length) {
+    tabs.push({ id: 'version', label: '版本', icon: Info })
   }
-  return []
+  return tabs
 })
 const canManageMembers = computed(() => canManageTeam.value || isAdmin.value)
 const canRenameTeam = computed(() => canManageMembers.value)
@@ -2183,7 +2430,7 @@ const advancedTabs = [
   { id: 'skills', label: 'Skills', icon: FileText },
 ]
 watch(showAdvanced, (v) => {
-  const baseAdminTabs = ['channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12', 'special-offer', 'studio-unified', 'script-master', 'team', 'credits', 'error-maps', 'users', 'camp-stats', 'recharge-records', 'image-records', 'portrait-certs', 'music-records', 'version']
+  const baseAdminTabs = ['channel2', 'channel4', 'channel5', 'channel8', 'channel10', 'channel11', 'channel12', 'comfy-workers', 'wedding-film', 'enterprise-promo', 'creators', 'agent-sales', 'special-offer', 'notify', 'home-campaigns', 'douyin-download', 'studio-unified', 'script-master', 'team', 'credits', 'error-maps', 'drama-rankings', 'users', 'camp-stats', 'camp-tracks', 'recharge-records', 'script-workshop-orders', 'image-records', 'portrait-certs', 'music-records', 'version']
   if (!v && !baseAdminTabs.includes(tab.value) && tab.value !== 'team') {
     tab.value = isAdmin.value ? 'studio-unified' : 'team'
   }
@@ -3797,6 +4044,31 @@ const adminCreditOffset = ref(0)
 const adminCreditLoading = ref(false)
 const ADMIN_CREDIT_PAGE_SIZE = 50
 
+const adminTokenUsageItems = ref([])
+const adminTokenUsageNote = ref('')
+const adminTokenUsageLoading = ref(false)
+
+function formatTokenCount(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return '—'
+  return Math.floor(v).toLocaleString('zh-CN')
+}
+
+async function loadAdminTokenUsage() {
+  if (adminTokenUsageLoading.value) return
+  adminTokenUsageLoading.value = true
+  try {
+    const res = await scriptAssistantAPI.adminTokenUsage({ limit: 200 })
+    adminTokenUsageItems.value = res.items || []
+    adminTokenUsageNote.value = res.note || ''
+  } catch (err) {
+    adminTokenUsageItems.value = []
+    adminTokenUsageNote.value = String(err?.message || err || '加载失败')
+  } finally {
+    adminTokenUsageLoading.value = false
+  }
+}
+
 const adminCreditFilterUsers = computed(() => {
   if (adminCreditFilter.team_id > 0) {
     return (adminCreditTeamMembers.value || []).map((m) => ({
@@ -3901,6 +4173,7 @@ function isJimengPricingAction(action) {
     || key === 'video.generate.jimeng.seedance2_fast'
     || key === 'video.generate.jimeng.seedance2'
     || key === 'video.generate.jimeng.seedance25'
+    || key === 'video.generate.jimeng.seedance25_flash'
 }
 
 async function loadCreditPricing() {
@@ -3967,7 +4240,9 @@ const PER_SECOND_VIDEO_PRICING_ACTIONS = new Set([
   'video.generate.jimeng.seedance2_fast',
   'video.generate.jimeng.seedance2',
   'video.generate.jimeng.seedance25',
+  'video.generate.jimeng.seedance25_flash',
   'video.generate.xyq.seedance25',
+  'video.generate.xyq.seedance25_flash',
   'video.generate.coze.seedance2_fast',
   'video.generate.coze.seedance2',
   'video.upscale.seedvr2',
@@ -4179,8 +4454,11 @@ async function loadAdminCreditLedger({ append = false } = {}) {
 }
 
 watch(tab, (value) => {
-  if (!isAdmin.value && value !== 'team') {
-    tab.value = 'team'
+  const trailOnly = canViewUserTrails.value && !isAdmin.value
+  const allowedGuest = new Set(canManageTeam.value ? ['team', 'version'] : ['version'])
+  if (trailOnly) allowedGuest.add('users')
+  if (!isAdmin.value && !allowedGuest.has(value)) {
+    tab.value = trailOnly && !canManageTeam.value ? 'users' : 'team'
     return
   }
   if (value === 'credits' && isAdmin.value) {
@@ -4188,10 +4466,11 @@ watch(tab, (value) => {
     loadGrantCreditUsers()
     loadAdminCreditTeams()
     loadAdminCreditLedger()
+    loadAdminTokenUsage()
   }
-  if (value === 'users' && isAdmin.value) {
+  if (value === 'users' && canViewUserTrails.value) {
     loadTeamUsers()
-    loadLoginIpTeams()
+    if (isAdmin.value) loadLoginIpTeams()
   }
   if (value === 'team') {
     syncRenameForm()
@@ -4389,7 +4668,25 @@ const profileSaving = ref(false)
 const passwordDialogUser = ref(null)
 const passwordEditValue = ref('')
 const passwordSaving = ref(false)
+const loginDevicesDialogUser = ref(null)
+const userTrailDialogUser = ref(null)
+const userTrailPayload = ref(null)
+const userTrailItems = ref([])
+const userTrailKind = ref('all')
+const userTrailLimit = ref(80)
+const userTrailLoading = ref(false)
+const userTrailTabs = [
+  { id: 'all', label: '全部' },
+  { id: 'ops', label: '操作' },
+  { id: 'spend', label: '扣积分' },
+  { id: 'recharge', label: '充值' },
+]
+const loginDevices = ref([])
+const loginDevicesLoading = ref(false)
+const loginDevicesRevokingId = ref(null)
+const loginDevicesRevokingAll = ref(false)
 const userFreezeLoadingId = ref(null)
+const userImpersonateLoadingId = ref(null)
 const channelAccessDialogUser = ref(null)
 const channelAccessMode = ref('tier') // tier | custom
 const channelAccessTier = ref('public') // public | full
@@ -4851,12 +5148,141 @@ async function saveUserPassword() {
   passwordSaving.value = true
   try {
     await usersAPI.update(passwordDialogUser.value.id, { password: pwd })
-    toast.success(`已更新 ${passwordDialogUser.value.username} 的密码`)
+    toast.success(`已更新 ${passwordDialogUser.value.username} 的密码（已踢出全部登录设备）`)
     closePasswordDialog()
   } catch (e) {
     toast.error(e.message)
   } finally {
     passwordSaving.value = false
+  }
+}
+
+function trailActionLabel(item) {
+  if (item?.source === 'credit') {
+    const typeMap = { charge: '扣积分', recharge: '充值', grant: '积分入账', refund: '退回积分', expire: '积分过期' }
+    return ACTION_LABELS[item.action] || typeMap[item.credit_type] || item.action || '积分变动'
+  }
+  return ACTION_LABELS[item?.action] || item?.action || '操作'
+}
+
+function trailCreditText(item) {
+  const n = Number(item?.credit_delta)
+  if (!Number.isFinite(n) || n === 0) return '未扣积分'
+  const sign = n > 0 ? '+' : ''
+  let text = `${sign}${n} 积分`
+  if (item?.credit_type === 'recharge' && n > 0 && n % 100 === 0) text += `（${n / 100} 元）`
+  if (item?.balance_after != null) text += ` · 余额 ${item.balance_after}`
+  return text
+}
+
+function trailCreditClass(item) {
+  const n = Number(item?.credit_delta)
+  if (!Number.isFinite(n) || n === 0) return 'dim'
+  return n < 0 ? 'user-trail-spend' : 'user-trail-gain'
+}
+
+async function openUserTrailDialog(target) {
+  userTrailDialogUser.value = target
+  userTrailPayload.value = null
+  userTrailItems.value = []
+  userTrailKind.value = 'all'
+  userTrailLimit.value = 80
+  await loadUserTrail()
+}
+
+function closeUserTrailDialog() {
+  userTrailDialogUser.value = null
+  userTrailPayload.value = null
+  userTrailItems.value = []
+}
+
+async function setUserTrailKind(kind) {
+  if (userTrailKind.value === kind) return
+  userTrailKind.value = kind
+  userTrailLimit.value = 80
+  await loadUserTrail()
+}
+
+async function loadMoreUserTrail() {
+  userTrailLimit.value = Math.min(userTrailLimit.value + 80, 300)
+  await loadUserTrail()
+}
+
+let userTrailReq = 0
+async function loadUserTrail() {
+  if (!userTrailDialogUser.value) return
+  const req = ++userTrailReq
+  const userId = userTrailDialogUser.value.id
+  const kind = userTrailKind.value
+  const limit = userTrailLimit.value
+  userTrailLoading.value = true
+  try {
+    const res = await usersAPI.trail(userId, { kind, limit })
+    if (req !== userTrailReq) return
+    userTrailPayload.value = res
+    userTrailItems.value = res.items || []
+  } catch (e) {
+    if (req === userTrailReq) toast.error(e.message || '用户轨迹加载失败')
+  } finally {
+    if (req === userTrailReq) userTrailLoading.value = false
+  }
+}
+
+async function openLoginDevicesDialog(target) {
+  loginDevicesDialogUser.value = target
+  loginDevices.value = []
+  await loadLoginDevices()
+}
+
+function closeLoginDevicesDialog() {
+  loginDevicesDialogUser.value = null
+  loginDevices.value = []
+  loginDevicesRevokingId.value = null
+  loginDevicesRevokingAll.value = false
+}
+
+async function loadLoginDevices() {
+  if (!loginDevicesDialogUser.value || loginDevicesLoading.value) return
+  loginDevicesLoading.value = true
+  try {
+    const res = await usersAPI.listLoginSessions(loginDevicesDialogUser.value.id)
+    loginDevices.value = Array.isArray(res?.items) ? res.items : []
+  } catch (e) {
+    toast.error(e.message || '加载登录设备失败')
+  } finally {
+    loginDevicesLoading.value = false
+  }
+}
+
+async function revokeOneLoginDevice(device) {
+  if (!loginDevicesDialogUser.value || !device?.id || loginDevicesRevokingId.value) return
+  if (!window.confirm(`确认强制退出该设备？\n${device.device_label || '未知设备'}\n${device.ip || ''}`)) return
+  loginDevicesRevokingId.value = device.id
+  try {
+    await usersAPI.revokeLoginSession(loginDevicesDialogUser.value.id, device.id)
+    toast.success('已强制退出该设备')
+    await loadLoginDevices()
+  } catch (e) {
+    toast.error(e.message || '强制退出失败')
+  } finally {
+    loginDevicesRevokingId.value = null
+  }
+}
+
+async function revokeAllLoginDevices() {
+  if (!loginDevicesDialogUser.value || loginDevicesRevokingAll.value) return
+  const name = loginDevicesDialogUser.value.username
+  if (!window.confirm(`确认强制退出「${name}」的全部登录（含列表外旧会话）？该用户需重新登录。`)) return
+  loginDevicesRevokingAll.value = true
+  try {
+    const res = await usersAPI.revokeAllLoginSessions(loginDevicesDialogUser.value.id)
+    const n = Number(res?.revoked) || 0
+    toast.success(n > 0 ? `已强制退出 ${n} 台登记设备，旧登录也已失效` : '已强制失效该用户全部登录态')
+    await loadLoginDevices()
+  } catch (e) {
+    toast.error(e.message || '全部退出失败')
+  } finally {
+    loginDevicesRevokingAll.value = false
   }
 }
 
@@ -4930,6 +5356,30 @@ async function clearBulkLoginIps() {
   if (!window.confirm('确定清除该团队的登录 IP 限制？')) return
   bulkLoginIpText.value = ''
   await saveBulkLoginIps()
+}
+
+async function loginAsUser(targetUser) {
+  if (!targetUser?.id || userImpersonateLoadingId.value === targetUser.id) return
+  if (targetUser.id === user.value?.id) {
+    toast.error('已是当前登录账号')
+    return
+  }
+  if (!targetUser.is_active) {
+    toast.error('该账号已冻结，无法登录')
+    return
+  }
+  if (!window.confirm(`确定以「${targetUser.display_name || targetUser.username}」身份登录？\n顶部会出现「返回管理员」按钮。`)) return
+
+  userImpersonateLoadingId.value = targetUser.id
+  try {
+    const next = await impersonateUser(targetUser.id)
+    toast.success(`已切换为 ${next.display_name || next.username}`)
+    await navigateTo('/')
+  } catch (e) {
+    toast.error(e.message || '登录失败')
+  } finally {
+    userImpersonateLoadingId.value = null
+  }
 }
 
 async function toggleUserFreeze(targetUser, nextActive) {
@@ -5104,6 +5554,95 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.login-devices-modal {
+  max-width: 640px;
+  width: min(640px, 92vw);
+}
+.user-trail-modal {
+  max-width: 760px;
+  width: min(760px, 94vw);
+}
+.user-trail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.user-trail-list {
+  max-height: min(58vh, 520px);
+}
+.user-trail-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.user-trail-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.user-trail-summary {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.user-trail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.user-trail-spend { color: #e06a6a; }
+.user-trail-gain { color: #3dbe7a; }
+.login-devices-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.login-devices-empty {
+  padding: 16px 0;
+  font-size: 13px;
+}
+.login-devices-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(50vh, 420px);
+  overflow: auto;
+}
+.login-device-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(255,255,255,0.08));
+  border-radius: 8px;
+}
+.login-device-main {
+  min-width: 0;
+  flex: 1;
+}
+.login-device-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.login-device-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
 }
 .login-ip-bulk-form {
   display: flex;

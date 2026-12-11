@@ -11,6 +11,7 @@ import { resolveSceneImagePrompt } from '../utils/scene-image-prompt.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncScenePrimaryImage } from '../utils/oss-entity-sync.js'
 import { syncSceneAsset } from '../services/asset-library.js'
+import { recordAssetImageOwner } from '../services/asset-image-owner.js'
 import { findActiveSceneByLocationTime, findActiveSceneByLocation, redirectSceneReferences } from '../utils/scene-redirect.js'
 import { tryChargeUser, tryChargeImageUser, tryRefundCharge, tryPreflightBatchImageCharge, chargeBatchImageItem, CREDIT_ACTIONS } from '../utils/credit-charge.js'
 import { resolveBillingImageModel, resolveBillingImageProvider } from '../utils/image-billing.js'
@@ -146,6 +147,7 @@ app.post('/:id/upload-image', async (c) => {
   try {
     const buffer = await file.arrayBuffer()
     const path = await saveUploadedFile(buffer, 'scenes', file.name)
+    recordAssetImageOwner(path, getAuthUser(c).id)
     const ts = now()
     db.update(schema.scenes)
       .set({ imageUrl: path, localPath: path, updatedAt: ts })

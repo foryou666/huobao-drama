@@ -1,8 +1,9 @@
 <template>
+  <DistributionDesk>
   <div class="dist-page">
     <header>
       <NuxtLink to="/distribution" class="dist-back">返回全球发行</NuxtLink>
-      <h1>提现申请</h1>
+      <h1>提现管理</h1>
       <p>满 100 元，周一至周六可申请。企业打款前需开 6% 增值税专用发票，个人由平台代扣代缴。</p>
     </header>
     <p v-if="error" class="dist-error">{{ error }}</p>
@@ -69,6 +70,7 @@
       </table>
     </section>
   </div>
+  </DistributionDesk>
 </template>
 
 <script setup>

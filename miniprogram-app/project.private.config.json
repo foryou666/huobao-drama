@@ -1,0 +1,14 @@
+{
+  "condition": {
+    "miniprogram": {
+      "list": [
+        { "name": "首页", "pathName": "pages/index/index", "query": "", "scene": null, "launchMode": "default" },
+        { "name": "引导访谈", "pathName": "pages/interview/interview", "query": "mode=self", "scene": null, "launchMode": "default" },
+        { "name": "脚本预览", "pathName": "pages/script/script", "query": "", "scene": null, "launchMode": "default" },
+        { "name": "出片结果", "pathName": "pages/result/result", "query": "taskId=demo", "scene": null, "launchMode": "default" },
+        { "name": "作品列表", "pathName": "pages/works/works", "query": "", "scene": null, "launchMode": "default" },
+        { "name": "券包与价格", "pathName": "pages/vouchers/vouchers", "query": "", "scene": null, "launchMode": "default" }
+      ]
+    }
+  }
+}

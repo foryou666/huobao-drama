@@ -208,6 +208,7 @@ export async function generateApimartChatText(opts: {
 export function buildApimartChatMessages(opts: {
   system: string
   courseContext?: string | null
+  projectContext?: string | null
   attachmentsText?: string | null
   history: Array<{ role: 'user' | 'assistant'; content: string }>
   userMessage: string
@@ -215,6 +216,7 @@ export function buildApimartChatMessages(opts: {
   imageParts?: ApimartChatContentPart[]
 }): ApimartChatMessage[] {
   const systemParts = [String(opts.system || '').trim()]
+  if (opts.projectContext) systemParts.push(String(opts.projectContext).trim())
   if (opts.courseContext) systemParts.push(String(opts.courseContext).trim())
   if (opts.attachmentsText) systemParts.push(String(opts.attachmentsText).trim())
   const messages: ApimartChatMessage[] = [

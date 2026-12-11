@@ -161,6 +161,33 @@ export function ensureUserInDefaultTeam(userId: number) {
 export const OPC_TEAM_META_KEY = 'opc_team_id'
 export const OPC_TEAM_NAME = 'OPC'
 
+/**
+ * 在线审片「可用团队」白名单（app_meta）。
+ * - 值为逗号分隔的 team id，例如 "14"
+ * - 空值时回退到 OPC 团队（兼容上线前的老配置）
+ */
+export const REVIEW_ACCESS_TEAMS_META_KEY = 'review_access_team_ids'
+
+/** 读取在线审片可用团队 id 列表；未配置时回退到 OPC 团队 */
+export function getReviewAccessTeamIds(): number[] {
+  const raw = String(getAppMeta(REVIEW_ACCESS_TEAMS_META_KEY) || '').trim()
+  if (!raw) {
+    const opcId = getOpcTeamId()
+    return opcId ? [opcId] : []
+  }
+  return raw
+    .split(',')
+    .map(s => Number(s.trim()))
+    .filter(n => Number.isFinite(n) && n > 0)
+}
+
+/** 写入在线审片可用团队 id 列表（逗号分隔） */
+export function setReviewAccessTeamIds(teamIds: number[]) {
+  const ids = [...new Set(teamIds.map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0))]
+  setAppMeta(REVIEW_ACCESS_TEAMS_META_KEY, ids.join(','))
+  return ids
+}
+
 /** 确保存在固定「OPC」团队，并将 id 写入 app_meta；返回团队 id */
 export function ensureOpcTeam(): number {
   const raw = String(getAppMeta(OPC_TEAM_META_KEY) || '').trim()
@@ -209,14 +236,52 @@ export function getOpcTeamId(): number | null {
   return id > 0 ? id : null
 }
 
-/** 平台 admin 或 OPC 团队成员可使用审片 */
+/**
+ * 在线审片「频道准入」开关（app_meta）。
+ * - 未配置 / 'open'：所有登录用户均可进入在线审片频道
+ * - 'team' / 'closed'：仅「在线审片可用团队」白名单成员 + 平台 admin 可进入
+ *
+ * 用途：线上出问题时只改 app_meta 即可回滚准入，无需重新发版。
+ * 注意：该开关只控制「能否进入频道」，项目级可见性始终由
+ * listUserAccessibleDramaIds / assertDramaVisibleOr404 把守。
+ */
+export const REVIEW_CHANNEL_OPEN_META_KEY = 'review_channel_open'
+
+export function isReviewChannelOpen(): boolean {
+  const raw = String(getAppMeta(REVIEW_CHANNEL_OPEN_META_KEY) || '').trim().toLowerCase()
+  if (!raw) return true
+  return !(raw === '0' || raw === 'false' || raw === 'off' || raw === 'team' || raw === 'closed')
+}
+
+export function setReviewChannelOpen(open: boolean) {
+  setAppMeta(REVIEW_CHANNEL_OPEN_META_KEY, open ? 'open' : 'team')
+  return isReviewChannelOpen()
+}
+
+/**
+ * 是否可使用在线审片。
+ * - 平台 admin：一律放行（并保留查看全部项目的权限）
+ * - 其余用户：必须是「在线审片可用团队」白名单中的团队成员
+ */
 export function isOpcReviewUser(userId: number, platformRole?: string | null): boolean {
   if (platformRole === 'admin') return true
   const [user] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
   if (user?.role === 'admin') return true
-  const teamId = getOpcTeamId()
-  if (!teamId) return false
-  return userHasTeamAccess(userId, teamId)
+  const teamIds = getReviewAccessTeamIds()
+  if (!teamIds.length) return false
+  return teamIds.some(tid => userHasTeamAccess(userId, tid))
+}
+
+/**
+ * 是否可进入「在线审片」频道（只管频道准入，不含项目级权限）。
+ * - 平台 admin：放行
+ * - 频道开放（默认）：所有登录用户放行
+ * - 频道关闭（回滚态）：仅白名单团队成员 + admin 放行
+ */
+export function canEnterReview(userId: number, platformRole?: string | null): boolean {
+  if (platformRole === 'admin') return true
+  if (isReviewChannelOpen()) return true
+  return isOpcReviewUser(userId, platformRole)
 }
 
 export function migrateDefaultTeamIfNeeded() {

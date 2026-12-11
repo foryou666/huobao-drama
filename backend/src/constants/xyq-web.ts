@@ -22,6 +22,7 @@ export const XYQ_WEB_SIGN_VER = '1'
 
 export const XYQ_VIDEO_MODELS = {
   SEEDANCE_2_5: 'xyq-video-seedance-2.5',
+  SEEDANCE_2_5_FLASH: 'xyq-video-seedance-2.5-flash',
   MINI_TRIAL: 'xyq-video-seedance-2.0-mini-trial',
   MINI: 'xyq-video-seedance-2.0-mini',
   FAST_VIP: 'xyq-video-seedance-2.0-fast',
@@ -33,6 +34,7 @@ export const XYQ_DEFAULT_VIDEO_MODEL = XYQ_VIDEO_MODELS.FAST_VIP
 /** 前台可选：已下架 Mini（S2.0A / S2.0B），仅 S 2.5 / Fast VIP / VIP */
 export const XYQ_ENABLED_VIDEO_MODELS = [
   XYQ_VIDEO_MODELS.SEEDANCE_2_5,
+  XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH,
   XYQ_VIDEO_MODELS.FAST_VIP,
   XYQ_VIDEO_MODELS.VIP,
 ] as const
@@ -40,6 +42,7 @@ export const XYQ_ENABLED_VIDEO_MODELS = [
 /** 上游网页展示名（仅展示；提交走 video_part_tool_param.model） */
 export const XYQ_UPSTREAM_MODEL_LABELS: Record<string, string> = {
   [XYQ_VIDEO_MODELS.SEEDANCE_2_5]: 'Seedance 2.5',
+  [XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH]: 'Seedance 2.5 Flash',
   [XYQ_VIDEO_MODELS.MINI_TRIAL]: 'Seedance 2.0 Mini 体验版',
   [XYQ_VIDEO_MODELS.MINI]: 'Seedance 2.0 Mini',
   [XYQ_VIDEO_MODELS.FAST_VIP]: 'Seedance 2.0 Fast VIP',
@@ -52,6 +55,11 @@ export const XYQ_UPSTREAM_MODEL_LABELS: Record<string, string> = {
  */
 export const XYQ_UPSTREAM_VIDEO_PART_MODEL_IDS: Record<string, string> = {
   [XYQ_VIDEO_MODELS.SEEDANCE_2_5]: 'Seedance_2.5',
+  /**
+   * Flash 上游 ID。部分 Access Key 现网白名单已不含 Seedance_2.5_flash
+   *（仅 Seedance_2.5 / Seedance_2.5_draft）；draft 是样片流程，不能当 Flash 直出。
+   */
+  [XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH]: 'Seedance_2.5_flash',
   [XYQ_VIDEO_MODELS.MINI_TRIAL]: 'seedance2.0_mini_direct',
   [XYQ_VIDEO_MODELS.MINI]: 'seedance2.0_mini_direct',
   [XYQ_VIDEO_MODELS.FAST_VIP]: 'seedance2.0_fast_vision',
@@ -95,6 +103,8 @@ export const XYQ_VIP_CREDIT_COST = 900
  * 依据：未打折上游约 780/30s ≈ 39 元成本 → 3900 本站积分/30s = 130 积分/秒（与通道4同价、不加价）。
  */
 export const XYQ_SEEDANCE_2_5_CREDITS_PER_SECOND = 130
+/** S 2.5 Flash：比同通道 S 2.5 低 20% */
+export const XYQ_SEEDANCE_2_5_FLASH_CREDITS_PER_SECOND = Math.round(XYQ_SEEDANCE_2_5_CREDITS_PER_SECOND * 0.8)
 
 /**
  * 上游小云雀账号积分消耗（约）：同体系公开档位 × 时长，用于调度低余额赠送号。
@@ -102,6 +112,7 @@ export const XYQ_SEEDANCE_2_5_CREDITS_PER_SECOND = 130
  */
 export const XYQ_UPSTREAM_CREDITS_PER_SECOND: Record<string, number> = {
   [XYQ_VIDEO_MODELS.SEEDANCE_2_5]: 26,
+  [XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH]: 21,
   [XYQ_VIDEO_MODELS.MINI_TRIAL]: 9,
   [XYQ_VIDEO_MODELS.MINI]: 9,
   [XYQ_VIDEO_MODELS.FAST_VIP]: 11,
@@ -136,8 +147,31 @@ export const XYQ_SEEDANCE_2_5_REF_LIMITS = {
   maxTotal: 50,
 } as const
 
+export const XYQ_SEEDANCE_2_5_FLASH_REF_LIMITS = {
+  images: 10,
+  audios: 5,
+  videos: 5,
+  maxTotal: 20,
+} as const
+
+export function isXyqSeedance25FlashModel(model?: string | null): boolean {
+  return String(model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH
+}
+
+export function isXyqSeedance25Model(model?: string | null): boolean {
+  return String(model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5
+}
+
 export function xyqRefLimitsForModel(model?: string | null) {
-  if (String(model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5) {
+  if (isXyqSeedance25FlashModel(model)) {
+    return {
+      images: XYQ_SEEDANCE_2_5_FLASH_REF_LIMITS.images,
+      audios: XYQ_SEEDANCE_2_5_FLASH_REF_LIMITS.audios,
+      videos: XYQ_SEEDANCE_2_5_FLASH_REF_LIMITS.videos,
+      maxTotal: XYQ_SEEDANCE_2_5_FLASH_REF_LIMITS.maxTotal,
+    }
+  }
+  if (isXyqSeedance25Model(model)) {
     return {
       images: XYQ_SEEDANCE_2_5_REF_LIMITS.images,
       audios: XYQ_SEEDANCE_2_5_REF_LIMITS.audios,
@@ -163,12 +197,14 @@ export function isXyqEnabledVideoModel(model?: string | null): boolean {
 
 /** S 2.5 按秒计费；其余 2.0 档仍按条 */
 export function isXyqPerSecondBilling(model?: string | null): boolean {
-  return String(model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5
+  const id = String(model || '').trim()
+  return id === XYQ_VIDEO_MODELS.SEEDANCE_2_5 || id === XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH
 }
 
 export function xyqVideoModelLabel(model?: string | null): string {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return 'S 2.5'
+  if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH) return 'S 2.5 Flash'
   if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return 'S2.0A（已下架）'
   if (id === XYQ_VIDEO_MODELS.MINI) return 'S2.0B（已下架）'
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return 'S 2.0 Fast VIP'
@@ -241,6 +277,7 @@ export function buildXyqVideoPartToolParam(input: {
 export function resolveXyqVideoCreditAction(model?: string | null): string {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return 'video.generate.xyq.seedance25'
+  if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH) return 'video.generate.xyq.seedance25_flash'
   if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return 'video.generate.xyq.mini_trial'
   if (id === XYQ_VIDEO_MODELS.MINI) return 'video.generate.xyq.mini'
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return 'video.generate.xyq.seedance2_fast'
@@ -251,6 +288,7 @@ export function resolveXyqVideoCreditAction(model?: string | null): string {
 export function resolveXyqCreditCostDefault(model?: string | null): number {
   const id = String(model || '').trim()
   if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5) return XYQ_SEEDANCE_2_5_CREDITS_PER_SECOND
+  if (id === XYQ_VIDEO_MODELS.SEEDANCE_2_5_FLASH) return XYQ_SEEDANCE_2_5_FLASH_CREDITS_PER_SECOND
   if (id === XYQ_VIDEO_MODELS.MINI_TRIAL) return XYQ_MINI_TRIAL_CREDIT_COST
   if (id === XYQ_VIDEO_MODELS.MINI) return XYQ_MINI_CREDIT_COST
   if (id === XYQ_VIDEO_MODELS.FAST_VIP) return XYQ_FAST_VIP_CREDIT_COST
@@ -259,7 +297,7 @@ export function resolveXyqCreditCostDefault(model?: string | null): number {
 }
 
 export function xyqVideoDurationBounds(model?: string | null) {
-  if (String(model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5) {
+  if (isXyqSeedance25Model(model) || isXyqSeedance25FlashModel(model)) {
     return {
       min: XYQ_SEEDANCE_2_5_DURATION_BOUNDS.min,
       max: XYQ_SEEDANCE_2_5_DURATION_BOUNDS.max,

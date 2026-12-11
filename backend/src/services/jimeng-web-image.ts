@@ -8,13 +8,15 @@ import {
   JIMENG_IMAGE_DRAFT_MIN_VERSION,
   JIMENG_IMAGE_DRAFT_VERSION,
   JIMENG_IMAGE_REFERER,
-  JIMENG_IMAGE_UPSTREAM_SEEDREAM_50_PRO,
-  JIMENG_STUDIO_IMAGE_MODEL_DREAM50_PRO,
+  JIMENG_STUDIO_IMAGE_MODEL_SEEDREAM_55,
   aspectRatioFromJimengSize,
+  isJimengSeedream55Model,
   parseJimengImageResolution,
+  parseJimengSeedream55Resolution,
   qualityHasJimengIntelligent,
   resolveJimengImageBenefitType,
   resolveJimengImageSize,
+  resolveJimengImageUpstreamModel,
 } from '../constants/jimeng-web-image.js'
 import {
   formatJimengSessionStyle,
@@ -29,7 +31,9 @@ import { ensureThumbnail } from '../utils/thumbnail.js'
 import { openMediaReadStream } from '../utils/media-download.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
 import {
+  fetchJimengDownloadImageUrl,
   jimengBrowserGenerateRequest,
+  jimengHistoryItemId,
   jimengRequest,
   uploadJimengImage,
 } from './jimeng-web-client.js'
@@ -107,11 +111,13 @@ export function extractJimengImageUrl(item: any): string | null {
 export function parseJimengImageHistoryStatus(historyData: any): {
   status: 'pending' | 'processing' | 'completed' | 'failed'
   imageUrl?: string
+  itemId?: string
   error?: string
 } {
   if (!historyData) return { status: 'processing' }
   const code = Number(historyData.status)
   const itemList = Array.isArray(historyData.item_list) ? historyData.item_list : []
+  const itemId = itemList.length ? (jimengHistoryItemId(itemList[0]) || undefined) : undefined
 
   if (code === 30) {
     return {
@@ -122,12 +128,12 @@ export function parseJimengImageHistoryStatus(historyData: any): {
 
   if (itemList.length) {
     const imageUrl = extractJimengImageUrl(itemList[0])
-    if (imageUrl) return { status: 'completed', imageUrl }
+    if (imageUrl) return { status: 'completed', imageUrl, itemId }
   }
 
   if (code === 10 || code === 50) {
     const imageUrl = itemList.length ? extractJimengImageUrl(itemList[0]) : null
-    if (imageUrl) return { status: 'completed', imageUrl }
+    if (imageUrl) return { status: 'completed', imageUrl, itemId }
   }
 
   if (code === 20 || code === 42 || code === 45) return { status: 'processing' }
@@ -139,11 +145,12 @@ function buildText2ImgPayload(opts: {
   aspectRatio?: string | null
   resolution?: string | null
   intelligentRatio?: boolean
+  studioModel?: string | null
 }) {
-  const size = resolveJimengImageSize(opts.aspectRatio, opts.resolution)
+  const size = resolveJimengImageSize(opts.aspectRatio, opts.resolution, opts.studioModel)
   const intelligentRatio = opts.intelligentRatio ?? size.intelligent
-  const model = JIMENG_IMAGE_UPSTREAM_SEEDREAM_50_PRO
-  const benefitType = resolveJimengImageBenefitType(size.resolution)
+  const model = resolveJimengImageUpstreamModel(opts.studioModel)
+  const benefitType = resolveJimengImageBenefitType(String(size.resolution), opts.studioModel)
   const componentId = uuid()
   const submitId = uuid()
   const seed = Math.floor(Math.random() * 4294967296)
@@ -262,11 +269,12 @@ function buildBlendPayload(opts: {
   resolution?: string | null
   intelligentRatio?: boolean
   imageUris: string[]
+  studioModel?: string | null
 }) {
-  const size = resolveJimengImageSize(opts.aspectRatio, opts.resolution)
+  const size = resolveJimengImageSize(opts.aspectRatio, opts.resolution, opts.studioModel)
   const intelligentRatio = opts.intelligentRatio ?? size.intelligent
-  const model = JIMENG_IMAGE_UPSTREAM_SEEDREAM_50_PRO
-  const benefitType = resolveJimengImageBenefitType(size.resolution)
+  const model = resolveJimengImageUpstreamModel(opts.studioModel)
+  const benefitType = resolveJimengImageBenefitType(String(size.resolution), opts.studioModel)
   const componentId = uuid()
   const submitId = uuid()
   const seed = Math.floor(Math.random() * 4294967296)
@@ -461,9 +469,13 @@ export async function submitJimengImage(record: {
 
   const intelligentRatio = qualityHasJimengIntelligent(record.quality)
   const aspectRatio = aspectRatioFromJimengSize(record.size)
-  const resolution = parseJimengImageResolution(record.quality)
   const refs = parseReferencePaths(record.referenceImages)
   let payload
+  const studioModel = record.model || JIMENG_STUDIO_IMAGE_MODEL_SEEDREAM_55
+  const upstreamModel = resolveJimengImageUpstreamModel(studioModel)
+  const resolution = isJimengSeedream55Model(studioModel)
+    ? parseJimengSeedream55Resolution(record.quality)
+    : parseJimengImageResolution(record.quality)
   if (refs.length) {
     const uris = await uploadReferenceUris(session, refs)
     if (!uris.length) throw new Error('参考图上传失败')
@@ -473,6 +485,7 @@ export async function submitJimengImage(record: {
       resolution,
       intelligentRatio,
       imageUris: uris,
+      studioModel,
     })
   } else {
     payload = buildText2ImgPayload({
@@ -480,13 +493,14 @@ export async function submitJimengImage(record: {
       aspectRatio: intelligentRatio ? '智能' : aspectRatio,
       resolution,
       intelligentRatio,
+      studioModel,
     })
   }
 
   logTaskPayload('JimengImage', 'submit', {
     recordId: record.id,
-    model: record.model || JIMENG_STUDIO_IMAGE_MODEL_DREAM50_PRO,
-    upstreamModel: JIMENG_IMAGE_UPSTREAM_SEEDREAM_50_PRO,
+    model: studioModel,
+    upstreamModel,
     sessionId: session.id,
     label: session.label,
     pickSource: picked.source,
@@ -555,12 +569,36 @@ export async function processJimengWebImageGeneration(id: number) {
         return
       }
       if (poll.status === 'completed' && poll.imageUrl) {
-        const localPath = await downloadFile(poll.imageUrl, 'images', { dramaId: record.dramaId })
+        let downloadUrl = poll.imageUrl
+        if (poll.itemId) {
+          try {
+            const session = getJimengWebSession(sessionInternalId || undefined) || getJimengWebSession()
+            const clean = session ? await fetchJimengDownloadImageUrl(session, poll.itemId) : null
+            if (clean) {
+              downloadUrl = clean
+              logTaskProgress('ImageTask', 'jimeng-download-url', {
+                id,
+                historyId,
+                itemId: poll.itemId,
+                watermarked: /aigc_resize_mark/i.test(poll.imageUrl),
+                clean: !/aigc_resize_mark/i.test(clean),
+              })
+            }
+          } catch (err: any) {
+            logTaskWarn('ImageTask', 'jimeng-download-url-fallback', {
+              id,
+              historyId,
+              itemId: poll.itemId,
+              error: err?.message || String(err),
+            })
+          }
+        }
+        const localPath = await downloadFile(downloadUrl, 'images', { dramaId: record.dramaId })
         void ensureThumbnail(localPath).catch(() => {})
         db.update(schema.imageGenerations)
           .set({
             status: 'completed',
-            imageUrl: poll.imageUrl,
+            imageUrl: downloadUrl,
             localPath,
             completedAt: now(),
             updatedAt: now(),

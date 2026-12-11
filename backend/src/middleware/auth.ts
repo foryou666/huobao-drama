@@ -15,6 +15,8 @@ export interface AuthUser {
   username: string
   displayName: string
   role: UserRole
+  /** 当前请求 JWT 内的登录会话 id（旧 token 可能为空） */
+  sessionId?: string | null
 }
 
 function normalizeRole(role: unknown): UserRole {
@@ -32,13 +34,24 @@ export function getAuthSecret() {
   return AUTH_SECRET()
 }
 
-export async function signUserToken(user: AuthUser) {
+export async function signUserToken(
+  user: AuthUser,
+  opts?: { sessionId?: string | null; authEpoch?: number | null },
+) {
   const { sign } = await import('hono/jwt')
   const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7 // 7 days
-  return sign(
-    { sub: String(user.id), username: user.username, role: user.role, display_name: user.displayName, exp },
-    getAuthSecret(),
-  )
+  const payload: Record<string, unknown> = {
+    sub: String(user.id),
+    username: user.username,
+    role: user.role,
+    display_name: user.displayName,
+    exp,
+  }
+  const sessionId = String(opts?.sessionId || '').trim()
+  if (sessionId) payload.sid = sessionId
+  const authEpoch = Number(opts?.authEpoch)
+  if (Number.isFinite(authEpoch) && authEpoch >= 0) payload.ae = Math.floor(authEpoch)
+  return sign(payload, getAuthSecret())
 }
 
 function parseBearer(header?: string) {
@@ -62,13 +75,37 @@ export async function resolveAuthUserDetailed(token: string): Promise<AuthResolv
     return { ok: true, user: ctx.user }
   }
   try {
-    const payload = await verify(token, getAuthSecret(), 'HS256')
+    const payload = await verify(token, getAuthSecret(), 'HS256') as Record<string, unknown>
     const userId = Number(payload.sub)
     if (!userId) return { ok: false, reason: 'invalid_token' }
     const [row] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
     if (!row) return { ok: false, reason: 'not_found' }
     if (!row.isActive) return { ok: false, reason: 'frozen' }
     if (isMembershipExpired(row.membershipExpiresAt, row.role)) return { ok: false, reason: 'expired' }
+
+    const tokenEpoch = Number(payload.ae)
+    const userEpoch = Math.max(0, Number(row.authEpoch) || 0)
+    // 有 ae 时必须匹配；无 ae 的旧 token：仅当用户从未被「全部退出」过（epoch=0）才放行
+    if (Number.isFinite(tokenEpoch)) {
+      if (Math.floor(tokenEpoch) < userEpoch) return { ok: false, reason: 'invalid_token' }
+    } else if (userEpoch > 0) {
+      return { ok: false, reason: 'invalid_token' }
+    }
+
+    const sessionId = String(payload.sid || '').trim() || null
+    if (sessionId) {
+      const {
+        getUserLoginSession,
+        isUserLoginSessionActive,
+        touchUserLoginSession,
+      } = await import('../services/user-login-sessions.js')
+      const session = getUserLoginSession(sessionId)
+      if (!session || session.userId !== userId || !isUserLoginSessionActive(session)) {
+        return { ok: false, reason: 'invalid_token' }
+      }
+      touchUserLoginSession(sessionId)
+    }
+
     return {
       ok: true,
       user: {
@@ -76,6 +113,7 @@ export async function resolveAuthUserDetailed(token: string): Promise<AuthResolv
         username: row.username,
         displayName: row.displayName || row.username,
         role: normalizeRole(row.role),
+        sessionId,
       },
     }
   } catch {
@@ -100,9 +138,21 @@ export const requireAuth = createMiddleware<{ Variables: AuthVariables }>(async 
     || path.includes('/openapi')
     || path.includes('/oauth')
     || path.includes('/.well-known/')
+    || path.includes('/drama-rankings/ingest')
+    || (c.req.method === 'GET' && (path === '/wedding-film/meta' || path.endsWith('/wedding-film/meta')))
+    || (c.req.method === 'GET' && (path === '/enterprise-promo/meta' || path.endsWith('/enterprise-promo/meta')))
+    || (c.req.method === 'GET' && (path === '/creators/meta' || path.endsWith('/creators/meta')))
+    || (c.req.method === 'GET' && (path === '/creators/listed' || path.endsWith('/creators/listed')))
+    || (c.req.method === 'GET' && (path === '/agents/meta' || path.endsWith('/agents/meta')))
   ) return next()
 
-  const token = parseBearer(c.req.header('Authorization'))
+  // <video src> 无法带 Authorization：仅媒体下载/播放接口允许 ?access_token=
+  const queryToken = (
+    path.includes('/media/download-video/') || path.includes('/media/play-video/')
+  )
+    ? String(c.req.query('access_token') || c.req.query('token') || '').trim()
+    : ''
+  const token = parseBearer(c.req.header('Authorization')) || queryToken || null
   if (!token) return unauthorized(c, '请先登录')
   const result = await resolveAuthUserDetailed(token)
   if (!result.ok) {

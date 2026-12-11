@@ -1,10 +1,11 @@
 /**
  * 通道8 后处理超分：橙星 storyboard video-enhance，固定 2K
  */
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import {
   FUNSHION_ENHANCE_CLARITY,
   FUNSHION_ENHANCE_INSTANCE_TYPE,
+  FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE,
   FUNSHION_TAB_APP_CODE,
 } from '../constants/funshion-web.js'
 import { db, schema } from '../db/index.js'
@@ -64,6 +65,46 @@ async function resolveVideoResId(opts: {
   return resolveFunshionProjectVideoResId(opts.session, opts.projectId, opts.tab, opts.video)
 }
 
+/** 去字幕任务 remoteTaskId：taskId|eraseResourceId；优先用擦除成品超分 */
+function extractEraseResourceIdFromJob(job: {
+  remoteTaskId?: string | null
+  sourceVideoPath?: string | null
+}): string | null {
+  const marked = String(job.sourceVideoPath || '').match(/^funshion-erase-res:([a-f0-9]{16,})$/i)
+  if (marked?.[1]) return marked[1]
+  const remote = String(job.remoteTaskId || '').trim()
+  if (remote.includes('|')) {
+    const res = remote.split('|').slice(1).join('|').trim()
+    if (/^[a-f0-9]{16,}$/i.test(res)) return res
+  }
+  return null
+}
+
+function resolvePreferredEraseResourceId(videoGenerationId: number, sourceJobId?: number | null): string | null {
+  if (sourceJobId && sourceJobId > 0) {
+    const [job] = db.select().from(schema.videoUpscaleJobs)
+      .where(and(
+        eq(schema.videoUpscaleJobs.id, sourceJobId),
+        isNull(schema.videoUpscaleJobs.deletedAt),
+      ))
+      .all()
+    if (job && String(job.instanceType || '') === FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE && job.status === 'completed') {
+      return extractEraseResourceIdFromJob(job)
+    }
+  }
+  const [latest] = db.select().from(schema.videoUpscaleJobs)
+    .where(and(
+      eq(schema.videoUpscaleJobs.videoGenerationId, videoGenerationId),
+      eq(schema.videoUpscaleJobs.instanceType, FUNSHION_SUBTITLE_ERASE_INSTANCE_TYPE),
+      eq(schema.videoUpscaleJobs.status, 'completed'),
+      isNull(schema.videoUpscaleJobs.deletedAt),
+    ))
+    .orderBy(desc(schema.videoUpscaleJobs.id))
+    .limit(1)
+    .all()
+  return latest ? extractEraseResourceIdFromJob(latest) : null
+}
+
 export async function processFunshionEnhanceJob(jobId: number) {
   if (activeJobs.has(jobId)) return
   activeJobs.add(jobId)
@@ -119,7 +160,15 @@ export async function processFunshionEnhanceJob(jobId: number) {
         updatedAt: now(),
       }).where(eq(schema.videoUpscaleJobs.id, jobId)).run()
 
-      const videoResId = await resolveVideoResId({ session, projectId, tab, video })
+      // sourceVideoPath 可带 funshion-erase-res:{id}；否则自动取该成片最新已完成去字幕资源
+      const sourceJobHint = Number(String(row.sourceVideoPath || '').match(/^funshion-erase-job:(\d+)$/i)?.[1] || 0) || null
+      const eraseResId = resolvePreferredEraseResourceId(videoGenerationId, sourceJobHint)
+        || (String(row.sourceVideoPath || '').match(/^funshion-erase-res:([a-f0-9]{16,})$/i)?.[1] || null)
+      const videoResId = eraseResId
+        || await resolveVideoResId({ session, projectId, tab, video })
+      if (eraseResId) {
+        logTaskStart('FunshionEnhance', 'source-erase-res', { jobId, videoGenerationId, eraseResId })
+      }
       const submitted = await submitFunshionEnhanceTask(session, {
         videoResId,
         clarity: FUNSHION_ENHANCE_CLARITY,

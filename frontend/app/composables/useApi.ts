@@ -16,6 +16,13 @@ function timeoutHint(path = '') {
   return '请求超时或连接中断，请稍后刷新查看结果，或重试'
 }
 
+function allowGuestStay() {
+  if (typeof window === 'undefined') return false
+  if (window.location.hostname.toLowerCase() !== '1314.yingguangai.com') return false
+  const path = window.location.pathname
+  return path === '/' || path === '/wedding-film' || path.startsWith('/wedding-film/')
+}
+
 async function readJsonResponse(resp: Response, path = '') {
   const text = await resp.text()
   if (!text.trim()) {
@@ -56,6 +63,7 @@ async function req<T = any>(method: string, path: string, body?: any): Promise<T
         clearAuthSession()
         if (
           typeof window !== 'undefined'
+          && !allowGuestStay()
           && !window.location.pathname.startsWith('/login')
           && !window.location.pathname.startsWith('/join')
         ) {
@@ -242,6 +250,13 @@ export const autoProduceAPI = {
     dialogue_lock?: boolean
     generate_images?: boolean
     director_style?: string
+    bill_as?: 'enterprise'
+    package_sec?: number
+    quality?: 'standard' | 'hd'
+    coupon_code?: string
+    creator_work_id?: number
+    storefront_url?: string
+    product_image_url?: string
   }) => api.post<any>('/auto-produce/jobs', data),
   list: (limit = 20) => api.get<{ items: any[] }>(`/auto-produce/jobs?limit=${limit}`),
   get: (id: string) => api.get<any>(`/auto-produce/jobs/${id}`),
@@ -324,7 +339,7 @@ function parseUploadFormResponse(status: number, text: string) {
   if (status >= 400 || (json.code && json.code >= 400)) {
     if (status === 401) {
       clearAuthSession()
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      if (typeof window !== 'undefined' && !allowGuestStay() && !window.location.pathname.startsWith('/login')) {
         window.location.href = '/login'
       }
     }
@@ -965,6 +980,8 @@ export const videoAPI = {
   get: (id: number) => api.get(`/videos/${id}`),
   refresh: (id: number) => api.post(`/videos/${id}/refresh`),
   cancel: (id: number) => api.post(`/videos/${id}/cancel`),
+  /** 管理员软删除；删除后所有人不可见 */
+  delete: (id: number) => api.del(`/videos/${id}`),
   bindEpisode: (id: number, d: { episode_id?: number; episode_number?: number; drama_id?: number }) =>
     api.post(`/videos/${id}/bind-episode`, d),
   list: (params?: { drama_id?: number; storyboard_id?: number }) => {
@@ -1024,6 +1041,8 @@ export const repaintAPI = {
   },
   createFromUrl: (url: string, title?: string) =>
     api.post('/repaint', { url, title: title || undefined }),
+  createFromPath: (video_path: string, title?: string) =>
+    api.post('/repaint', { video_path, title: title || undefined }),
   patch: (id: number, data: { title?: string }) => api.patch(`/repaint/${id}`, data),
   patchAnalysis: (id: number, data: Record<string, unknown>) => api.patch(`/repaint/${id}/analysis`, data),
   analyze: (id: number, opts?: { skip_asr?: boolean }) => api.post(`/repaint/${id}/analyze`, opts || {}),
@@ -1264,6 +1283,10 @@ export const viralRemakeAPI = {
     image_labels?: string[]
     user_note?: string
     duration_sec?: number
+    model?: string
+    resolution?: string
+    /** 原片超过 15s 时，是否同意只出前 15s */
+    allow_trim?: boolean
   }) => api.post('/viral-remake/generate', body),
 }
 
@@ -1882,6 +1905,7 @@ export const voicesAPI = {
 export const authAPI = {
   login: (username: string, password: string) => api.post('/auth/login', { username, password }),
   me: () => api.get('/auth/me'),
+  logout: () => api.post('/auth/logout'),
 }
 
 export const usersAPI = {
@@ -1927,6 +1951,72 @@ export const usersAPI = {
     mode?: 'set' | 'merge'
     also_set_team?: boolean
   }) => api.post('/users/bulk-login-ips', data),
+  /** 用户操作、扣费、充值轨迹 */
+  trail: (id: number, params?: { kind?: 'all' | 'ops' | 'spend' | 'recharge'; limit?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.kind && params.kind !== 'all') q.set('kind', params.kind)
+    if (params?.limit) q.set('limit', String(params.limit))
+    const qs = q.toString()
+    return api.get<{
+      user: { id: number; username: string; display_name: string; credits_balance: number; last_login_at?: string | null; last_login_ip?: string | null }
+      kind: string
+      limit: number
+      has_more: boolean
+      stats: {
+        activity_count: number
+        spent_credits: number
+        recharge_credits: number
+        grant_credits: number
+        refund_credits: number
+        charge_count: number
+        recharge_count: number
+      }
+      items: Array<{
+        id: string
+        at: string
+        source: 'activity' | 'credit'
+        action: string
+        summary: string
+        detail: string
+        credit_delta: number | null
+        balance_after: number | null
+        credit_type: string | null
+      }>
+    }>(`/users/${id}/trail${qs ? `?${qs}` : ''}`)
+  },
+  /** 查看用户登录设备 */
+  listLoginSessions: (id: number, params?: { include_revoked?: boolean }) => {
+    const qs = params?.include_revoked ? '?include_revoked=1' : ''
+    return api.get<{
+      user_id: number
+      username: string
+      display_name: string
+      items: Array<{
+        id: string
+        device_label: string
+        user_agent: string | null
+        ip: string | null
+        created_at: string
+        last_seen_at: string
+        revoked_at: string | null
+        is_current: boolean
+        is_active: boolean
+      }>
+    }>(`/users/${id}/login-sessions${qs}`)
+  },
+  /** 强制退出某一设备 */
+  revokeLoginSession: (id: number, sessionId: string) =>
+    api.del(`/users/${id}/login-sessions/${encodeURIComponent(sessionId)}`),
+  /** 一键退出全部设备 */
+  revokeAllLoginSessions: (id: number) =>
+    api.post<{ user_id: number; revoked: number; auth_epoch: number }>(`/users/${id}/login-sessions/revoke-all`),
+  /** 管理员以该用户身份登录 */
+  impersonate: (id: number) =>
+    api.post<{
+      token: string
+      user: any
+      impersonated_by: { id: number; username: string; display_name: string }
+    }>(`/users/${id}/impersonate`),
 }
 
 export const teamsAPI = {
@@ -2028,6 +2118,94 @@ export const agentKeysAPI = {
   revoke: (id: number) => api.del(`/agent-keys/${id}`),
 }
 
+/** 红果短剧数据榜单（日更） */
+export const dramaRankingsAPI = {
+  list: (params?: { limit?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.limit != null) q.set('limit', String(params.limit))
+    const qs = q.toString()
+    return api.get<{
+      items: Array<{
+        id: number
+        ranking_date: string
+        title: string
+        board_count: number
+        item_count: number
+        uploaded_at: string
+        updated_at: string
+        html_path: string
+      }>
+      latest: any
+    }>(`/drama-rankings${qs ? `?${qs}` : ''}`)
+  },
+  latest: () => api.get<{ meta: any; payload: any }>('/drama-rankings/latest'),
+  getByDate: (date: string) => api.get<{ meta: any; payload: any }>(`/drama-rankings/dates/${date}`),
+  catalogMeta: () => api.get<{
+    total: number
+    new_count: number
+    snapshot_date: string | null
+    content_types: Array<{ name: string; count: number }>
+    genres: Array<{ name: string; count: number }>
+  }>('/drama-rankings/catalog/meta'),
+  catalog: (params?: {
+    q?: string
+    content_type?: string
+    genre?: string
+    is_new?: string
+    sort?: string
+    order?: 'asc' | 'desc'
+    page?: number
+    page_size?: number
+  }) => {
+    const q = new URLSearchParams()
+    if (params?.q) q.set('q', params.q)
+    if (params?.content_type) q.set('content_type', params.content_type)
+    if (params?.genre) q.set('genre', params.genre)
+    if (params?.is_new) q.set('is_new', params.is_new)
+    if (params?.sort) q.set('sort', params.sort)
+    if (params?.order) q.set('order', params.order)
+    if (params?.page) q.set('page', String(params.page))
+    if (params?.page_size) q.set('page_size', String(params.page_size))
+    const qs = q.toString()
+    return api.get<{ items: any[]; pagination: any }>(`/drama-rankings/catalog${qs ? `?${qs}` : ''}`)
+  },
+  catalogDetail: (seriesId: string) => api.get<{ drama: any; ranks: any[] }>(`/drama-rankings/catalog/${encodeURIComponent(seriesId)}`),
+  factDates: (limit = 90) => api.get<{
+    items: Array<{ date: string; item_count: number; board_count: number }>
+    latest: any
+  }>(`/drama-rankings/facts/dates?limit=${limit}`),
+  factBoards: (date?: string) => {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : ''
+    return api.get<{ date: string | null; boards: Array<{ board_key: string; board_name: string; content_type: string; item_count: number }> }>(`/drama-rankings/facts/boards${qs}`)
+  },
+  factBoard: (params: { board_key: string; date?: string; page?: number; page_size?: number }) => {
+    const q = new URLSearchParams()
+    q.set('board_key', params.board_key)
+    if (params.date) q.set('date', params.date)
+    if (params.page) q.set('page', String(params.page))
+    if (params.page_size) q.set('page_size', String(params.page_size))
+    return api.get<{ date: string | null; board_key: string; items: any[]; pagination: any }>(`/drama-rankings/facts/board?${q}`)
+  },
+  listKeys: () => api.get<{ items: Array<{
+    id: number
+    name: string
+    token_prefix: string
+    last_used_at: string | null
+    revoked_at: string | null
+    created_at: string
+    is_active: boolean
+  }> }>('/drama-rankings/keys'),
+  createKey: (data?: { name?: string }) => api.post<{
+    id: number
+    name: string
+    token_prefix: string
+    access_token: string
+    hint?: string
+    ingest_url?: string
+  }>('/drama-rankings/keys', data || {}),
+  revokeKey: (id: number) => api.del(`/drama-rankings/keys/${id}`),
+}
+
 export const creditsAPI = {
   balance: () => api.get<{ balance: number }>('/credits/balance'),
   transactions: (params?: {
@@ -2086,6 +2264,50 @@ export const creditsAPI = {
     api.post('/credits/clear', data),
 }
 
+export const adminNotifyAPI = {
+  settings: () => api.get('/admin/notify/settings'),
+  saveSettings: (settings: Record<string, unknown>) =>
+    api.put('/admin/notify/settings', { settings }),
+  testFeishu: () => api.post('/admin/notify/feishu/test', {}),
+  inbox: (params?: { unread?: boolean; limit?: number; after_id?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.unread) q.set('unread', '1')
+    if (params?.limit) q.set('limit', String(params.limit))
+    if (params?.after_id) q.set('after_id', String(params.after_id))
+    const qs = q.toString()
+    return api.get(`/admin/notify/inbox${qs ? `?${qs}` : ''}`)
+  },
+  unreadCount: () => api.get('/admin/notify/inbox/unread-count'),
+  markRead: (body: { ids?: number[]; all?: boolean }) =>
+    api.post('/admin/notify/inbox/read', body),
+  scanPrices: (body?: { force_alert?: boolean }) =>
+    api.post('/admin/notify/price-monitor/scan', body || {}),
+  latestPrices: () => api.get('/admin/notify/price-monitor/latest'),
+  priceBoard: () => api.get('/admin/notify/price-monitor/board'),
+  syncUpstreamCost: (body?: { models?: string[]; only_changed?: boolean }) =>
+    api.post('/admin/notify/price-monitor/sync-cost', body || {}),
+  opsBalanceCheck: () => api.post('/admin/notify/ops/balance-check', {}),
+  opsQueueCheck: () => api.post('/admin/notify/ops/queue-check', {}),
+  opsHighSpendCheck: () => api.post('/admin/notify/ops/high-spend-check', {}),
+  opsDailyDigest: (body?: { force?: boolean }) =>
+    api.post('/admin/notify/ops/daily-digest', body || {}),
+  dailyDigests: () => api.get<{
+    items: Array<{
+      date: string
+      title: string
+      body: string
+      source: string
+      created_at: string
+      updated_at: string
+      sent_at: string | null
+    }>
+    backfilling?: boolean
+  }>('/admin/notify/ops/daily-digests'),
+  sendDailyDigest: (date: string) => api.post(`/admin/notify/ops/daily-digests/${date}/send`, {}),
+  opsWeeklyDigest: (body?: { force?: boolean }) =>
+    api.post('/admin/notify/ops/weekly-digest', body || {}),
+}
+
 export const activityAPI = {
   list: (params?: { all?: boolean; team?: boolean; team_id?: number; user_id?: number; limit?: number; offset?: number }) => {
     const q = new URLSearchParams()
@@ -2133,14 +2355,48 @@ export const generationLogsAPI = {
 }
 
 export const ipLibraryAPI = {
-  list: (opts?: { genre?: string; q?: string }) => {
+  meta: () => api.get<{
+    title: string
+    pending_hint: string
+    tiers: Array<{
+      key: string
+      label: string
+      price_yuan: number
+      credits_cost: number
+      blurb: string
+      produce: string
+      scene: string
+    }>
+  }>('/ip-library/meta'),
+  list: (opts?: { tier?: string; market?: string; audience?: string; q?: string }) => {
     const q = new URLSearchParams()
-    if (opts?.genre) q.set('genre', opts.genre)
+    if (opts?.tier) q.set('tier', opts.tier)
+    if (opts?.market) q.set('market', opts.market)
+    if (opts?.audience) q.set('audience', opts.audience)
     if (opts?.q) q.set('q', opts.q)
     const qs = q.toString()
-    return api.get<{ items: any[]; genres: string[]; total: number }>(`/ip-library${qs ? `?${qs}` : ''}`)
+    return api.get<{
+      items: any[]
+      markets: string[]
+      audiences: string[]
+      total: number
+      tiers: any[]
+    }>(`/ip-library${qs ? `?${qs}` : ''}`)
   },
   get: (id: number | string) => api.get(`/ip-library/${id}`),
+  order: (id: number | string) => api.post(`/ip-library/${id}/order`, {}),
+  myOrders: () => api.get<{ items: any[]; pending_hint: string }>('/ip-library/orders/mine'),
+  adminOrders: (opts?: { status?: string; q?: string; limit?: number; offset?: number }) => {
+    const q = new URLSearchParams()
+    if (opts?.status) q.set('status', opts.status)
+    if (opts?.q) q.set('q', opts.q)
+    if (opts?.limit != null) q.set('limit', String(opts.limit))
+    if (opts?.offset != null) q.set('offset', String(opts.offset))
+    const qs = q.toString()
+    return api.get<{ items: any[]; total: number }>(`/ip-library/admin/orders${qs ? `?${qs}` : ''}`)
+  },
+  adminUpdateOrder: (id: number | string, body: { status?: string; admin_note?: string }) =>
+    api.patch(`/ip-library/admin/orders/${id}`, body),
 }
 
 export type ScriptAssistantThread = {
@@ -2169,6 +2425,8 @@ export type ScriptAssistantMessage = {
   content: string
   created_at?: string
   media?: ScriptAssistantMediaItem[]
+  offer_generate_video?: boolean
+  offer_generate_image?: boolean
 }
 
 export type ScriptAssistantChatResult = {
@@ -2177,11 +2435,42 @@ export type ScriptAssistantChatResult = {
   title?: string
   model: string
   course_context_attached: boolean
+  project_context_attached?: boolean
+  project?: {
+    drama_id: number
+    drama_title: string
+    episode_id: number | null
+    episode_title: string | null
+  } | null
   attachment_names?: string[]
   media?: ScriptAssistantMediaItem[]
   generation_action?: string
+  offer_generate_video?: boolean
+  offer_generate_image?: boolean
   user_message_id?: number
   assistant_message_id?: number
+  token_usage?: {
+    input_tokens: number
+    output_tokens: number
+    total_tokens: number
+    cached_input_tokens: number
+    estimated: boolean
+  }
+}
+
+export type ScriptAssistantTokenUsageSummary = {
+  feature: string
+  all_time: { calls: number; input_tokens: number; output_tokens: number; total_tokens: number }
+  this_month: { calls: number; input_tokens: number; output_tokens: number; total_tokens: number }
+  quota: {
+    enforce: boolean
+    limited: boolean
+    monthly_quota_tokens: number | null
+    used_tokens_month: number
+    remaining_tokens_month: number | null
+    exhausted: boolean
+    message: string | null
+  }
 }
 
 export const scriptAssistantAPI = {
@@ -2189,7 +2478,15 @@ export const scriptAssistantAPI = {
     ready: boolean
     model: string
     detail: string
-    course: { enrolled: boolean; current_day: number | null; start_date: string | null }
+    course: {
+      enrolled: boolean
+      current_day: number | null
+      current_day_title?: string | null
+      calendar_day?: number | null
+      max_content_day?: number | null
+      incomplete_days?: number[]
+      start_date: string | null
+    }
     upload?: {
       max_files: number
       max_file_bytes: number
@@ -2198,6 +2495,37 @@ export const scriptAssistantAPI = {
       accept_image?: string
       accept_file?: string
     }
+    video_generate?: {
+      channel_id: string
+      channel_label: string
+      models: Array<{
+        id: string
+        label: string
+        resolutions: string[]
+        default_resolution: string
+        duration_min: number
+        duration_max: number
+        duration_default: number
+      }>
+      aspect_ratios: Array<{ id: string; label: string }>
+      default_model: string
+      default_aspect_ratio: string
+      default_resolution: string
+      default_duration: number
+      last: {
+        model: string | null
+        aspect_ratio: string | null
+        resolution: string | null
+        duration: number | null
+      } | null
+      selected: {
+        model: string
+        aspect_ratio: string
+        resolution: string
+        duration: number
+      }
+    }
+    token_usage?: ScriptAssistantTokenUsageSummary
   }>('/script-assistant/meta'),
   threads: () => api.get<{ items: ScriptAssistantThread[] }>('/script-assistant/threads'),
   createThread: () => api.post<ScriptAssistantThread>('/script-assistant/threads', {}),
@@ -2215,9 +2543,53 @@ export const scriptAssistantAPI = {
     thread_id?: number | null
     course_day?: number | null
     include_course_context?: boolean
+    drama_id?: number | null
+    episode_id?: number | null
     attachments?: Array<{ filename: string; text: string }>
+    video_overrides?: {
+      model?: string
+      aspect_ratio?: string
+      resolution?: string
+      duration?: number
+    }
   }) => api.post<ScriptAssistantChatResult>('/script-assistant/chat', body),
   chatWithFiles: (form: FormData) => uploadForm('/script-assistant/chat', form) as Promise<ScriptAssistantChatResult>,
+  adminTokenUsage: (params?: { from?: string; to?: string; limit?: number }) => {
+    const q = new URLSearchParams()
+    if (params?.from) q.set('from', params.from)
+    if (params?.to) q.set('to', params.to)
+    if (params?.limit) q.set('limit', String(params.limit))
+    const qs = q.toString()
+    return api.get<{
+      feature: string
+      from: string | null
+      to: string | null
+      note?: string
+      items: Array<{
+        user_id: number
+        display_name: string
+        username: string
+        calls: number
+        input_tokens: number
+        output_tokens: number
+        total_tokens: number
+        estimated_calls: number
+        last_at: string
+      }>
+      recent: Array<{
+        id: number
+        user_id: number
+        feature: string
+        model: string | null
+        input_tokens: number
+        output_tokens: number
+        total_tokens: number
+        estimated: boolean
+        thread_id: number | null
+        created_at: string
+      }>
+    }>(`/script-assistant/admin/token-usage${qs ? `?${qs}` : ''}`)
+  },
 }
 
 export const courseAPI = {
@@ -2231,8 +2603,17 @@ export const courseAPI = {
   day: (day: number) => api.get(`/course/days/${day}`),
   dayVideos: (day: number) => api.get<{ locked?: boolean; day: number; date?: string; items: any[]; count: number }>(`/course/days/${day}/videos`),
   enroll: (data?: { start_date?: string; note?: string }) => api.post('/course/enroll', data || {}),
-  submit: (day: number, taskKey: string, data: { resource_ids?: number[]; note?: string }) =>
-    api.post(`/course/days/${day}/tasks/${encodeURIComponent(taskKey)}/submit`, data),
+  submit: (day: number, taskKey: string, data: {
+    resource_ids?: number[]
+    uploaded_paths?: string[]
+    uploaded_names?: string[]
+    note?: string
+  }) => api.post(`/course/days/${day}/tasks/${encodeURIComponent(taskKey)}/submit`, data),
+  uploadPortfolio: (day: number, taskKey: string, file: File, opts?: { onProgress?: (percent: number) => void }) => {
+    const form = new FormData()
+    form.append('file', file)
+    return uploadForm(`/course/days/${day}/tasks/${encodeURIComponent(taskKey)}/upload`, form, opts)
+  },
   eligibleVideos: (limit = 40, minDurationSec?: number, except?: { day?: number; taskKey?: string }) => {
     const q = new URLSearchParams()
     q.set('limit', String(limit))
@@ -2250,11 +2631,52 @@ export const courseAPI = {
     if (except?.taskKey) q.set('except_task', except.taskKey)
     return api.get<{ items: any[] }>(`/course/eligible/images?${q}`)
   },
-  eligibleTools: (type: 'subtitle_erase' | 'tts' | 'music') =>
-    api.get<{ items: any[] }>(`/course/eligible/tools/${type}`),
+  eligibleTools: (type: 'subtitle_erase' | 'tts' | 'music', except?: { day?: number; taskKey?: string }) => {
+    const q = new URLSearchParams()
+    if (except?.day) q.set('except_day', String(except.day))
+    if (except?.taskKey) q.set('except_task', except.taskKey)
+    const qs = q.toString()
+    return api.get<{ items: any[] }>(`/course/eligible/tools/${type}${qs ? `?${qs}` : ''}`)
+  },
   leaderboard: () => api.get<{ items: any[]; team?: string }>('/course/leaderboard'),
-  adminEnroll: (username: string, data?: { start_date?: string; note?: string }) =>
+  adminEnroll: (username: string, data?: { start_date?: string; note?: string; track?: string }) =>
     api.post('/course/admin/enroll', { username, ...(data || {}) }),
+  adminTracks: () => api.get<{
+    tracks: any[]
+    items: any[]
+    total: number
+  }>('/course/admin/tracks'),
+  adminSetTrack: (userId: number, track: string) =>
+    api.post(`/course/admin/tracks/${userId}`, { track }),
+  adminAssignAllMonth1: () => api.post('/course/admin/tracks/assign-all-month1', {}),
+  adminHomeworkDuration: () => api.get<{ settings: {
+    early_through_day: number
+    early_min_sec: number
+    later_min_sec: number
+    updated_at: string | null
+  } }>('/course/admin/homework-duration'),
+  adminSaveHomeworkDuration: (data: {
+    early_through_day: number
+    early_min_sec: number
+    later_min_sec: number
+  }) => api.put('/course/admin/homework-duration', data),
+  adminSchedulePause: () => api.get<{
+    settings: { ranges: any[]; updated_at: string | null }
+    status: {
+      active: boolean
+      today_paused: boolean
+      from: string | null
+      to: string | null
+      resume_date: string | null
+      days_remaining: number
+      message: string | null
+      ranges: any[]
+    }
+  }>('/course/admin/schedule-pause'),
+  adminAddSchedulePause: (data: { days: number; from?: string; note?: string }) =>
+    api.post('/course/admin/schedule-pause', data),
+  adminCancelSchedulePause: (id: string, mode: 'cancel' | 'end_now' = 'cancel') =>
+    api.post(`/course/admin/schedule-pause/${encodeURIComponent(id)}/cancel`, { mode }),
   instructorStudents: () => api.get<{ items: any[]; instructors: string[] }>('/course/instructor/students'),
   instructorStudent: (userId: number) => api.get(`/course/instructor/students/${userId}`),
   instructorStudentDay: (userId: number, day: number) =>
@@ -2324,6 +2746,35 @@ export const distributionAPI = {
   adminWithdrawals: () => api.get('/distribution/admin/withdrawals'),
   adminUpdateWithdrawal: (id: number, body: Record<string, unknown>) =>
     api.patch(`/distribution/admin/withdrawals/${id}`, body),
+  team: () => api.get('/distribution/team'),
+  joinTeam: (code: string) => api.post('/distribution/team/join', { code }),
+  channelAccounts: () => api.get('/distribution/channel-accounts'),
+  addChannelAccount: (body: Record<string, unknown>) => api.post('/distribution/channel-accounts', body),
+  removeChannelAccount: (id: number) => api.del(`/distribution/channel-accounts/${id}`),
+  activities: () => api.get('/distribution/activities'),
+  createActivity: (body: Record<string, unknown>) => api.post('/distribution/admin/activities', body),
+  signupActivity: (id: number, body: Record<string, unknown>) => api.post(`/distribution/activities/${id}/signup`, body),
+  ipApplies: () => api.get('/distribution/ip-applies'),
+  createIpApply: (body: Record<string, unknown>) => api.post('/distribution/ip-applies', body),
+  adminIpApplies: () => api.get('/distribution/admin/ip-applies'),
+  adminIpCatalog: (params?: Record<string, string | number>) => {
+    const q = new URLSearchParams()
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== '' && value != null) q.set(key, String(value))
+    }
+    const qs = q.toString()
+    return api.get(`/distribution/admin/ip-catalog${qs ? `?${qs}` : ''}`)
+  },
+  adminIpCatalogDetail: (ipId: string) => api.get(`/distribution/admin/ip-catalog/${encodeURIComponent(ipId)}`),
+  adminUpdateIpApply: (id: number, body: Record<string, unknown>) => api.patch(`/distribution/admin/ip-applies/${id}`, body),
+  collects: () => api.get('/distribution/collects'),
+  createCollect: (body: Record<string, unknown>) => api.post('/distribution/collects', body),
+  adminCollects: () => api.get('/distribution/admin/collects'),
+  adminUpdateCollect: (id: number, body: Record<string, unknown>) => api.patch(`/distribution/admin/collects/${id}`, body),
+  stats: (platformId: string) => api.get(`/distribution/stats?platform_id=${encodeURIComponent(platformId)}`),
+  adminStats: (platformId: string) => api.get(`/distribution/admin/stats?platform_id=${encodeURIComponent(platformId)}`),
+  adminAddStat: (body: Record<string, unknown>) => api.post('/distribution/admin/stats', body),
+  notices: () => api.get('/distribution/notices'),
 }
 
 export const orderHallAPI = {
@@ -2371,6 +2822,7 @@ export const orderHallAPI = {
 
 export const ACTION_LABELS: Record<string, string> = {
   'auth.login': '登录',
+  'user.impersonate': '代登用户',
   'drama.create': '创建项目',
   'drama.update': '更新项目',
   'drama.delete': '删除项目',
@@ -2399,6 +2851,13 @@ export const ACTION_LABELS: Record<string, string> = {
   'image.generate.canvas': '无限画布生图',
   'video.generate': '生成视频',
   'video.generate.blobdraw.wan30': 's2.5 ww（通道11）',
+  'video.generate.blobdraw.sd25_tja_a': 'Seedance2.5-TJA渠道A（通道11）',
+  'video.generate.blobdraw.happy_horse_vt': 'Happy-horse-2.0-VT渠道（通道11·已下线）',
+  'video.generate.blobdraw.happy_horse_prime_vt': 'Happy-horse-2.0-prime-VT渠道（通道11·已下线）',
+  'video.generate.blobdraw.wan30_vt': 'WAN3.0-VT渠道（通道11）',
+  'video.generate.blobdraw.sd25_tw_a': 'Seedance2.5-TW渠道A（通道11）',
+  'video.generate.blobdraw.sd25_ap_a': 'Seedance2.5-AP渠道A（通道11）',
+  'video.generate.blobdraw.sd25_bo_a': 'Seedance2.5-BO渠道A（通道11）',
   'video.generate.blobdraw.dd25_3010': 'S 2.5 DD（通道11）',
   'video.generate.blobdraw.minimax_h3': 'H3（通道11）',
   'video.generate.canvas': '无限画布生视频',
@@ -2424,4 +2883,42 @@ export const ACTION_LABELS: Record<string, string> = {
   'settings.agent_config.save': '保存 Agent 配置',
   'user.create': '创建用户',
   'user.update': '更新用户',
+  'viral_remake.generate': '视频复刻',
+  'wedding_film.skill': '婚礼微电影',
+  'script_workshop.junior': '剧本工场·初级',
+  'script_workshop.middle': '剧本工场·中级',
+  'script_workshop.senior': '剧本工场·高级',
+  'wedding_film.three_lives': '婚礼微电影',
+  'wedding_film.six_lives': '婚礼微电影',
+}
+
+export const douyinDownloadAPI = {
+  providers: () => api.get<{ items: Array<{
+    id: 'vidtidy' | 'nologo'
+    name: string
+    role: string
+    endpoint: string
+    configured: boolean
+    keyMasked: string
+  }> }>('/douyin-download/providers'),
+  parse: (body: { url: string; provider?: 'auto' | 'vidtidy' | 'nologo' }) =>
+    api.post<{
+      provider: 'vidtidy' | 'nologo'
+      providerName: string
+      title: string
+      author: string
+      cover: string
+      path: string
+      url: string
+      filename: string
+    }>('/douyin-download/parse', body),
+}
+
+export const homeCampaignAPI = {
+  list: () => req<{ items: any[] }>('GET', '/home-campaigns'),
+  get: (id: number | string) => req('GET', `/home-campaigns/${id}`),
+  adminList: () => req<{ items: any[] }>('GET', '/home-campaigns/admin'),
+  create: (body: any) => req('POST', '/home-campaigns', body),
+  update: (id: number | string, body: any) => req('PUT', `/home-campaigns/${id}`, body),
+  remove: (id: number | string) => req('DELETE', `/home-campaigns/${id}`),
 }

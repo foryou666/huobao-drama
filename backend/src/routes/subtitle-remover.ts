@@ -5,7 +5,7 @@ import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now } from '../utils/response.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { getAuthUser, denyUnlessAdmin, type AuthVariables } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
@@ -60,7 +60,7 @@ function formatJob(row: typeof schema.subtitleRemovalJobs.$inferSelect) {
 }
 
 async function probeVideoDuration(relativePath: string): Promise<number> {
-  const filePath = resolveMediaFilePath(relativePath)
+  const filePath = await ensureLocalMediaPath(relativePath)
   if (!filePath) return 0
   ensureFfmpegConfigured()
   return new Promise((resolve) => {

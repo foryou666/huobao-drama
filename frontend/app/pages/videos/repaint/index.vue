@@ -5,7 +5,7 @@
         <h1 class="studio-title">长视频复刻</h1>
         <StudioGuideButton
           title="长视频复刻说明"
-          text="上传原片（≤5 分钟）→ 分析切镜与台词 → 单独生成角色三视图 / 场景 / 道具 → 分段 Prompt → 通道1 重画 → 拼接成片。中间每一步可暂停修改。"
+          text="上传原片（≤5 分钟）→ 分析切镜与台词 → 单独生成角色三视图 / 场景 / 道具 → 分段 Prompt → 通道10 重画（与一键复刻同价：1元/秒+每段10元服务费）→ 拼接成片。中间每一步可暂停修改。"
         />
       </div>
       <div class="studio-header-actions">

@@ -57,6 +57,9 @@
         <button type="button" class="btn btn-sm" :disabled="loading" @click="reload">
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
+        <span v-if="dramasLoaded && !dramas.length" class="studio-filter-hint">
+          当前团队暂无项目，请在顶栏切换到有项目的团队
+        </span>
       </div>
     </header>
 
@@ -167,7 +170,7 @@
               <span v-if="!isMetaHidden(item) && item.is_pinned" class="tag tag-accent">置顶</span>
               <span v-if="!isMetaHidden(item) && channelLabel(item)" class="tag tag-accent">{{ channelLabel(item) }}</span>
               <span class="mono dim">#{{ item.id }}</span>
-              <span v-if="isMetaHidden(item)" class="tag">平台示例</span>
+              <span v-if="item.is_showcase" class="tag">平台示例</span>
               <span v-if="!isMetaHidden(item) && item.is_manual" class="tag">手动</span>
               <span v-if="!isMetaHidden(item) && item.drama_title" class="dim">{{ item.drama_title }}</span>
               <span v-if="!isMetaHidden(item) && !item.storyboard_exists && item.storyboard_id" class="tag tag-warn">分镜已删</span>
@@ -180,7 +183,7 @@
                 下载
               </button>
             </div>
-            <p v-if="!isMetaHidden(item) && operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
+            <p v-if="!item.is_showcase && operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
           </div>
         </article>
       </div>
@@ -221,9 +224,10 @@
             <p class="dim">
               {{ formatTime(detailItem.created_at) }}
               <template v-if="!isMetaHidden(detailItem) && channelLabel(detailItem)"> · {{ channelLabel(detailItem) }}</template>
-              <template v-else-if="isMetaHidden(detailItem)"> · 平台示例</template>
+              <template v-else-if="detailItem.is_showcase"> · 平台示例</template>
+              <template v-else-if="operatorLabel(detailItem)"> · 操作人 {{ operatorLabel(detailItem) }}</template>
             </p>
-            <p v-if="!isMetaHidden(detailItem) && operatorLabel(detailItem)" class="studio-detail-operator">操作人 {{ operatorLabel(detailItem) }}</p>
+            <p v-if="!detailItem.is_showcase && operatorLabel(detailItem)" class="studio-detail-operator">操作人 {{ operatorLabel(detailItem) }}</p>
           </div>
           <button type="button" class="btn btn-ghost btn-sm" @click="detailItem = null">关闭</button>
         </div>
@@ -347,13 +351,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { extractImageFilesFromDataTransfer, isFileDragEvent } from '~/utils/clipboard-image.js'
 import { toast } from 'vue-sonner'
 import { dramaAPI, imageAPI } from '~/composables/useApi'
 import { loadImageStudioCapabilities, getCachedImageStudioCapabilities, applyImageStudioCapabilitiesToComposer } from '~/composables/useImageStudioCapabilities'
 import { useAuth } from '~/composables/useAuth'
-import { cacheVersion, mediaDisplayUrl, mediaGridUrl, prefetchLedgerMedia, seedMediaUrlCacheFromImageLedgerItems } from '~/utils/media-url.js'
+import { useTeam } from '~/composables/useTeam'
+import { cacheVersion, mediaDisplayUrl, mediaGridUrl, prefetchLedgerMedia, seedMediaUrlCacheFromImageLedgerItems, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { downloadMediaFile } from '~/utils/download-media.js'
 import ImageStudioComposer from '~/components/ImageStudioComposer.vue'
 import AddGeneratedImageToEntityModal from '~/components/AddGeneratedImageToEntityModal.vue'
@@ -366,7 +371,7 @@ import { dramaPickerCacheKey } from '~/utils/drama-picker-cache.js'
 
 const route = useRoute()
 const { user, isAdmin, studioOnly } = useAuth()
-const { activeTeamId } = useTeam()
+const { activeTeamId, canManageTeam } = useTeam()
 
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -462,7 +467,7 @@ function normalizeItem(row) {
     model: row.model,
     prompt: row.prompt || '',
     status: row.status || 'pending',
-    error_msg: sanitizeUserFacingProviderError(row.error_msg || row.errorMsg || ''),
+    error_msg: sanitizeUserFacingProviderError(row.error_msg || row.errorMsg || '', { medium: 'image' }),
     size: row.size,
     aspect_ratio: aspectRatioFromImageItem(row),
     reference_images: row.reference_images || [],
@@ -490,19 +495,23 @@ function normalizeItem(row) {
 }
 
 function canShowPlatformShowcase() {
+  // 仅「只看本人」且本人确实还没有任何成图时，才用平台示例填空；
+  // 「查看全部」为空（如团队暂无项目）不得回落展示别人的图。
+  if (viewScope.value !== 'mine') return false
   if (filterDramaId.value) return false
   if (viewScope.value === 'user') return false
   if (filterStatus.value !== 'all' && filterStatus.value !== 'completed') return false
   return true
 }
 
-/** 平台示例 / 他人记录：不展示提示词/模型/操作人等（防跨用户复用） */
+/** 平台示例 / 他人记录：不展示提示词/模型等（防跨用户复用）；本站管理员与团队负责人可见 */
 function isMetaHidden(item) {
   if (!item) return false
   if (item.is_showcase) return true
   const myId = Number(user.value?.id)
   const opId = Number(item.operator_id ?? item.user_id)
-  if (!isAdmin.value && Number.isFinite(myId) && Number.isFinite(opId) && opId > 0 && opId !== myId) {
+  const canSeeOthersMeta = isAdmin.value || canManageTeam.value
+  if (!canSeeOthersMeta && Number.isFinite(myId) && Number.isFinite(opId) && opId > 0 && opId !== myId) {
     return true
   }
   if (!studioOnly.value) return false
@@ -515,16 +524,21 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_image_url || item?.local_path || item?.image_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function cardImageUrl(item) {
   void cacheVersion.value
+  // 优先用 ledger 已签发的地址，避免「加载更多」后再等 /media/resolve-urls
+  const thumbDisplay = String(item?.display_thumbnail_url || '').trim()
+  if (thumbDisplay.startsWith('http')) return thumbDisplay
+  const imageDisplay = String(item?.display_image_url || '').trim()
+  if (imageDisplay.startsWith('http')) return imageDisplay
+  if (thumbDisplay.startsWith('/')) return thumbDisplay
+  if (imageDisplay.startsWith('/')) return imageDisplay
   const raw = item?.local_path || item?.image_url || ''
   const grid = mediaGridUrl(raw, item?.thumb_path)
   if (grid) return grid
-  if (item?.display_thumbnail_url) return item.display_thumbnail_url
-  if (item?.display_image_url) return item.display_image_url
   return mediaDisplayUrl(raw)
 }
 
@@ -765,9 +779,22 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
   }
 
   showingShowcase.value = false
-  items.value = append ? [...items.value, ...nextItems] : nextItems
-  stats.value = res?.stats || stats.value
-  pagination.value = res?.pagination || pagination.value
+  if (append) {
+    items.value = [...items.value, ...nextItems]
+    // 翻页接口不再重算全表 stats，保留首页 total，只更新 has_more
+    pagination.value = {
+      ...pagination.value,
+      ...(res?.pagination || {}),
+      total: pagination.value.total || res?.pagination?.total || items.value.length,
+      has_more: !!res?.pagination?.has_more,
+      offset: pageOffset,
+      limit: pageLimit,
+    }
+  } else {
+    items.value = nextItems
+    stats.value = res?.stats || stats.value
+    pagination.value = res?.pagination || pagination.value
+  }
 
   seedMediaUrlCacheFromImageLedgerItems(nextItems)
   prefetchLedgerMedia(nextItems)
@@ -1022,12 +1049,21 @@ function onPageDrop(event) {
   })
 }
 
+watch(activeTeamId, () => {
+  // 切换团队后必须重拉项目列表，否则会沿用空团队的「仅全部项目」
+  dramasLoaded.value = false
+  dramas.value = []
+  filterDramaId.value = ''
+  void ensureDramasLoaded()
+  void reload()
+})
+
 onMounted(() => {
   const cachedCaps = getCachedImageStudioCapabilities()
   if (cachedCaps) applyUserOptionsFromCaps(cachedCaps)
   restoreLedgerCache()
   void loadUserOptions()
-  if (filterDramaId.value) void ensureDramasLoaded()
+  void ensureDramasLoaded()
   reload().finally(() => startPolling())
   window.addEventListener('keydown', handleImageViewerKeydown)
 })
@@ -1111,10 +1147,17 @@ onUnmounted(() => {
   color: var(--text-3);
 }
 
+.studio-filter-hint {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
 .studio-header-actions {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
   flex-wrap: wrap;
   justify-content: flex-end;
 }

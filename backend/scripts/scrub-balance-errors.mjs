@@ -7,16 +7,23 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const MESSAGE = '生成失败：服务账户余额不足，请联系管理员'
+const MESSAGE = '视频生成失败，请稍后重试'
+const LEGACY = new Set([
+  '生成失败：服务账户余额不足，请联系管理员',
+  '活动通道上游余额不足，请联系管理员',
+])
 
 function isLeak(text) {
   const s = String(text || '').trim()
   if (!s) return false
   if (s === MESSAGE) return false
+  if (LEGACY.has(s)) return true
   if (/^积分不足：本次需要\s+\d+\s+积分/.test(s)) return false
+  if (/^本站积分不足：/.test(s)) return false
   if (/^积分不足：批量操作需要/.test(s)) return false
   const lower = s.toLowerCase()
   if (/元|💰|预扣费|剩余额度|需要预扣费/.test(s)) return true
+  if (/上游服务端.*积分不足|服务账户余额不足|上游积分不足|上游余额不足/.test(s)) return true
   if (/余额|可用余额|额度|积分不足|次数.*用完|充值|insufficient|quota|depleted|no\s*credit/.test(lower)) return true
   if (/requires\s+[\d.]+/i.test(s)) return true
   if (/需要\s*[\d.]+\s*元|当前可用.*?元|[\d.]+\s*元/.test(s)) return true

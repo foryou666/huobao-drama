@@ -107,35 +107,116 @@ function backupLocalIfExists(relPath) {
   console.log(`  本地备份: ${dest}`)
 }
 
-/** 先本地构建并打 tar（不占用 SSH），返回临时包路径 */
-async function buildFrontendDistTar() {
+/**
+ * 前端发布包：
+ * - lite（默认）：只打 _nuxt + html + 小资源（约几十 MB），线上保留 wedding/course/home-demos
+ * - full：整包 dist（含演示视频，约 400MB+），FRONTEND_FULL=1 或 sync-frontend-full
+ * 两者都只写 frontend/dist，绝不碰 data/static（用户上传图/OSS 本地缓存不受影响）
+ */
+function wantFrontendFull(cmd) {
+  return cmd === 'sync-frontend-full'
+    || process.env.FRONTEND_FULL === '1'
+    || String(process.env.FRONTEND_SYNC_MODE || '').toLowerCase() === 'full'
+}
+
+async function buildFrontendLocally() {
   const { spawn } = await import('child_process')
-  const os = await import('os')
   console.log('==> 本地构建 frontend/dist')
   await new Promise((resolve, reject) => {
     const child = spawn('npm', ['run', 'generate:dist'], {
       cwd: path.join(root, 'frontend'),
       stdio: 'inherit',
       shell: true,
+      env: process.env,
     })
     child.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`frontend build exit ${code}`)))
   })
-  const tmpTar = path.join(os.tmpdir(), `frontend-dist-${Date.now()}.tgz`)
-  await new Promise((resolve, reject) => {
-    const tar = spawn('tar', ['-czf', tmpTar, '-C', path.join(root, 'frontend'), 'dist'], { stdio: 'inherit', shell: false })
-    tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
-  })
-  return tmpTar
 }
 
-async function syncFrontendDist(conn, prebuiltTar = null) {
-  const tmpTar = prebuiltTar || await buildFrontendDistTar()
+async function buildFrontendDistTar({ full = false } = {}) {
+  const { spawn } = await import('child_process')
+  const os = await import('os')
+  await buildFrontendLocally()
+  const distDir = path.join(root, 'frontend', 'dist')
+  const tmpTar = path.join(os.tmpdir(), `frontend-dist-${full ? 'full' : 'lite'}-${Date.now()}.tgz`)
+  // 注意：tar 的输出路径若为 Windows 绝对路径，Git Bash 会把它转成 C:\... 并当成远程主机名。
+  // 这里改用 cwd + 相对文件名，避免路径转换。
+  const tarName = path.basename(tmpTar)
+
+  if (full) {
+    console.log('==> 打包 frontend/dist（完整，含演示视频）')
+    await new Promise((resolve, reject) => {
+      const tar = spawn('tar', ['-czf', tarName, '-C', path.join(root, 'frontend'), 'dist'], {
+        cwd: path.join(root, 'frontend'),
+        stdio: 'inherit',
+        shell: false,
+      })
+      tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
+    })
+  } else {
+    // 轻量包：应用壳 + 小静态。线上已有的大目录不打进包，合并时原样保留。
+    const skipDirs = new Set(['wedding-showcase', 'course', 'home-demos'])
+    if (process.env.INCLUDE_NEW_SHOWCASE !== '1') skipDirs.add('enterprise-showcase')
+    const entries = fs.readdirSync(distDir).filter((name) => !skipDirs.has(name))
+    if (!entries.includes('_nuxt')) throw new Error('frontend/dist/_nuxt 缺失，构建异常')
+    console.log(`==> 打包 frontend/dist（轻量 ${entries.length} 项，跳过演示视频目录）`)
+    await new Promise((resolve, reject) => {
+      const tar = spawn('tar', ['-czf', tarName, ...entries], {
+        cwd: distDir,
+        stdio: 'inherit',
+        shell: false,
+      })
+      tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
+    })
+  }
+
+  const tarAbs = path.join(full ? path.join(root, 'frontend') : distDir, tarName)
+  const mb = (fs.statSync(tarAbs).size / 1024 / 1024).toFixed(1)
+  console.log(`==> 发布包大小 ${mb} MB (${full ? 'full' : 'lite'})`)
+  return { tarPath: tarAbs, full }
+}
+
+async function syncFrontendDist(conn, prebuilt = null) {
+  const built = prebuilt || await buildFrontendDistTar({ full: false })
+  const tmpTar = built.tarPath
+  const full = !!built.full
   try {
-    console.log('==> 上传 frontend/dist')
-    await uploadFile(conn, tmpTar, '/tmp/frontend-dist.tgz')
-    await exec(conn, `
-      cd ${APP_DIR}/frontend && rm -rf dist && tar -xzf /tmp/frontend-dist.tgz && rm -f /tmp/frontend-dist.tgz
-    `)
+    if (full) {
+      console.log('==> 上传完整 frontend/dist（staging 替换，失败不空站）')
+      await uploadFile(conn, tmpTar, '/tmp/frontend-dist-full.tgz')
+      await exec(conn, `
+        set -e
+        rm -rf ${APP_DIR}/frontend/dist.next /tmp/frontend-dist-full-unpack
+        mkdir -p /tmp/frontend-dist-full-unpack
+        tar -xzf /tmp/frontend-dist-full.tgz -C /tmp/frontend-dist-full-unpack
+        test -d /tmp/frontend-dist-full-unpack/dist/_nuxt
+        mv /tmp/frontend-dist-full-unpack/dist ${APP_DIR}/frontend/dist.next
+        rm -rf ${APP_DIR}/frontend/dist.prev
+        if [ -d ${APP_DIR}/frontend/dist ]; then mv ${APP_DIR}/frontend/dist ${APP_DIR}/frontend/dist.prev; fi
+        mv ${APP_DIR}/frontend/dist.next ${APP_DIR}/frontend/dist
+        rm -rf ${APP_DIR}/frontend/dist.prev /tmp/frontend-dist-full-unpack /tmp/frontend-dist-full.tgz
+      `)
+    } else {
+      console.log('==> 上传轻量 frontend（合并进现有 dist，保留演示视频目录）')
+      await uploadFile(conn, tmpTar, '/tmp/frontend-dist-lite.tgz')
+      await exec(conn, `
+        set -e
+        mkdir -p ${APP_DIR}/frontend/dist /tmp/frontend-dist-lite-unpack
+        rm -rf /tmp/frontend-dist-lite-unpack/*
+        tar -xzf /tmp/frontend-dist-lite.tgz -C /tmp/frontend-dist-lite-unpack
+        test -d /tmp/frontend-dist-lite-unpack/_nuxt
+        # 原子替换 _nuxt，避免半截覆盖
+        rm -rf ${APP_DIR}/frontend/dist/_nuxt.next
+        mv /tmp/frontend-dist-lite-unpack/_nuxt ${APP_DIR}/frontend/dist/_nuxt.next
+        rm -rf ${APP_DIR}/frontend/dist/_nuxt
+        mv ${APP_DIR}/frontend/dist/_nuxt.next ${APP_DIR}/frontend/dist/_nuxt
+        # 拷贝 html / logo / director-3d 等小文件（不删 wedding-showcase/course/home-demos）
+        cp -a /tmp/frontend-dist-lite-unpack/. ${APP_DIR}/frontend/dist/
+        rm -rf /tmp/frontend-dist-lite-unpack /tmp/frontend-dist-lite.tgz
+        echo "LITE_SYNC_OK"
+        du -sh ${APP_DIR}/frontend/dist ${APP_DIR}/frontend/dist/_nuxt 2>/dev/null || true
+      `)
+    }
   } finally {
     try { fs.unlinkSync(tmpTar) } catch { /* ignore */ }
   }
@@ -146,12 +227,19 @@ async function syncBackendSrc(conn) {
   const { spawn } = await import('child_process')
   const os = await import('os')
   const tmpTar = path.join(os.tmpdir(), `backend-src-${Date.now()}.tgz`)
+  // 注意：tar 的输出路径若为 Windows 绝对路径，Git Bash 会把它转成 C:\... 并当成远程主机名。
+  // 这里改用 cwd=backend + 相对文件名，避免路径转换。
+  const tarName = path.basename(tmpTar)
   await new Promise((resolve, reject) => {
-    const tar = spawn('tar', ['-czf', tmpTar, '-C', path.join(root, 'backend'), 'src'], { stdio: 'inherit', shell: false })
+    const tar = spawn('tar', ['-czf', tarName, 'src'], {
+      cwd: path.join(root, 'backend'),
+      stdio: 'inherit',
+      shell: false,
+    })
     tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
   })
-  await uploadFile(conn, tmpTar, '/tmp/backend-src.tgz')
-  fs.unlinkSync(tmpTar)
+  await uploadFile(conn, path.join(root, 'backend', tarName), '/tmp/backend-src.tgz')
+  fs.unlinkSync(path.join(root, 'backend', tarName))
   await exec(conn, `cd ${APP_DIR}/backend && tar -xzf /tmp/backend-src.tgz && rm -f /tmp/backend-src.tgz`)
 }
 
@@ -160,10 +248,12 @@ async function syncCode(conn) {
   const { spawn } = await import('child_process')
   const os = await import('os')
   const tmpTar = path.join(os.tmpdir(), `hongguoduanju-${Date.now()}.tgz`)
+  // 同上：输出路径用相对文件名 + cwd，避免 Git Bash 路径转换
+  const tarName = path.basename(tmpTar)
   console.log('==> 本地打包', root)
   await new Promise((resolve, reject) => {
     const tar = spawn('tar', [
-      '-czf', tmpTar,
+      '-czf', tarName,
       '--exclude=node_modules',
       '--exclude=.git',
       '--exclude=frontend/.nuxt',
@@ -173,14 +263,14 @@ async function syncCode(conn) {
       '--exclude=data/huobao_drama.db-wal',
       '--exclude=data/huobao_drama.db-shm',
       '--exclude=deploy/node_modules',
-      '-C', root, '.',
-    ], { stdio: 'inherit', shell: false })
+      '.',
+    ], { cwd: root, stdio: 'inherit', shell: false })
     tar.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`tar exit ${code}`)))
   })
 
   console.log('==> 上传代码包')
-  await uploadFile(conn, tmpTar, '/tmp/hongguoduanju-src.tgz')
-  fs.unlinkSync(tmpTar)
+  await uploadFile(conn, path.join(root, tarName), '/tmp/hongguoduanju-src.tgz')
+  fs.unlinkSync(path.join(root, tarName))
 
   await exec(conn, `
     mkdir -p ${APP_DIR} && cd ${APP_DIR} &&
@@ -327,13 +417,28 @@ async function pullFromServer(conn, { withStatic = false } = {}) {
   console.log('\n==> 拉取完成。请重启本地 backend 使配置生效。')
 }
 
+async function showcaseAlreadyOnline() {
+  if (process.env.INCLUDE_NEW_SHOWCASE !== '1' || process.env.FORCE_SHOWCASE_UPLOAD === '1') return false
+  const conn = await connect()
+  try {
+    const probe = await exec(conn, `if [ -f ${APP_DIR}/frontend/dist/enterprise-showcase/videos/ad.mp4 ]; then echo PRESENT; else echo MISSING; fi`)
+    return probe.stdout.includes('PRESENT')
+  } finally {
+    conn.end()
+  }
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2)
 
   // sync-frontend：先本地构建，再开 SSH，避免构建期间连接空闲超时
-  let frontendTar = null
-  if (cmd === 'sync-frontend') {
-    frontendTar = await buildFrontendDistTar()
+  let frontendBuilt = null
+  if (cmd === 'sync-frontend' || cmd === 'sync-frontend-full') {
+    if (await showcaseAlreadyOnline()) {
+      delete process.env.INCLUDE_NEW_SHOWCASE
+      console.log('==> 线上已有企业微短剧样片，本次不重传')
+    }
+    frontendBuilt = await buildFrontendDistTar({ full: wantFrontendFull(cmd) })
   }
 
   const conn = await connect()
@@ -391,9 +496,9 @@ async function main() {
         systemctl daemon-reload && systemctl enable hongguoduanju && systemctl restart hongguoduanju
       `)
       console.log('\n==> bootstrap 完成，请运行 publish 上传 .env 和数据库')
-    } else if (cmd === 'sync-frontend') {
-      await syncFrontendDist(conn, frontendTar)
-      frontendTar = null
+    } else if (cmd === 'sync-frontend' || cmd === 'sync-frontend-full') {
+      await syncFrontendDist(conn, frontendBuilt)
+      frontendBuilt = null
       await exec(conn, 'systemctl restart hongguoduanju')
     } else if (cmd === 'sync-backend-src') {
       await syncBackendSrc(conn)
@@ -402,12 +507,14 @@ async function main() {
       await syncCode(conn)
       await exec(conn, `systemctl restart hongguoduanju`)
     } else {
-      console.log('commands: exec | download | upload | upload-db | publish | pull | pull-env | pull-static | install | bootstrap | sync-code | sync-frontend | sync-backend-src | sync-video-posters')
+      console.log('commands: exec | download | upload | upload-db | publish | pull | pull-env | pull-static | install | bootstrap | sync-code | sync-frontend | sync-frontend-full | sync-backend-src | sync-video-posters')
+      console.log('  sync-frontend      默认轻量（保留线上 wedding/course/home-demos，不碰 data/static）')
+      console.log('  sync-frontend-full  完整 dist（改演示视频时用）；或 FRONTEND_FULL=1')
       process.exit(1)
     }
   } finally {
-    if (frontendTar) {
-      try { fs.unlinkSync(frontendTar) } catch { /* ignore */ }
+    if (frontendBuilt?.tarPath) {
+      try { fs.unlinkSync(frontendBuilt.tarPath) } catch { /* ignore */ }
     }
     conn.end()
   }

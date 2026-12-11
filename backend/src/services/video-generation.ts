@@ -10,6 +10,7 @@ import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuc
 import type { VideoContentRef } from '../utils/seedance-content.js'
 import { parseVideoContentRefs } from '../utils/seedance-content.js'
 import { validatePromptImageRefs, formatPromptImageRefIssues } from '../utils/video-content-refs.js'
+import { appendVideoStudioHideMark } from '../utils/video-studio-visibility.js'
 import { STUDIO_VIDEO_CLIP_SOURCE } from '../utils/studio-video-episode.js'
 import { isChengmengProvider, isChengmengBalanceError, CHENGMENG_VIDEO_MODELS } from '../constants/chengmeng.js'
 import { fetchChengmengUserBalance } from './chengmeng-client.js'
@@ -24,6 +25,8 @@ import {
   normalizeBlobdrawResolution,
   normalizeBlobdrawVideoModel,
 } from '../constants/blobdraw.js'
+import { isLingluProvider, lingluModelSpec } from '../constants/linglu.js'
+import { wrapLingluTaskId } from './adapters/linglu-video.js'
 import { prepareBlobdrawAssets } from './blobdraw-assets.js'
 import {
   isComfyH3Provider,
@@ -143,6 +146,12 @@ function formatVideoProviderError(status: number, errText: string, provider?: st
   if (status === 401 || code === 'AuthenticationError') {
     return formatVolcengineVideoError(message || 'API 认证失败', provider)
   }
+  if (provider === 'linglu' && (status === 402 || code === 'insufficient_balance')) {
+    return sanitizeUserFacingProviderError('insufficient_balance')
+  }
+  if (provider === 'linglu' && (status === 409 || code === 'config_release_unconfigured')) {
+    return '活动通道上游模型未开通或已下线，请更换模型或联系管理员'
+  }
   if (message) return formatVolcengineVideoError(message, provider)
 
   const snippet = errText.replace(/\s+/g, ' ').trim().slice(0, 240)
@@ -169,6 +178,8 @@ interface GenerateVideoParams {
   provider?: string
   aistarslabChannel?: string
   jimengSessionId?: string
+  /** 企业微短剧 / 婚礼微电影：锁在传入的通道4账号上，不因积分改分 */
+  jimengLockSession?: boolean
   xyqSessionId?: string
   cozeSessionId?: string
   funshionSessionId?: string
@@ -181,8 +192,8 @@ interface GenerateVideoParams {
   serverHoldSeconds?: number
   reuseGenerationId?: number
   isAdmin?: boolean
-  /** 可选业务标记（如 viral_remake），写入 style 字段供列表筛选 */
-  style?: string | null
+  /** 企业微短剧 / 婚礼微电影：不进生成视频列表，可与即梦 session 标记并存 */
+  studioHideMark?: 'enterprise_promo' | 'wedding_film' | null
   /** 可选封面/源片路径等，写入 image_url */
   imageUrl?: string | null
 }
@@ -308,7 +319,7 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       : useSparkHub
         ? normalizeSparkHubAspectRatio(rawAspect)
       : useBlobdraw
-        ? normalizeBlobdrawAspectRatio(rawAspect)
+        ? normalizeBlobdrawAspectRatio(rawAspect, storedModel)
       : useComfyH3
         ? normalizeComfyH3AspectRatio(rawAspect, defaultAspect)
       : useGeeknowGrok
@@ -364,21 +375,26 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       ? normalizeComfyH3Duration(params.duration)
     : (params.duration || 15)
 
-  const storedStyle = params.style != null && String(params.style).trim()
-    ? String(params.style).trim()
-    : useJimengWeb
-    ? (params.jimengSessionId ? `jimeng_session:${params.jimengSessionId}` : null)
-    : useXyqWeb
-      ? (params.xyqSessionId ? `xyq_key:${params.xyqSessionId}` : null)
-    : useCozeWeb
-      ? (params.cozeSessionId ? `coze_session:${params.cozeSessionId}` : null)
-    : useFunshionWeb
-      ? (params.funshionSessionId ? `funshion_session:${params.funshionSessionId}` : null)
-    : useXingyuemengWeb
-      ? (params.xingyuemengSessionId ? `xingyuemeng_session:${params.xingyuemengSessionId}` : null)
-    : useDoubaoTraining
-      ? (params.doubaoTrainingSessionId ? `doubao_training_session:${params.doubaoTrainingSessionId}` : null)
-      : (params.aistarslabChannel || null)
+  const storedStyle = appendVideoStudioHideMark(
+    params.style != null && String(params.style).trim()
+      ? String(params.style).trim()
+      : useJimengWeb
+        ? (params.jimengSessionId
+          ? `jimeng_session:${params.jimengSessionId}${params.jimengLockSession ? '|lock' : ''}`
+          : null)
+        : useXyqWeb
+          ? (params.xyqSessionId ? `xyq_key:${params.xyqSessionId}` : null)
+        : useCozeWeb
+          ? (params.cozeSessionId ? `coze_session:${params.cozeSessionId}` : null)
+        : useFunshionWeb
+          ? (params.funshionSessionId ? `funshion_session:${params.funshionSessionId}` : null)
+        : useXingyuemengWeb
+          ? (params.xingyuemengSessionId ? `xingyuemeng_session:${params.xingyuemengSessionId}` : null)
+        : useDoubaoTraining
+          ? (params.doubaoTrainingSessionId ? `doubao_training_session:${params.doubaoTrainingSessionId}` : null)
+          : (params.aistarslabChannel || null),
+    params.studioHideMark,
+  )
 
   const dedupChannelKey = storedStyle
     && /^(jimeng_session|xyq_key|coze_session|funshion_session|xingyuemeng_session|doubao_training_session):/.test(storedStyle)
@@ -402,6 +418,7 @@ export async function generateVideo(params: GenerateVideoParams): Promise<number
       referenceImageUrls: params.referenceImageUrls || null,
       contentRefs: params.contentRefs || null,
       channelKey: dedupChannelKey,
+      isAdmin: !!params.isAdmin,
     }) || null
   }
 
@@ -573,6 +590,8 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
     const useAigccc = isAigcccProvider(config.provider)
     const useSparkHub = isSparkHubProvider(config.provider)
     const useBlobdraw = isBlobdrawProvider(config.provider)
+    // 灵鹿要公网 http(s)，不能先压成 data: 再拼域名（会变成 host/data:image...）
+    const useLinglu = isLingluProvider(config.provider)
     const useGeeknowGrok = isGrokVideoModel(record.model || config.model)
       || config.provider === 'geeknow'
       || config.provider === 'qilingze'
@@ -583,7 +602,7 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       if (!url) return null
       return rewriteUrlsToSparkHubAssets([url], dramaId)[0] || url
     }
-    const resolvedImageUrl = useBlobdraw
+    const resolvedImageUrl = useBlobdraw || useLinglu
       ? (record.imageUrl || null)
       : useChengmeng || useAistarslab || useAigccc
       ? await resolveChengmengMediaUrl(record.imageUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
@@ -592,7 +611,7 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.imageUrl)
         : await normalizeVideoReferenceUrl(record.imageUrl)
-    const resolvedFirstFrameUrl = useBlobdraw
+    const resolvedFirstFrameUrl = useBlobdraw || useLinglu
       ? (record.firstFrameUrl || null)
       : useChengmeng || useAistarslab || useAigccc
       ? await resolveAigcccMediaUrl(record.firstFrameUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
@@ -601,7 +620,7 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.firstFrameUrl)
         : await normalizeVideoReferenceUrl(record.firstFrameUrl)
-    const resolvedLastFrameUrl = useBlobdraw
+    const resolvedLastFrameUrl = useBlobdraw || useLinglu
       ? (record.lastFrameUrl || null)
       : useChengmeng || useAistarslab || useAigccc
       ? await resolveAigcccMediaUrl(record.lastFrameUrl, (useAistarslab || useAigccc) ? dramaId : undefined)
@@ -610,7 +629,7 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrl(record.lastFrameUrl)
         : await normalizeVideoReferenceUrl(record.lastFrameUrl)
-    const resolvedReferenceImageUrls = useBlobdraw
+    const resolvedReferenceImageUrls = useBlobdraw || useLinglu
       ? (record.referenceImageUrls
         ? (() => {
             try {
@@ -628,7 +647,7 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
       : useGeeknowGrok
         ? await normalizeGrokReferenceUrls(record.referenceImageUrls)
         : await normalizeVideoReferenceUrls(record.referenceImageUrls, dramaId)
-    const resolvedContentRefs = useBlobdraw
+    const resolvedContentRefs = useBlobdraw || useLinglu
       ? parseVideoContentRefs(record.referencePayload)
       : useChengmeng
       ? await normalizeChengmengContentRefs(record.referencePayload)
@@ -763,7 +782,11 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
     } catch (parseErr: any) {
       throw new Error(parseErr?.message || String(parseErr))
     }
-    const { isAsync, taskId, videoUrl } = parsed
+    const { isAsync, videoUrl } = parsed
+    let taskId = parsed.taskId
+    if (isLingluProvider(config.provider)) {
+      taskId = wrapLingluTaskId(String(taskId || ''), lingluModelSpec(record.model).api)
+    }
 
     if (!isAsync && videoUrl) {
       logTaskProgress('VideoTask', 'sync-complete', { id, videoUrl })
@@ -846,66 +869,15 @@ async function processVideoGeneration(id: number, config: AIConfig, options?: { 
 }
 
 /**
- * 通道4 当前即梦上游账号积分耗尽时，把同一条任务改投通道10新（spark_hub）。
- * 不轮换其他通道4 Session。已扣本站积分不重扣。
+ * 已禁用：通道4 积分不足时禁止自动改投通道10。
+ * 保留函数签名以免旧调用报错；始终返回 false。
  */
 export async function failoverJimengVideoToSparkHub(id: number): Promise<boolean> {
-  const [record] = db.select().from(schema.videoGenerations)
-    .where(eq(schema.videoGenerations.id, id)).all()
-  if (!record) return false
-  if (record.taskId) return false
-  if (record.status === 'completed' || record.status === 'failed') return false
-  if (isSparkHubProvider(record.provider)) return false
-
-  const sparkConfig = findSparkHubVideoConfig()
-  if (!sparkConfig?.id) {
-    logTaskWarn('VideoTask', 'jimeng-spark-hub-failover-no-config', { id })
-    return false
-  }
-  try {
-    assertSparkHubApiKey(sparkConfig)
-  } catch (err: any) {
-    logTaskWarn('VideoTask', 'jimeng-spark-hub-failover-no-key', {
-      id,
-      error: String(err?.message || err),
-    })
-    return false
-  }
-
-  const sparkModel = normalizeSparkHubVideoModel(record.model)
-  const sparkAspect = normalizeSparkHubAspectRatio(record.aspectRatio)
-  const sparkDuration = normalizeSparkHubDuration(record.duration, sparkModel)
-  const sparkResolution = normalizeSparkHubResolution(record.resolution, sparkModel)
-
-  db.update(schema.videoGenerations)
-    .set({
-      provider: 'spark_hub',
-      configId: sparkConfig.id,
-      model: sparkModel,
-      aspectRatio: sparkAspect,
-      duration: sparkDuration,
-      resolution: sparkResolution,
-      updatedAt: now(),
-    })
-    .where(eq(schema.videoGenerations.id, id))
-    .run()
-
-  logTaskWarn('VideoTask', 'jimeng-failover-spark-hub', {
+  logTaskWarn('VideoTask', 'jimeng-failover-spark-hub-disabled', {
     id,
-    fromModel: record.model,
-    toModel: sparkModel,
-    configId: sparkConfig.id,
-    duration: sparkDuration,
-    resolution: sparkResolution,
+    hint: '通道4积分不足时不再自动切通道10，请在通道4启用号内处理',
   })
-
-  try {
-    await processVideoGeneration(id, sparkConfig, { allowChengmengFallback: false })
-  } catch (err: any) {
-    logTaskError('VideoTask', 'jimeng-spark-hub-failover', { id, error: err?.message || String(err) })
-    failVideoGeneration(id, err?.message || '通道10新提交失败')
-  }
-  return true
+  return false
 }
 
 function normalizeGrokReferencePathSync(value: string | null | undefined): string | null {
@@ -1268,7 +1240,7 @@ export async function cancelVideoTask(id: number, opts?: { userId?: number | nul
   return { ok: true as const, status: 'cancelled' as const }
 }
 
-async function downloadVideoWithRetry(videoUrl: string, attempts = 3): Promise<string> {
+async function downloadVideoWithRetry(videoUrl: string, attempts = 5): Promise<string> {
   let lastErr: unknown
   for (let i = 0; i < attempts; i++) {
     try {
@@ -1276,11 +1248,77 @@ async function downloadVideoWithRetry(videoUrl: string, attempts = 3): Promise<s
     } catch (err) {
       lastErr = err
       if (i < attempts - 1) {
-        await new Promise(resolve => setTimeout(resolve, 2000 * (i + 1)))
+        await new Promise(resolve => setTimeout(resolve, 2500 * (i + 1)))
       }
     }
   }
   throw lastErr
+}
+
+/** 落盘失败后异步补拉：先直接下，不行再 refresh 上游链重下 */
+function scheduleLocalVideoBackfill(id: number, reason: string) {
+  const delaysMs = [15_000, 60_000, 180_000]
+  void (async () => {
+    for (let i = 0; i < delaysMs.length; i++) {
+      await new Promise((r) => setTimeout(r, delaysMs[i]))
+      try {
+        const [row] = db.select().from(schema.videoGenerations)
+          .where(eq(schema.videoGenerations.id, id))
+          .all()
+        if (!row || row.deletedAt) return
+        if (String(row.localPath || '').startsWith('static/')) {
+          logTaskProgress('VideoTask', 'backfill-skip-has-local', { id, attempt: i + 1 })
+          return
+        }
+        const remote = String(row.videoUrl || '').trim()
+        if (/^https?:\/\//i.test(remote)) {
+          try {
+            const localPath = await downloadVideoWithRetry(remote)
+            db.update(schema.videoGenerations)
+              .set({ localPath, updatedAt: now() })
+              .where(eq(schema.videoGenerations.id, id))
+              .run()
+            if (row.storyboardId && shouldApplyVideoToStoryboard(row.storyboardId, id)) {
+              db.update(schema.storyboards)
+                .set({ videoUrl: localPath, updatedAt: now() })
+                .where(eq(schema.storyboards.id, row.storyboardId))
+                .run()
+            }
+            await trySyncStaticToOss(localPath, row.dramaId).catch(() => {})
+            await ensureVideoPoster(localPath).catch(() => {})
+            logTaskSuccess('VideoTask', 'backfill-downloaded', { id, attempt: i + 1, localPath, reason })
+            return
+          } catch (err: any) {
+            logTaskWarn('VideoTask', 'backfill-direct-failed', {
+              id,
+              attempt: i + 1,
+              error: err?.message || String(err),
+            })
+          }
+        }
+        try {
+          const refreshed = await refreshVideoFromProvider(id)
+          if (String(refreshed?.localPath || '').startsWith('static/')) {
+            logTaskSuccess('VideoTask', 'backfill-via-refresh', { id, attempt: i + 1, reason })
+            return
+          }
+        } catch (err: any) {
+          logTaskWarn('VideoTask', 'backfill-refresh-failed', {
+            id,
+            attempt: i + 1,
+            error: err?.message || String(err),
+          })
+        }
+      } catch (err: any) {
+        logTaskWarn('VideoTask', 'backfill-error', {
+          id,
+          attempt: i + 1,
+          error: err?.message || String(err),
+        })
+      }
+    }
+    logTaskWarn('VideoTask', 'backfill-exhausted', { id, reason })
+  })()
 }
 
 function shouldApplyVideoToStoryboard(storyboardId: number, generationId: number): boolean {
@@ -1293,7 +1331,21 @@ function shouldApplyVideoToStoryboard(storyboardId: number, generationId: number
   return generationId >= latestId
 }
 
+const videoCompleteInflight = new Map<number, Promise<void>>()
+
 export async function handleVideoComplete(id: number, videoUrl: string, duration: number | null | undefined, storyboardId?: number | null) {
+  const existing = videoCompleteInflight.get(id)
+  if (existing) return existing
+  const job = handleVideoCompleteBody(id, videoUrl, duration, storyboardId)
+  videoCompleteInflight.set(id, job)
+  try {
+    await job
+  } finally {
+    if (videoCompleteInflight.get(id) === job) videoCompleteInflight.delete(id)
+  }
+}
+
+async function handleVideoCompleteBody(id: number, videoUrl: string, duration: number | null | undefined, storyboardId?: number | null) {
   const ts = now()
   let sbId = storyboardId ?? null
   if (!sbId) {
@@ -1305,17 +1357,27 @@ export async function handleVideoComplete(id: number, videoUrl: string, duration
   }
   const applyToStoryboard = sbId ? shouldApplyVideoToStoryboard(sbId, id) : false
 
-  // 先写入远程 URL 并标记完成，避免下载耗时导致前端轮询超时仍显示「生成中」
+  const [alreadyLocal] = db.select({ localPath: schema.videoGenerations.localPath })
+    .from(schema.videoGenerations)
+    .where(eq(schema.videoGenerations.id, id))
+    .all()
+  const savedPath = String(alreadyLocal?.localPath || '')
+  if (savedPath.startsWith('static/')) {
+    if (sbId && applyToStoryboard) {
+      db.update(schema.storyboards)
+        .set({ videoUrl: savedPath, duration: duration || undefined, updatedAt: ts })
+        .where(eq(schema.storyboards.id, sbId))
+        .run()
+    }
+    logTaskProgress('VideoTask', 'complete-skip-has-local', { id, localPath: savedPath, storyboardId: sbId })
+    return
+  }
+
+  // 库内先标完成，页面在本站文件落地前仍显示生成中（上游链不下发）
   db.update(schema.videoGenerations)
     .set({ videoUrl, status: 'completed', completedAt: ts, updatedAt: ts })
     .where(eq(schema.videoGenerations.id, id))
     .run()
-  if (sbId && applyToStoryboard) {
-    db.update(schema.storyboards)
-      .set({ videoUrl, duration: duration || undefined, updatedAt: ts })
-      .where(eq(schema.storyboards.id, sbId))
-      .run()
-  }
   logTaskProgress('VideoTask', 'remote-ready', {
     id,
     videoUrl: redactUrl(videoUrl),
@@ -1327,6 +1389,8 @@ export async function handleVideoComplete(id: number, videoUrl: string, duration
     const [videoMeta] = db.select({
       provider: schema.videoGenerations.provider,
       dramaId: schema.videoGenerations.dramaId,
+      style: schema.videoGenerations.style,
+      imageUrl: schema.videoGenerations.imageUrl,
     })
       .from(schema.videoGenerations)
       .where(eq(schema.videoGenerations.id, id))
@@ -1334,6 +1398,17 @@ export async function handleVideoComplete(id: number, videoUrl: string, duration
     let localPath = await downloadVideoWithRetry(videoUrl)
     if (videoMeta?.provider === 'doubao_training') {
       localPath = await applyTrainingVideoOverlay(localPath)
+    }
+    if (String(videoMeta?.style || '') === 'viral_remake' && videoMeta?.imageUrl) {
+      try {
+        const { muxAudioFromSource } = await import('../utils/mux-video-audio.js')
+        localPath = await muxAudioFromSource(localPath, videoMeta.imageUrl)
+      } catch (muxErr: any) {
+        logTaskWarn('VideoTask', 'remake-mux-audio-failed', {
+          id,
+          error: muxErr?.message || String(muxErr),
+        })
+      }
     }
     db.update(schema.videoGenerations)
       .set({ localPath, updatedAt: now() })
@@ -1353,8 +1428,14 @@ export async function handleVideoComplete(id: number, videoUrl: string, duration
       id,
       storyboardId: sbId,
       error: err?.message || String(err),
-      hint: '已保留远程 videoUrl，页面可播放外链',
+      hint: '已保留远程 videoUrl；将异步补拉 local_path',
     })
+    void import('./ops-notify.js').then(({ notifyStorageFail }) => notifyStorageFail({
+      title: '视频落盘失败',
+      body: `video#${id} · ${err?.message || String(err)}`,
+      fingerprint: `storage-video|${id}|${String(err?.message || '').slice(0, 60)}`,
+    })).catch(() => {})
+    scheduleLocalVideoBackfill(id, err?.message || String(err))
   }
 }
 

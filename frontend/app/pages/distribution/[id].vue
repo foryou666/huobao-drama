@@ -1,4 +1,5 @@
 <template>
+  <DistributionDesk>
   <div class="dist-page">
     <header class="dist-head">
       <div>
@@ -202,6 +203,7 @@
       </section>
     </form>
   </div>
+  </DistributionDesk>
 </template>
 
 <script setup>

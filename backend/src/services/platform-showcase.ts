@@ -125,7 +125,13 @@ export function listImageShowcase(opts: { limit?: number; offset?: number } = {}
 
   const where = and(
     eq(schema.imageGenerations.status, 'completed'),
-    or(isNull(schema.imageGenerations.provider), ne(schema.imageGenerations.provider, 'comfy_qwen')),
+    or(
+      isNull(schema.imageGenerations.provider),
+      and(
+        ne(schema.imageGenerations.provider, 'comfy_qwen'),
+        ne(schema.imageGenerations.provider, 'comfy_minimax'),
+      ),
+    ),
     or(
       isNull(schema.imageGenerations.storyboardId),
       eq(schema.imageGenerations.imageType, 'studio'),

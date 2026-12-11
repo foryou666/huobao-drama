@@ -1,0 +1,33 @@
+.small-hero {
+  padding: 36rpx 32rpx;
+}
+
+.package-card {
+  padding: 28rpx 32rpx;
+}
+
+.package-card.first {
+  border: 2rpx solid #8B5E3C;
+}
+
+.price {
+  color: #8B5E3C;
+  display: flex;
+  align-items: baseline;
+}
+
+.price-unit {
+  font-size: 28rpx;
+  margin-right: 4rpx;
+}
+
+.price-num {
+  font-size: 52rpx;
+  font-weight: 700;
+}
+
+.buy-btn {
+  margin-top: 16rpx;
+  font-size: 30rpx;
+  padding: 12rpx 24rpx;
+}

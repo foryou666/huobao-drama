@@ -14,11 +14,14 @@ import {
   type BlobdrawVideoModel,
 } from './blobdraw.js'
 import {
-  SPARK_HUB_VIDEO_MODELS,
-  normalizeSparkHubVideoModel,
-  sparkHubVideoModelLabel,
-  type SparkHubVideoModel,
-} from './spark-hub.js'
+  LINGLU_ENABLED_VIDEO_MODELS,
+  LINGLU_RETIRED_VIDEO_MODELS,
+  LINGLU_VIDEO_MODELS,
+  isLingluVideoModel,
+  lingluVideoModelLabel,
+  normalizeLingluVideoModel,
+  type LingluVideoModel,
+} from './linglu.js'
 
 export const SPECIAL_OFFER_2_CREDIT_ACTION = 'video.generate.special2' as const
 export const SPECIAL_OFFER_2_STYLE = 'offer:special2'
@@ -28,15 +31,26 @@ export const SPECIAL_OFFER_2_CHANNEL_LABEL = '特价通道2'
 export const SPECIAL_OFFER_HOLD_MAX_MINUTES = 180
 export const SPECIAL_OFFER_DAILY_LIMIT_MAX = 100
 
-export const SPECIAL_OFFER_MODEL_CHOICES: ReadonlyArray<{ id: SparkHubVideoModel, label: string }> = [
-  { id: SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST, label: 'S 2.0 Fast' },
-  { id: SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_5, label: 'S 2.5' },
-  { id: SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0, label: 'S 2.0' },
+export const SPECIAL_OFFER_MODEL_CHOICES: ReadonlyArray<{ id: LingluVideoModel, label: string }> = [
+  { id: LINGLU_VIDEO_MODELS.SEEDANCE_2_0_FAST, label: 'S 2.0 Fast 按条' },
+  { id: LINGLU_VIDEO_MODELS.SEEDANCE_2_0, label: 'S 2.0 按条' },
+  { id: LINGLU_VIDEO_MODELS.SEEDANCE_2_5_FLASH, label: 'S 2.5 F 按条' },
+  { id: LINGLU_VIDEO_MODELS.MINIMAX_H3_PER_VIDEO, label: 'minimax-h3按条' },
+  { id: LINGLU_VIDEO_MODELS.MINIMAX_H3, label: 'minimax-h3' },
+  { id: LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU, label: 'minimax-h3 wudou' },
+  { id: LINGLU_VIDEO_MODELS.WAN_3, label: 'wan-3' },
 ]
 
-/** 特价通道固定 480p，不向用户提供清晰度选择 */
-export const SPECIAL_OFFER_FORCED_RESOLUTION = '480p'
-export const SPECIAL_OFFER_RESOLUTION_CHOICES = [SPECIAL_OFFER_FORCED_RESOLUTION] as const
+/** 存量策略里自动补上的新型号（避免已保存名单挡住新 SKU；已下线型号勿再 append） */
+const SPECIAL_OFFER_AUTO_APPEND_MODELS: readonly LingluVideoModel[] = [
+  LINGLU_VIDEO_MODELS.MINIMAX_H3_PER_VIDEO,
+  LINGLU_VIDEO_MODELS.MINIMAX_H3,
+  LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU,
+  LINGLU_VIDEO_MODELS.WAN_3,
+]
+
+/** 清晰度由型号决定，这里只留给旧接口字段 */
+export const SPECIAL_OFFER_RESOLUTION_CHOICES = ['480p', '720p', '768p', '1080p', '2k', '4k'] as const
 
 /** 通道11 仍在售、且上游成本已知的型号 */
 export const SPECIAL_OFFER_2_MODEL_CHOICES: ReadonlyArray<{
@@ -70,7 +84,7 @@ export type SpecialOfferPolicy = {
   exhausted_message: string
   /** 第 1 条、第 2 条、第 3 条及以后：提交上游前额外等待的分钟数 */
   hold_minutes: number[]
-  models: SparkHubVideoModel[]
+  models: LingluVideoModel[]
   resolutions: string[]
   special2_enabled: boolean
   /** 相对上游成本的加价百分比，10 = 成本 × 1.10 */
@@ -84,11 +98,15 @@ export const DEFAULT_SPECIAL_OFFER_POLICY: SpecialOfferPolicy = {
   exhausted_message: '通道资源紧张，明天再试',
   hold_minutes: [0, 10, 20],
   models: [
-    SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST,
-    SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0,
-    SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_5,
+    LINGLU_VIDEO_MODELS.SEEDANCE_2_0_FAST,
+    LINGLU_VIDEO_MODELS.SEEDANCE_2_0,
+    LINGLU_VIDEO_MODELS.SEEDANCE_2_5_FLASH,
+    LINGLU_VIDEO_MODELS.MINIMAX_H3_PER_VIDEO,
+    LINGLU_VIDEO_MODELS.MINIMAX_H3,
+    LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU,
+    LINGLU_VIDEO_MODELS.WAN_3,
   ],
-  resolutions: [SPECIAL_OFFER_FORCED_RESOLUTION],
+  resolutions: ['480p', '720p', '768p', '1080p', '2k', '4k'],
   special2_enabled: true,
   special2_markup_percent: 10,
   special2_models: [
@@ -115,10 +133,26 @@ export function sanitizeSpecialOfferPolicy(raw: unknown): SpecialOfferPolicy {
   const hold = holdSrc
     .slice(0, 6)
     .map(item => clampInt(item, 0, SPECIAL_OFFER_HOLD_MAX_MINUTES, 0))
+  const retired = new Set<string>(LINGLU_RETIRED_VIDEO_MODELS)
+  const enabledSet = new Set<string>(LINGLU_ENABLED_VIDEO_MODELS)
   const models = (Array.isArray(src.models) ? src.models : base.models)
-    .map(item => String(item || '').trim())
-    .filter((id, index, arr): id is SparkHubVideoModel => SPECIAL_MODEL_IDS.has(id) && arr.indexOf(id) === index)
-  const resolutions = [SPECIAL_OFFER_FORCED_RESOLUTION]
+    .map(item => {
+      const raw = String(item || '').trim()
+      if (!raw || !isLingluVideoModel(raw)) return ''
+      return normalizeLingluVideoModel(raw)
+    })
+    .filter((id, index, arr): id is LingluVideoModel =>
+      !!id
+      && SPECIAL_MODEL_IDS.has(id)
+      && enabledSet.has(id)
+      && !retired.has(id)
+      && arr.indexOf(id) === index)
+  for (const id of SPECIAL_OFFER_AUTO_APPEND_MODELS) {
+    if (SPECIAL_MODEL_IDS.has(id) && enabledSet.has(id) && !retired.has(id) && !models.includes(id)) {
+      models.push(id)
+    }
+  }
+  const resolutions = [...SPECIAL_OFFER_RESOLUTION_CHOICES]
   const special2Models = (Array.isArray(src.special2_models) ? src.special2_models : base.special2_models)
     .map(item => String(item || '').trim())
     .filter((id, index, arr): id is BlobdrawVideoModel => SPECIAL2_MODEL_IDS.has(id) && arr.indexOf(id) === index)
@@ -146,8 +180,9 @@ export function holdSecondsForUsageIndex(index: number, holdMinutes: readonly nu
 }
 
 export function isSpecialOfferModelAllowed(model: string | null | undefined, policy: SpecialOfferPolicy): boolean {
-  const id = normalizeSparkHubVideoModel(model)
-  return policy.models.includes(id)
+  const raw = String(model || '').trim()
+  if (!isLingluVideoModel(raw)) return false
+  return policy.models.includes(normalizeLingluVideoModel(raw))
 }
 
 export function isSpecialOffer2ModelAllowed(model: string | null | undefined, policy: SpecialOfferPolicy): boolean {
@@ -189,7 +224,7 @@ export function specialOffer2PerSecondRate(model: string | null | undefined, mar
 }
 
 export function specialOfferModelLabel(model: string): string {
-  return sparkHubVideoModelLabel(model)
+  return lingluVideoModelLabel(model)
 }
 
 export function specialOffer2DurationSpec(model: string) {

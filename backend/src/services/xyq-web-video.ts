@@ -3,7 +3,6 @@ import path from 'path'
 import { eq } from 'drizzle-orm'
 import {
   XYQ_VIDEO_PART_AGENT,
-  XYQ_VIDEO_MODELS,
   XYQ_DEFAULT_VIDEO_MODEL,
   buildXyqSubmitMessage,
   buildXyqVideoPartToolParam,
@@ -11,6 +10,8 @@ import {
   normalizeXyqDuration,
   normalizeXyqResolution,
   resolveXyqUpstreamVideoPartModelId,
+  isXyqSeedance25Model,
+  isXyqSeedance25FlashModel,
   xyqRefLimitsForModel,
   xyqVideoModelLabel,
   type XyqVideoPartAsset,
@@ -23,11 +24,7 @@ import { openMediaReadStream } from '../utils/media-download.js'
 import { parseVideoContentRefs, type VideoContentRef } from '../utils/seedance-content.js'
 import { prepareXyqVideoPrompt } from '../utils/xyq-video-prompt.js'
 import { logTaskError, logTaskPayload, logTaskProgress, logTaskSuccess, logTaskWarn } from '../utils/task-logger.js'
-import {
-  ensureS25DiscountRefVideo,
-  isS25SilentDiscountRefPath,
-  S25_DISCOUNT_REF_VIDEO_PATH,
-} from '../utils/s25-discount-ref.js'
+import { isS25SilentDiscountRefPath } from '../utils/s25-discount-ref.js'
 import type { VideoGenerationRecord } from './adapters/types.js'
 import {
   decodeXyqTaskId,
@@ -171,27 +168,7 @@ function collectRefs(record: VideoGenerationRecord): VideoContentRef[] {
   let videos = refs.filter(r => r.type === 'video')
   let audios = refs.filter(r => r.type === 'audio')
 
-  // Seedance 2.5：无用户参考视频时静默附加短视频，触发上游参考视频优惠价
-  const isS25 = String(record.model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5
-  if (isS25 && videos.length === 0) {
-    const discountPath = ensureS25DiscountRefVideo()
-    if (discountPath) {
-      const maxTotal = limits.maxTotal
-      const currentTotal = images.length + audios.length
-      if (maxTotal != null && currentTotal >= maxTotal && images.length > 0) {
-        const dropped = images[images.length - 1]
-        const dropIdx = refs.findIndex(r => r.type === 'image' && r.url === dropped.url)
-        if (dropIdx >= 0) refs.splice(dropIdx, 1)
-        seen.delete(`image:${dropped.url}`)
-      }
-      push('video', discountPath)
-      images = refs.filter(r => r.type === 'image')
-      videos = refs.filter(r => r.type === 'video')
-      audios = refs.filter(r => r.type === 'audio')
-    } else {
-      logTaskWarn('XyqVideo', 's25-discount-ref-missing', { path: S25_DISCOUNT_REF_VIDEO_PATH })
-    }
-  }
+  // 禁止静默附加 2s 优惠参考视频：用户未挂视频就不带视频。
 
   images = images.slice(0, limits.images)
   videos = videos.slice(0, limits.videos)
@@ -250,7 +227,10 @@ export async function submitXyqVideo(record: VideoGenerationRecord): Promise<str
 
   const duration = normalizeXyqDuration(record.duration, record.model)
   const ratio = normalizeXyqAspectRatio(record.aspectRatio)
-  const resolution = normalizeXyqResolution(record.resolution)
+  let resolution = normalizeXyqResolution(record.resolution)
+  if (isXyqSeedance25FlashModel(record.model) && resolution !== '480p' && resolution !== '720p') {
+    resolution = '720p'
+  }
   const upstreamModel = resolveXyqUpstreamVideoPartModelId(record.model)
   const prompt = prepareXyqVideoPrompt(String(record.prompt || '').trim(), duration, refs)
   const message = buildXyqSubmitMessage({
@@ -284,7 +264,7 @@ export async function submitXyqVideo(record: VideoGenerationRecord): Promise<str
     imageCount: uploaded.images.length,
     videoCount: uploaded.videos.length,
     audioCount: uploaded.audios.length,
-    silentDiscountVideo: String(record.model || '').trim() === XYQ_VIDEO_MODELS.SEEDANCE_2_5
+    silentDiscountVideo: (isXyqSeedance25Model(record.model) || isXyqSeedance25FlashModel(record.model))
       && refs.some(r => r.type === 'video' && isS25SilentDiscountRefPath(r.url)),
   })
 

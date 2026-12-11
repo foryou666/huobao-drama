@@ -8,35 +8,43 @@ import {
   prepareViralRemake,
   prepareViralRemakeFromLocal,
   prepareViralRemakeFromMediaUrl,
+  resolveViralRemakeShare,
   ensureRemakeClipWithinLimit,
   SHORT_REMAKE_MAX_SEC,
+  MID_REMAKE_MAX_SEC,
+  NEAR_MID_REMAKE_MAX_SEC,
   SEGMENT_MAX_SEC,
+  classifyRemakePipeline,
+  snapRemakeTargetDuration,
   buildRemakeContentRefs,
-  REMAKE_MODEL,
-  REMAKE_RESOLUTION,
+  ensureRemakeRefNoBurntSubtitles,
   REMAKE_ASPECT,
+  REMAKE_MODEL,
   REMAKE_STYLE,
   REMAKE_SURCHARGE_YUAN,
   REMAKE_YUAN_PER_SEC,
   resolveViralRemakeCreditCost,
   remakeSurchargeCredits,
 } from '../services/viral-remake.js'
+import {
+  assertRemakeUpstreamReady,
+  enforceRemakeModelForPipeline,
+  getRemakeUpstreamOptions,
+  normalizeRemakeDuration,
+  remakeHangMaxSecForModel,
+  resolveRemakeChoice,
+} from '../services/remake-upstream.js'
 import { generateVideo } from '../services/video-generation.js'
 import { tryChargeUser, tryRefundCharge } from '../utils/credit-charge.js'
-import {
-  findSparkHubVideoConfigRow,
-  assertSparkHubApiKey,
-  resolveSparkHubCreditAction,
-} from '../utils/spark-hub-video-options.js'
-import { getConfigById } from '../services/ai.js'
-import { normalizeSparkHubDuration } from '../constants/spark-hub.js'
 import { CREDITS_PER_YUAN, CREDIT_ACTIONS } from '../constants/credit-actions.js'
-import { findRecentUserVideoSubmit } from '../utils/video-submit-dedup.js'
+import {
+  findRecentUserVideoSubmit,
+  videoSubmitIntervalMs,
+} from '../utils/video-submit-dedup.js'
 import {
   VIRAL_REMAKE_COURSE_PACKS,
   getViralRemakeCoursePack,
 } from '../data/viral-remake-course-packs.js'
-
 const app = new Hono<{ Variables: AuthVariables }>()
 
 function publicRemakeError(err: unknown): string {
@@ -49,11 +57,13 @@ function publicRemakeError(err: unknown): string {
     .replace(/API Key|SHANGHAIOPC|BLOBDRAW/gi, '')
     .replace(/解析|下载|转存|分段/g, '处理')
     .replace(/通道\s*\d+|spark[_\s-]?hub/gi, '服务')
-  if (/未配置|无效|余额不足|密钥/.test(msg)) {
+  if (/未配置|无效|余额不足|密钥|上游.*积分不足|服务账户余额不足/.test(msg)) {
     return '服务暂不可用，请稍后重试'
   }
   if (/图集/.test(msg)) return '该链接不是视频，请换一条视频链接'
-  if (/积分不足/.test(msg)) return msg
+  // 仅保留本站积分提示；上游积分/余额类一律不透出
+  if (/^积分不足：本次需要\s+\d+\s+积分/.test(msg) || /^本站积分不足：/.test(msg)) return msg
+  if (/积分不足|余额不足|额度不足/.test(msg)) return '处理失败，请稍后重试'
   return msg.trim() || '处理失败，请换一条链接重试'
 }
 
@@ -85,20 +95,35 @@ function extractSourceVideoUrl(row: typeof schema.videoGenerations.$inferSelect)
   }
 }
 
-app.get('/meta', (c) => success(c, {
-  short_max_sec: SHORT_REMAKE_MAX_SEC,
-  segment_max_sec: SEGMENT_MAX_SEC,
-  yuan_per_sec: REMAKE_YUAN_PER_SEC,
-  surcharge_yuan: REMAKE_SURCHARGE_YUAN,
-  surcharge_credits: remakeSurchargeCredits(),
-  credits_per_yuan: CREDITS_PER_YUAN,
-  /** 5s 参考价：5×100 + 1000 = 1500 */
-  sample_cost: resolveViralRemakeCreditCost(5),
-  modes: [
-    { id: 'link', label: '抖音链接' },
-    { id: 'upload', label: '上传视频' },
-  ],
-}))
+app.get('/meta', (c) => {
+  const upstream = getRemakeUpstreamOptions()
+  return success(c, {
+    short_max_sec: SHORT_REMAKE_MAX_SEC,
+    mid_max_sec: MID_REMAKE_MAX_SEC,
+    near_mid_max_sec: NEAR_MID_REMAKE_MAX_SEC,
+    segment_max_sec: SEGMENT_MAX_SEC,
+    yuan_per_sec: REMAKE_YUAN_PER_SEC,
+    surcharge_yuan: REMAKE_SURCHARGE_YUAN,
+    surcharge_credits: remakeSurchargeCredits(),
+    credits_per_yuan: CREDITS_PER_YUAN,
+    /** 5s 参考价：5×100 + 1000 = 1500 */
+    sample_cost: resolveViralRemakeCreditCost(5),
+    modes: [
+      { id: 'link', label: '抖音链接' },
+      { id: 'upload', label: '上传视频' },
+    ],
+    upstream,
+    default_model: upstream.default_model,
+    default_resolution: upstream.default_resolution,
+    pipelines: {
+      mid_ref: { max_sec: MID_REMAKE_MAX_SEC, hint: 'S 2.5 Flash · 480p 单段挂参' },
+      long_prompt: {
+        min_sec: MID_REMAKE_MAX_SEC,
+        hint: '本机多段≤30s + Flash·480p，成功后剪映拼接',
+      },
+    },
+  })
+})
 
 /** 训练营练习包列表 */
 app.get('/course-packs', (c) => {
@@ -223,6 +248,28 @@ app.get('/feed', (c) => {
 })
 
 /**
+ * POST /viral-remake/resolve
+ * 仅解析抖音分享链 → 无水印直链（不下片）。供 WorkBuddy 本机下载。
+ * body: { url: string }
+ */
+app.post('/resolve', async (c) => {
+  getAuthUser(c)
+  let body: { url?: string }
+  try {
+    body = await c.req.json()
+  } catch {
+    return badRequest(c, '无效的 JSON')
+  }
+  try {
+    const result = await resolveViralRemakeShare(String(body?.url || '').trim())
+    return success(c, result)
+  } catch (e: unknown) {
+    console.error('[viral-remake/resolve]', e)
+    return badRequest(c, publicRemakeError(e))
+  }
+})
+
+/**
  * POST /viral-remake/prepare
  * body: { url?: string, video_path?: string, media_url?: string, title?: string }
  */
@@ -263,7 +310,8 @@ app.post('/prepare', async (c) => {
 })
 
 /**
- * POST /viral-remake/generate — 通道10 Seedance 2.0 Fast；扣费=1秒1元 + 10元服务费
+ * POST /viral-remake/generate — 固定 S 2.5 Flash · 480p；单段≤30s
+ * 扣费=1秒1元 + 10元服务费（固定）
  */
 app.post('/generate', async (c) => {
   let body: {
@@ -272,6 +320,10 @@ app.post('/generate', async (c) => {
     image_labels?: string[]
     user_note?: string
     duration_sec?: number
+    model?: string
+    resolution?: string
+    /** 原片超过模型挂参上限时是否允许截断；默认 false */
+    allow_trim?: boolean | number | string
   }
   try {
     body = await c.req.json()
@@ -286,30 +338,73 @@ app.post('/generate', async (c) => {
   const imageLabels = Array.isArray(body?.image_labels)
     ? body.image_labels.map((s) => String(s || '').trim().slice(0, 40))
     : []
-  const userNote = String(body?.user_note || '').trim().slice(0, 800)
+  // 须与 buildRemakePrompt 一致：MCP/会话会把完整【逐镜锁定】剧本放进 user_note（上限 6000）
+  const userNote = String(body?.user_note || '').trim().slice(0, 6000)
 
-  let videoPath = rawVideoPath
-  let duration = normalizeSparkHubDuration(
-    Math.round(Number(body?.duration_sec) || 10),
-    REMAKE_MODEL,
-  )
+  let choice: ReturnType<typeof resolveRemakeChoice>
   try {
-    const ensured = await ensureRemakeClipWithinLimit(
-      rawVideoPath.startsWith('static/') ? rawVideoPath : `static/${rawVideoPath}`,
-    )
-    videoPath = ensured.path
-    // 以实际片段时长为准，且不超过挂参考视频上限 15s
-    duration = normalizeSparkHubDuration(
-      Math.min(
-        SHORT_REMAKE_MAX_SEC,
-        Math.round(ensured.duration_sec) || Math.round(Number(body?.duration_sec) || 10),
-      ),
-      REMAKE_MODEL,
-    )
+    choice = resolveRemakeChoice(body?.model, body?.resolution)
+    assertRemakeUpstreamReady(choice)
   } catch (e: unknown) {
     return badRequest(c, publicRemakeError(e))
   }
 
+  let videoPath = rawVideoPath
+  let originalSourcePath = rawVideoPath.startsWith('static/')
+    ? rawVideoPath
+    : `static/${rawVideoPath}`
+  let hangMax = remakeHangMaxSecForModel(choice.model)
+  let duration = normalizeRemakeDuration(
+    Math.round(Number(body?.duration_sec) || 10),
+    choice.model,
+  )
+  try {
+    const ensured = await ensureRemakeClipWithinLimit(
+      rawVideoPath.startsWith('static/') ? rawVideoPath : `static/${rawVideoPath}`,
+      hangMax,
+    )
+    originalSourcePath = ensured.source_path || originalSourcePath
+    videoPath = ensured.path
+    const allowTrim = body?.allow_trim === true || body?.allow_trim === 1 || body?.allow_trim === '1'
+    const sourceDur = Number(ensured.source_duration_sec) || 0
+    // 复刻硬锁 Flash·480p；单段≤30s。超长应本机多段，勿靠服务器静默截断
+    const sourceForSnap = Number(ensured.source_duration_sec) || Number(ensured.duration_sec) || 10
+    const pipeline = classifyRemakePipeline(sourceForSnap)
+    choice = resolveRemakeChoice(
+      enforceRemakeModelForPipeline(pipeline, choice.model),
+      '480p',
+    )
+    hangMax = remakeHangMaxSecForModel(choice.model)
+    if (ensured.trimmed && !allowTrim && sourceDur > MID_REMAKE_MAX_SEC + 0.05) {
+      return badRequest(
+        c,
+        `原片约 ${Math.round(sourceDur)} 秒，超过单段上限 ${MID_REMAKE_MAX_SEC} 秒。请本机裁成多段（每段≤${MID_REMAKE_MAX_SEC}s）逐段复刻，完成后用剪映拼接；若只要前 ${MID_REMAKE_MAX_SEC} 秒请传 allow_trim=true。`,
+      )
+    }
+    const snapped = snapRemakeTargetDuration(
+      Math.min(sourceForSnap, ensured.duration_sec || sourceForSnap),
+      pipeline,
+    )
+    duration = normalizeRemakeDuration(
+      Math.min(hangMax, snapped, Math.round(ensured.duration_sec) || snapped),
+      choice.model,
+    )
+    if (pipeline === 'mid_ref' && Number(ensured.duration_sec) >= 25) {
+      duration = normalizeRemakeDuration(MID_REMAKE_MAX_SEC, choice.model)
+    }
+  } catch (e: unknown) {
+    return badRequest(c, publicRemakeError(e))
+  }
+
+  // 挂参前抹底部烧录字幕（保留原声）；作品流原片仍用 originalSourcePath
+  try {
+    const nosub = await ensureRemakeRefNoBurntSubtitles(videoPath)
+    if (nosub.blurred && nosub.path) videoPath = nosub.path
+  } catch {
+    /* 模糊失败则仍挂原片，靠 prompt 无字幕锁兜底 */
+  }
+
+  // 对白以调用方传入的 user_note/script 为准（MCP=WorkBuddy 本机听写原片）；服务端不跑百炼 ASR
   let built: ReturnType<typeof buildRemakeContentRefs>
   try {
     built = buildRemakeContentRefs(videoPath, imagePaths, {
@@ -320,47 +415,39 @@ app.post('/generate', async (c) => {
     return badRequest(c, publicRemakeError(e))
   }
 
-  const row = findSparkHubVideoConfigRow()
-  if (!row) return badRequest(c, '服务暂不可用，请稍后重试')
-  const config = getConfigById(row.id, { includeInactive: true })
-  try {
-    assertSparkHubApiKey(config)
-  } catch (e: unknown) {
-    return badRequest(c, publicRemakeError(e))
-  }
-
   const authUser = getAuthUser(c)
-  const recent = findRecentUserVideoSubmit(authUser.id)
+  const intervalMs = videoSubmitIntervalMs(authUser.role === 'admin')
+  const recent = findRecentUserVideoSubmit(authUser.id, intervalMs)
   if (recent) {
     const retryAfterSec = Math.max(
       1,
-      Math.ceil((Date.parse(recent.createdAt) + 60_000 - Date.now()) / 1000) || 60,
+      Math.ceil((Date.parse(recent.createdAt) + intervalMs - Date.now()) / 1000)
+        || Math.ceil(intervalMs / 1000),
     )
     return badRequest(c, `提交过于频繁，请 ${retryAfterSec} 秒后再试`)
   }
 
-  // 扣费 = 1秒1元等值积分 + 10元服务费（固定，不打折）
+  // 扣费 = 1秒1元等值积分 + 10元服务费（固定，不打折）；流水对外只显示「视频复刻」
   const cost = resolveViralRemakeCreditCost(duration)
   const flatCost = cost.total_credits
-  const chargeAction = resolveSparkHubCreditAction(REMAKE_MODEL) || CREDIT_ACTIONS.VIDEO_GENERATE_SPARK_HUB_SEEDANCE_2_0_FAST
+  const chargeAction = CREDIT_ACTIONS.VIRAL_REMAKE
   const chargeContext: Record<string, unknown> = {
-    summary: '一键复刻视频',
+    summary: '视频复刻',
     quantity: 1,
     resourceType: 'viral_remake',
     flatCost,
     metadata: {
-      provider: 'spark_hub',
-      model: REMAKE_MODEL,
-      resolution: REMAKE_RESOLUTION,
       billed_seconds: duration,
       billing_unit: 'yuan_per_sec_plus_surcharge',
       yuan_per_sec: REMAKE_YUAN_PER_SEC,
       has_reference_video: true,
       viral_remake: true,
-      channel: 10,
       video_credits: cost.video_credits,
       surcharge_yuan: REMAKE_SURCHARGE_YUAN,
       surcharge_credits: cost.surcharge_credits,
+      remake_channel: choice.channel_id,
+      remake_model: choice.model,
+      remake_resolution: choice.resolution,
     },
   }
 
@@ -368,19 +455,25 @@ app.post('/generate', async (c) => {
   if (billed.error) return billed.error
 
   try {
-    const sourcePath = videoPath.startsWith('static/')
+    // 挂给上游的是静音参考片（避免版权配乐拦截）；作品流「原片」仍用带声音的源片
+    const silentPath = videoPath.startsWith('static/')
       ? videoPath
       : `static/${videoPath.replace(/^static\//, '')}`
+    const originalPath = String(originalSourcePath || silentPath).replace(/^\/+/, '')
+    const sourcePath = originalPath.startsWith('static/')
+      ? originalPath
+      : `static/${originalPath}`
     const id = await generateVideo({
       prompt: built.prompt,
-      model: REMAKE_MODEL,
+      model: choice.model,
+      provider: choice.provider as any,
       referenceMode: 'multiple',
       referenceImageUrls: built.referenceImageUrls,
       contentRefs: built.contentRefs as any,
       duration,
       aspectRatio: REMAKE_ASPECT,
-      resolution: REMAKE_RESOLUTION,
-      configId: row.id,
+      resolution: choice.resolution,
+      configId: choice.configId,
       creditTransactionId: billed.charge.transactionId,
       userId: authUser.id,
       submitGraceSeconds: 15,
@@ -407,10 +500,14 @@ app.post('/generate', async (c) => {
       status: record?.status || 'pending',
       duration_sec: duration,
       credit_cost: flatCost,
+      model: choice.model,
+      resolution: choice.resolution,
+      channel_id: choice.channel_id,
+      model_label: choice.model_label,
     })
   } catch (e: unknown) {
     tryRefundCharge(billed.charge.transactionId, {
-      summary: '一键复刻失败退款',
+      summary: '视频复刻',
       metadata: { viral_remake: true },
     })
     console.error('[viral-remake/generate]', e)

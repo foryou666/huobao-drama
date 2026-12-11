@@ -130,6 +130,7 @@ async function handleUpload(c: any) {
         dramaId: dramaId || null,
         localPath: path,
         originalName: file.name,
+        userId: user.id,
       })
     } catch { /* ignore */ }
   }

@@ -1,5 +1,5 @@
 import { getActiveConfig, getTextProviderBaseUrl, type AIConfig } from './ai.js'
-import { extractVideoFrameAt } from '../utils/shot-frame.js'
+import { extractVideoFramesAt } from '../utils/shot-frame.js'
 import { resolveMediaUrlForExternalApi } from '../utils/oss-upload.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
 import { logTaskError, logTaskProgress, logTaskStart, logTaskSuccess } from '../utils/task-logger.js'
@@ -153,9 +153,17 @@ export async function analyzeShotsWithVision(
     logTaskProgress('RepaintVision', 'batch', { from: i, count: batchShots.length })
 
     const prepared: Array<{ shot: DetectedShot; imageUrl: string; framePath: string }> = []
+    let frames: Array<{ time: number; path: string }> = []
+    try {
+      frames = await extractVideoFramesAt(sourceVideoPath, batchShots.map((shot) => shotMidSec(shot)))
+    } catch (err: any) {
+      warnings.push(`抽帧失败：${err.message}`)
+    }
     for (const shot of batchShots) {
       try {
-        const framePath = await extractVideoFrameAt(sourceVideoPath, shotMidSec(shot))
+        const mark = shotMidSec(shot)
+        const framePath = frames.find((item) => Math.abs(Number(item.time) - mark) < 0.05)?.path
+        if (!framePath) throw new Error('没有这一帧')
         await trySyncStaticToOss(framePath, dramaId ?? undefined)
         const imageUrl = await resolveMediaUrlForExternalApi(framePath, dramaId)
         if (!imageUrl) throw new Error('帧图需 OSS 公网 URL')

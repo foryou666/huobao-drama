@@ -3,7 +3,7 @@ import path from 'path'
 import { randomUUID } from 'crypto'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
-import { resolveMediaFilePath } from '../utils/audio-duration.js'
+import { ensureLocalMediaPath } from '../utils/media-path.js'
 import { ensureFfmpegConfigured, resolveFfmpegExecutable } from '../utils/ffmpeg-path.js'
 import { zipDirectoryToFile } from '../utils/zip-directory.js'
 import { listNarrationSegments } from './narration-segments.js'
@@ -32,9 +32,9 @@ type EnrichedItem = TimelineItem & {
   _videoDur?: number
 }
 
-function copyVideoAsset(srcRelative: string, destDir: string, prefix: string): string | null {
-  const abs = resolveMediaFilePath(srcRelative)
-  if (!abs || !fs.existsSync(abs)) return null
+async function copyVideoAsset(srcRelative: string, destDir: string, prefix: string): Promise<string | null> {
+  const abs = await ensureLocalMediaPath(srcRelative)
+  if (!abs) return null
   const ext = path.extname(abs) || '.mp4'
   const name = `${prefix}${ext}`
   fs.copyFileSync(abs, path.join(destDir, name))
@@ -42,9 +42,9 @@ function copyVideoAsset(srcRelative: string, destDir: string, prefix: string): s
 }
 
 /** 旁白统一转成 mp3，剪映对 flac 兼容性较差 */
-function copyAudioAsMp3(srcRelative: string, destDir: string, prefix: string): string | null {
-  const abs = resolveMediaFilePath(srcRelative)
-  if (!abs || !fs.existsSync(abs)) return null
+async function copyAudioAsMp3(srcRelative: string, destDir: string, prefix: string): Promise<string | null> {
+  const abs = await ensureLocalMediaPath(srcRelative)
+  if (!abs) return null
   const destName = `${prefix}.mp3`
   const destAbs = path.join(destDir, destName)
 
@@ -79,14 +79,15 @@ function materialPath(fileName: string) {
   return `${RESOURCES_DIR}/${fileName}`
 }
 
-function buildMaterials(items: EnrichedItem[], resourcesDir: string) {
+async function buildMaterials(items: EnrichedItem[], resourcesDir: string) {
   const videos: any[] = []
   const audios: any[] = []
   const texts: any[] = []
 
-  items.forEach((item, idx) => {
-    const audioFile = copyAudioAsMp3(item.audioPath, resourcesDir, `audio_${idx}`)
-    const videoFile = item.videoPath ? copyVideoAsset(item.videoPath, resourcesDir, `video_${idx}`) : null
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx]
+    const audioFile = await copyAudioAsMp3(item.audioPath, resourcesDir, `audio_${idx}`)
+    const videoFile = item.videoPath ? await copyVideoAsset(item.videoPath, resourcesDir, `video_${idx}`) : null
     const audioId = randomUUID().toUpperCase()
     const videoId = videoFile ? randomUUID().toUpperCase() : null
     const textId = randomUUID().toUpperCase()
@@ -125,7 +126,7 @@ function buildMaterials(items: EnrichedItem[], resourcesDir: string) {
     item._textId = textId
     item._audioDur = audioDur
     item._videoDur = videoDur
-  })
+  }
 
   return { videos, audios, texts, items }
 }
@@ -239,7 +240,7 @@ export type JianyingExportResult = {
 }
 
 /** 导出剪映草稿目录并打包 zip */
-export function exportJianyingDraft(jobId: number, title: string): JianyingExportResult {
+export async function exportJianyingDraft(jobId: number, title: string): Promise<JianyingExportResult> {
   const segments = listNarrationSegments(jobId)
     .filter(s => s.ttsAudioPath)
     .sort((a, b) => a.segmentIndex - b.segmentIndex)
@@ -265,7 +266,7 @@ export function exportJianyingDraft(jobId: number, title: string): JianyingExpor
   const resourcesDir = path.join(absBase, RESOURCES_DIR)
   fs.mkdirSync(resourcesDir, { recursive: true })
 
-  const { videos, audios, texts } = buildMaterials(items, resourcesDir)
+  const { videos, audios, texts } = await buildMaterials(items, resourcesDir)
   const tracks = buildTracks(items)
   const totalDuration = Math.round(items.reduce((sum, item) => sum + (item._audioDur || 0), 0))
 

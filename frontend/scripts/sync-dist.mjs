@@ -18,6 +18,25 @@ function listAssetDir(dir) {
 }
 
 function resolveSpaEntryAssets() {
+  // Prefer the real entry hashes written by Nuxt into .output/public/index.html.
+  // Falling back to "largest JS" used to rewrite the SPA shell onto a random chunk.
+  const sourceHtmlPath = path.join(source, 'index.html')
+  if (existsSync(sourceHtmlPath)) {
+    const html = readFileSync(sourceHtmlPath, 'utf8')
+    if (!isBrokenSpaHtml(html)) {
+      const jsMatch = html.match(/<script type="module"[^>]*src="(\/_nuxt\/[^"]+\.js)"/)
+        || html.match(/src="(\/_nuxt\/[^"]+\.js)"/)
+      const cssMatches = [...html.matchAll(/<link rel="stylesheet"[^>]*href="(\/_nuxt\/[^"]+\.css)"/g)]
+        .map((m) => m[1])
+      if (jsMatch?.[1]) {
+        return {
+          css: cssMatches,
+          js: jsMatch[1],
+        }
+      }
+    }
+  }
+
   const assetDirs = [
     path.join(target, '_nuxt'),
     nuxtClientDir,
@@ -115,27 +134,26 @@ if (existsSync(directorDeskPublic)) {
   console.log(`Copied 3D director desk -> ${directorDeskTarget}`)
 }
 
-// Nuxt generate 在 ssr:false 时不一定带上 public 大资源；首页演示素材显式拷入 dist
-const homeDemosPublic = path.join(root, 'public', 'home-demos')
-const homeDemosTarget = path.join(target, 'home-demos')
-if (existsSync(homeDemosPublic)) {
-  cpSync(homeDemosPublic, homeDemosTarget, { recursive: true })
-  console.log(`Copied home demos -> ${homeDemosTarget}`)
+// 轻量上线：线上已有的大目录不重新拷进 dist。新样片只在 INCLUDE_NEW_SHOWCASE=1 时带上。
+const skipHeavyPublic = process.env.SKIP_HEAVY_PUBLIC === '1'
+function copyPublicDir(name, label) {
+  const from = path.join(root, 'public', name)
+  const to = path.join(target, name)
+  if (!existsSync(from)) return
+  cpSync(from, to, { recursive: true })
+  console.log(`Copied ${label} -> ${to}`)
 }
 
-const weddingShowcasePublic = path.join(root, 'public', 'wedding-showcase')
-const weddingShowcaseTarget = path.join(target, 'wedding-showcase')
-if (existsSync(weddingShowcasePublic)) {
-  cpSync(weddingShowcasePublic, weddingShowcaseTarget, { recursive: true })
-  console.log(`Copied wedding showcase -> ${weddingShowcaseTarget}`)
+if (skipHeavyPublic) {
+  console.log('SKIP_HEAVY_PUBLIC=1, leave home-demos / wedding-showcase / course on the server')
+} else {
+  copyPublicDir('home-demos', 'home demos')
+  copyPublicDir('wedding-showcase', 'wedding showcase')
+  copyPublicDir('course', 'course assets')
 }
 
-// 课程示例图（如 /course/day4/*.jpg）同样需显式拷贝
-const coursePublic = path.join(root, 'public', 'course')
-const courseTarget = path.join(target, 'course')
-if (existsSync(coursePublic)) {
-  cpSync(coursePublic, courseTarget, { recursive: true })
-  console.log(`Copied course assets -> ${courseTarget}`)
+if (process.env.INCLUDE_NEW_SHOWCASE === '1') {
+  copyPublicDir('enterprise-showcase', 'enterprise showcase')
 }
 
 for (const name of ['favicon.png', 'huobao-logo.png', 'go-canvas.html']) {

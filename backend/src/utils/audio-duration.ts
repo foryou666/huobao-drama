@@ -1,16 +1,9 @@
 import ffmpeg from 'fluent-ffmpeg'
 import { parseFile } from 'music-metadata'
-import path from 'path'
 import { ensureFfmpegConfigured } from './ffmpeg-path.js'
-import { getAbsolutePath } from './storage.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from './media-path.js'
 
-export function resolveMediaFilePath(relativePath: string): string {
-  const normalized = String(relativePath || '').trim().replace(/^\/+/, '')
-  if (!normalized) return ''
-  if (path.isAbsolute(normalized)) return normalized
-  if (normalized.startsWith('static/')) return getAbsolutePath(normalized)
-  return getAbsolutePath(`static/${normalized}`)
-}
+export { resolveMediaFilePath }
 
 function roundDuration(seconds: number): number {
   return Math.round(seconds * 10) / 10
@@ -48,7 +41,7 @@ async function durationFromMetadata(filePath: string): Promise<number> {
 }
 
 export async function getAudioDurationSeconds(relativePath: string): Promise<number> {
-  const filePath = resolveMediaFilePath(relativePath)
+  const filePath = await ensureLocalMediaPath(relativePath)
   if (!filePath) return 0
 
   const fromFfprobe = await durationFromFfprobe(filePath)

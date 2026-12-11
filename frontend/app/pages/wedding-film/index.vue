@@ -1,12 +1,29 @@
 <template>
   <div class="wf-page">
     <header class="wf-hero">
-      <div class="wf-wrap wf-hero-inner">
-        <div class="wf-hero-copy">
-          <p class="wf-kicker">AI 婚礼微电影</p>
-          <h1>把你们的故事，拍成一部电影</h1>
-          <p>选一部心仪的影片，交出两张正脸照，其余的交给镜头——同样的光影与运镜，主角换成你们。</p>
+      <div class="wf-xwall" aria-hidden="true">
+        <div class="wf-xcols">
+          <div
+            v-for="(col, colIndex) in collageColumns"
+            :key="colIndex"
+            class="wf-xcol"
+            :class="{ down: colIndex % 2 === 1 }"
+          >
+            <div
+              v-for="(card, index) in col"
+              :key="`${card.id}-${index}`"
+              class="wf-vt"
+              :class="{ v: card.portrait }"
+            >
+              <img :src="card.poster" alt="" />
+            </div>
+          </div>
         </div>
+      </div>
+      <div class="wf-hero-copy">
+        <p class="wf-kicker">AI 婚礼微电影</p>
+        <h1>把你们的故事，拍成一部电影</h1>
+        <p>选一部心仪的影片，交出两张正脸照，其余的交给镜头——同样的光影与运镜，主角换成你们。</p>
         <ol class="wf-hero-steps">
           <li><b>1</b>选样片</li>
           <li><b>2</b>传正脸照</li>
@@ -14,17 +31,22 @@
           <li><b>4</b>自动出片</li>
         </ol>
       </div>
+      <button type="button" class="wf-chevron" aria-label="往下看" @click="scrollPastHero">
+        <span /><span /><span />
+      </button>
     </header>
 
-    <div class="wf-wrap">
+    <div ref="belowEl" class="wf-wrap">
       <p v-if="loadError" class="wf-alert wf-alert--error">{{ loadError }}</p>
-      <p v-else-if="meta && !meta.enabled" class="wf-alert">目前仅管理员可以测试，当前账号不能提交。</p>
+      <p v-else-if="meta && !meta.enabled" class="wf-alert">婚礼微电影暂时关闭，请稍后再来。</p>
 
-      <section v-if="orders.length || feedback" class="wf-block">
+      <section v-if="isLoggedIn" class="wf-block">
         <div class="wf-block-head">
           <h2>我的成片</h2>
           <span v-if="orders.length">{{ orders.length }} 部</span>
         </div>
+
+        <p v-if="!orders.length && !(feedback && feedback.phase !== 'done')" class="wf-muted">还没有成片。下单后，订单和成片会列在这里。</p>
 
         <div v-if="feedback && feedback.phase !== 'done'" ref="feedbackEl" class="wf-live" :class="`is-${feedback.phase}`">
           <div class="wf-live-top">
@@ -42,8 +64,8 @@
           </ul>
         </div>
 
-        <div v-if="orders.length" class="wf-works">
-          <article v-for="order in orders" :key="order.id" class="wf-work">
+        <div v-if="orders.length" ref="worksEl" class="wf-works">
+          <article v-for="order in visibleOrders" :key="order.id" class="wf-work">
             <button
               type="button"
               class="wf-work-thumb"
@@ -57,7 +79,7 @@
             </button>
             <div class="wf-work-body">
               <strong>{{ order.template_label }}</strong>
-              <span>{{ order.groom_name }} · {{ order.bride_name }} · {{ formatDate(order.created_at) }}</span>
+              <span>{{ order.groom_name }} · {{ order.bride_name }} · {{ order.quality_label || '标清' }} · {{ formatDate(order.created_at) }}</span>
               <span>
                 配乐：{{ order.music_label || '无背景音乐' }}<template v-if="order.music_track_label"> · {{ order.music_track_label }}</template>
               </span>
@@ -67,6 +89,9 @@
             </div>
           </article>
         </div>
+        <button v-if="worksHasMore" type="button" class="wf-works-toggle" @click="worksOpen = !worksOpen">
+          {{ worksOpen ? '收起' : `还有 ${orders.length - visibleOrders.length} 部，点击展开` }}
+        </button>
       </section>
 
       <section v-if="meta" ref="studioEl" class="wf-block wf-studio">
@@ -74,10 +99,20 @@
           <div class="wf-step">
             <div class="wf-step-head">
               <span class="wf-step-no">1</span>
-              <h2>样片</h2>
-              <button type="button" class="wf-link" @click="scrollToGallery">更换样片</button>
+              <h2>{{ orderMode === 'custom' ? '定制剧情' : '样片' }}</h2>
+              <button v-if="orderMode === 'skill'" type="button" class="wf-link" @click="scrollToGallery">更换样片</button>
             </div>
-            <div v-if="selected" class="wf-chosen">
+            <div class="wf-mode">
+              <button type="button" :class="{ on: orderMode === 'skill' }" @click="orderMode = 'skill'">样片复刻</button>
+              <button type="button" :class="{ on: orderMode === 'custom' }" @click="orderMode = 'custom'">定制剧情</button>
+            </div>
+            <div v-if="orderMode === 'custom'" class="wf-custom">
+              <p>定制剧情不在这里填写。标清 {{ customYuanPerMin }} 元/分钟起，高清另计。</p>
+              <p>把你们的故事、时长和画质发给客服，由客服确认后帮你下单。</p>
+              <p v-if="serviceContact" class="wf-service">客服：{{ serviceContact }}</p>
+              <p v-else class="wf-service">请联系客服下单。</p>
+            </div>
+            <div v-else-if="selected" class="wf-chosen">
               <button type="button" class="wf-chosen-thumb" @click="openSkill(selected)">
                 <img :src="selected.poster" alt="" />
                 <span class="wf-play" aria-hidden="true" />
@@ -91,6 +126,8 @@
                   <span>{{ selected.segment_count }} 段</span>
                   <span>{{ selected.aspect }}</span>
                 </div>
+                <p v-if="selected.too_short" class="wf-err">原片须大于 {{ meta?.min_source_sec || 15 }} 秒，请换更长样片</p>
+                <p v-else-if="selected.too_long" class="wf-err">超过套餐时长，可以只做 30 秒，或联系客服定制</p>
               </div>
             </div>
             <p v-else class="wf-muted">从页面下方的样片墙里挑一部。</p>
@@ -103,11 +140,18 @@
             </div>
             <div class="wf-uploads">
               <div v-for="slot in uploadSlots" :key="slot.id" class="wf-upload">
-                <button type="button" class="wf-drop" :class="{ filled: slot.preview }" :disabled="uploading === slot.id" @click="pick(slot.id)">
+                <button
+                  type="button"
+                  class="wf-drop"
+                  :class="{ filled: slot.preview }"
+                  :disabled="uploading === slot.id"
+                  :aria-label="uploading === slot.id ? '上传中' : `上传${slot.label}`"
+                  @click="pick(slot.id)"
+                >
                   <img v-if="slot.preview" :src="slot.preview" alt="" />
                   <span v-else class="wf-drop-copy">
                     <b>+</b>
-                    {{ uploading === slot.id ? '上传中…' : `上传${slot.label}` }}
+                    {{ uploading === slot.id ? '上传中' : '正脸照' }}
                   </span>
                 </button>
                 <input
@@ -176,17 +220,34 @@
 
         <aside class="wf-summary">
           <h2>订单摘要</h2>
-          <dl>
+          <dl v-if="orderMode !== 'custom'">
             <div><dt>样片</dt><dd>{{ selected?.label || '未选择' }}</dd></div>
-            <div><dt>时长</dt><dd>{{ selected ? `约 ${selected.duration_sec} 秒 · ${selected.segment_count} 段` : '—' }}</dd></div>
+            <div><dt>时长</dt><dd>{{ durationSummary }}</dd></div>
+            <div><dt>画质</dt><dd>{{ quality === 'hd' ? '高清' : '标清' }}</dd></div>
             <div><dt>配乐</dt><dd>{{ musicSummary }}</dd></div>
-            <div><dt>画质</dt><dd>480p · 通道 10</dd></div>
           </dl>
-          <p class="wf-muted wf-summary-note">生成失败全额退回</p>
+          <div v-if="orderMode !== 'custom'" class="wf-quality">
+            <button type="button" :class="{ on: quality === 'standard' }" @click="quality = 'standard'">标清</button>
+            <button type="button" :class="{ on: quality === 'hd' }" @click="quality = 'hd'">高清</button>
+          </div>
+          <div v-if="orderMode !== 'custom' && canPreview30" class="wf-quality">
+            <button type="button" :class="{ on: packageSpan === 'preview30' }" @click="packageSpan = 'preview30'">30 秒 {{ previewYuan }} 元</button>
+            <button type="button" :class="{ on: packageSpan === 'full' }" :disabled="fullBlocked" @click="packageSpan = 'full'">全片 {{ fullYuan || '超出套餐' }}</button>
+          </div>
+          <label v-if="orderMode !== 'custom' && usesPreviewTier" class="wf-coupon">
+            <span>体验券</span>
+            <input v-model="couponCode" maxlength="16" placeholder="有券就填，只抵 30 秒套餐" />
+          </label>
+          <p v-if="orderMode === 'custom'" class="wf-muted">定制剧情请联系客服。{{ serviceContact ? `客服：${serviceContact}` : '' }}</p>
+          <template v-else>
           <p v-if="formError" class="wf-err">{{ formError }}</p>
+          <p v-if="quotedYuan" class="wf-cost-line">本片 {{ payYuan }} 元</p>
+          <p v-if="agentAccount && quotedYuan && payYuan !== quotedYuan" class="wf-muted wf-summary-note">{{ agentAccount.label }} {{ agentAccount.pay_percent / 10 }} 折，原价 {{ quotedYuan }} 元</p>
+          <p v-if="payCredits" class="wf-muted wf-summary-note">从积分余额扣除 {{ payCredits.toLocaleString() }} 积分</p>
           <button type="button" class="wf-submit" :disabled="!canSubmit" @click="submit">
             {{ submitLabel }}
           </button>
+          </template>
         </aside>
       </section>
     </div>
@@ -196,7 +257,7 @@
         <div class="wf-gallery-head">
           <div>
             <h2>样片墙</h2>
-            <p>点开预览，选中即作为本次复刻的样片</p>
+            <p>点开预览，选中即作为本次复刻的样片。长片也可以只做 30 秒。<NuxtLink to="/creators">创作者合作</NuxtLink></p>
           </div>
           <span>{{ skills.length }} 部</span>
         </div>
@@ -206,14 +267,17 @@
             :key="skill.id"
             type="button"
             class="wf-card"
-            :class="{ on: skillId === skill.id }"
+            :class="{ on: skillId === skill.id, off: skill.too_short || skill.orderable === false }"
             @click="openSkill(skill)"
           >
             <span class="wf-card-thumb">
-              <img :src="skill.poster" alt="" loading="lazy" decoding="async" />
+              <img v-if="skill.poster" :src="skill.poster" alt="" loading="lazy" decoding="async" />
+              <span v-else class="wf-card-fallback">创作者</span>
               <span class="wf-play" aria-hidden="true" />
               <span class="wf-card-dur">{{ formatDuration(skill.duration_sec) }}</span>
-              <span v-if="skillId === skill.id" class="wf-card-picked">已选</span>
+              <span v-if="skill.too_short" class="wf-card-picked">须大于15秒</span>
+              <span v-else-if="skill.too_long" class="wf-card-picked">可做 30 秒</span>
+              <span v-else-if="skillId === skill.id" class="wf-card-picked">已选</span>
             </span>
             <span class="wf-card-body">
               <strong>{{ skill.label }}</strong>
@@ -228,6 +292,13 @@
       </div>
     </section>
 
+    <section class="wf-agent">
+      <p>代理合作</p>
+      <h2>预存一次，两个产品同时打折</h2>
+      <p>婚礼微电影和企业微短剧共用这一档折扣。</p>
+      <NuxtLink to="/agents">查看代理档位</NuxtLink>
+    </section>
+
     <div v-if="player" class="wf-modal" @click.self="closePlayer">
       <div class="wf-modal-panel">
         <video :key="player.src" :src="player.src" :poster="player.poster" controls autoplay playsinline preload="auto" />
@@ -237,6 +308,7 @@
             <span>{{ player.subtitle }}</span>
           </div>
           <div class="wf-modal-actions">
+            <a v-if="player.download" class="wf-ghost wf-download" :href="player.download" download>下载成片</a>
             <button type="button" class="wf-ghost" @click="closePlayer">关闭</button>
             <button v-if="player.skill" type="button" class="wf-submit wf-submit--inline" @click="chooseSkill(player.skill)">
               {{ skillId === player.skill.id ? '已选这部，去制作' : '用这部制作' }}
@@ -255,7 +327,7 @@ import { api, uploadAPI } from '~/composables/useApi'
 import { useAuth } from '~/composables/useAuth'
 import { mediaDisplayUrl } from '~/utils/media-url.js'
 
-const { refreshBalance } = useAuth()
+const { refreshBalance, isLoggedIn } = useAuth()
 
 const meta = ref(null)
 const loadError = ref('')
@@ -264,6 +336,7 @@ const feedback = ref(null)
 const feedbackEl = ref(null)
 const studioEl = ref(null)
 const galleryEl = ref(null)
+const belowEl = ref(null)
 const nowTick = ref(Date.now())
 let tickTimer = 0
 const skillId = ref('')
@@ -276,20 +349,95 @@ const bridePreview = ref('')
 const uploading = ref('')
 const submitting = ref(false)
 const orders = ref([])
+const worksEl = ref(null)
+const worksOpen = ref(false)
+const worksPerRow = ref(typeof window === 'undefined' ? 4 : Math.max(1, Math.floor((Math.min(window.innerWidth - 40, 1200) + 16) / 256)))
+let worksObserver = null
 const player = ref(null)
 const musicMode = ref('none')
 const musicTrack = ref('')
 const musicDisclaimerAccepted = ref(false)
+const orderMode = ref('skill')
+const quality = ref('standard')
+const packageSpan = ref('full')
+const couponCode = ref('')
+const customStory = ref('')
+const customMinutes = ref(1)
 const fileInputs = { groom: null, bride: null }
 let pollTimer = 0
 
+const WALL_FALLBACK = [
+  { id: 'aigc', poster: '/wedding-showcase/aigc.jpg', aspect: '16:9' },
+  { id: 'mv', poster: '/wedding-showcase/hunli-mv.jpg', aspect: '16:9' },
+  { id: 'yuan', poster: '/wedding-showcase/yuan-ding.jpg', aspect: '16:9' },
+  { id: 'wei', poster: '/wedding-showcase/wei-dianying.jpg', aspect: '16:9' },
+  { id: 'chang', poster: '/wedding-showcase/chang-he.jpg', aspect: '16:9' },
+  { id: 'dy-jiaying', poster: '/wedding-showcase/dy-jiaying.jpg', aspect: '16:9' },
+  { id: 'dy-caomei', poster: '/wedding-showcase/dy-caomei.jpg', aspect: '16:9' },
+  { id: 'dy-wuli', poster: '/wedding-showcase/dy-wuli.jpg', aspect: '16:9' },
+  { id: 'dy-yufei', poster: '/wedding-showcase/dy-yufei.jpg', aspect: '16:9' },
+  { id: 'dy-xman', poster: '/wedding-showcase/dy-xman.jpg', aspect: '21:9' },
+  { id: 'dy-lengfeng', poster: '/wedding-showcase/dy-lengfeng.jpg', aspect: '16:9' },
+  { id: 'dy-pingwanzi', poster: '/wedding-showcase/dy-pingwanzi.jpg', aspect: '16:9' },
+]
 const skills = computed(() => meta.value?.skills || [])
+const collageColumns = computed(() => {
+  const cards = skills.value.length ? skills.value : WALL_FALLBACK
+  return Array.from({ length: 6 }, (_, colIndex) => {
+    const slice = Array.from({ length: 5 }, (_, index) => {
+      const card = cards[(colIndex * 2 + index * 3) % cards.length]
+      return { ...card, portrait: card.aspect === '9:16' }
+    })
+    return [...slice, ...slice]
+  })
+})
 const selected = computed(() => skills.value.find((item) => item.id === skillId.value) || null)
 const liveOrder = computed(() => orders.value.find((order) => order.status === 'queued' || order.status === 'running') || null)
+const visibleOrders = computed(() => (worksOpen.value ? orders.value : orders.value.slice(0, worksPerRow.value)))
+const worksHasMore = computed(() => orders.value.length > worksPerRow.value)
 const uploadSlots = computed(() => [
   { id: 'groom', label: '新郎正脸照', nameLabel: '新郎', preview: groomPreview.value, name: groomName },
   { id: 'bride', label: '新娘正脸照', nameLabel: '新娘', preview: bridePreview.value, name: brideName },
 ])
+const customYuanPerMin = computed(() => {
+  const pricing = meta.value?.pricing
+  if (!pricing) return quality.value === 'hd' ? 899 : 599
+  return quality.value === 'hd' ? pricing.custom_hd_yuan_per_min : pricing.custom_sd_yuan_per_min
+})
+const previewTier = computed(() => {
+  const tiers = meta.value?.pricing?.tiers || []
+  return tiers.find((tier) => Number(tier.max_sec) <= 30) || tiers[0] || { max_sec: 30, sd_yuan: 49, hd_yuan: 79 }
+})
+const previewYuan = computed(() => quality.value === 'hd' ? Number(previewTier.value.hd_yuan) || 0 : Number(previewTier.value.sd_yuan) || 0)
+const fullYuan = computed(() => {
+  if (orderMode.value === 'custom') return (Number(customYuanPerMin.value) || 0) * Math.max(1, Number(customMinutes.value) || 1)
+  if (!selected.value) return 0
+  return quality.value === 'hd' ? Number(selected.value.hd_yuan) || 0 : Number(selected.value.sd_yuan || selected.value.yuan) || 0
+})
+const sourceSeconds = computed(() => {
+  if (orderMode.value === 'custom') return Math.max(1, Number(customMinutes.value) || 1) * 60
+  return Number(selected.value?.duration_sec) || 0
+})
+const canPreview30 = computed(() => sourceSeconds.value > Number(previewTier.value.max_sec || 30))
+const fullBlocked = computed(() => orderMode.value === 'skill' && !!selected.value?.too_long)
+const usesPreviewTier = computed(() => packageSpan.value === 'preview30' || (!canPreview30.value && sourceSeconds.value > 0 && sourceSeconds.value <= Number(previewTier.value.max_sec || 30)))
+const quotedYuan = computed(() => usesPreviewTier.value && canPreview30.value ? previewYuan.value : (usesPreviewTier.value ? previewYuan.value : fullYuan.value))
+const durationSummary = computed(() => {
+  if (orderMode.value === 'custom' && packageSpan.value !== 'preview30') return `${customMinutes.value} 分钟`
+  if (packageSpan.value === 'preview30' && canPreview30.value) return '体验 30 秒'
+  if (!selected.value) return '—'
+  return `约 ${selected.value.duration_sec} 秒`
+})
+const quotedCredits = computed(() => quotedYuan.value * (Number(meta.value?.credits_per_yuan) || 100))
+const agentAccount = ref(null)
+const serviceContact = computed(() => String(meta.value?.pricing?.service_contact || '').trim())
+const payYuan = computed(() => {
+  const yuan = Number(quotedYuan.value) || 0
+  const percent = Number(agentAccount.value?.pay_percent)
+  if (!agentAccount.value || !yuan || !percent || percent >= 100) return yuan
+  return Math.max(1, Math.round(yuan * percent / 100))
+})
+const payCredits = computed(() => payYuan.value * (Number(meta.value?.credits_per_yuan) || 100))
 const musicLibrary = computed(() => meta.value?.music?.library || [])
 const disclaimerLines = computed(() => meta.value?.music?.disclaimer || [])
 const musicModes = computed(() => {
@@ -328,13 +476,23 @@ const musicReady = computed(() => {
 })
 const canSubmit = computed(() => {
   if (liveOrder.value || !meta.value?.enabled || submitting.value || uploading.value) return false
-  return !!(groomPhoto.value && bridePhoto.value && selected.value && musicReady.value)
+  if (orderMode.value === 'custom') return false
+  if (!selected.value || selected.value.too_short || selected.value.orderable === false) {
+    return false
+  } else if (selected.value.too_long && packageSpan.value !== 'preview30') {
+    return false
+  }
+  return !!(groomPhoto.value && bridePhoto.value && musicReady.value)
 })
 const submitLabel = computed(() => {
-  if (!meta.value?.enabled) return '仅管理员可测试'
+  if (!meta.value?.enabled) return '暂时关闭'
   if (feedback.value?.phase === 'submitting' || submitting.value) return '已收到，正在提交'
   if (liveOrder.value) return '正在制作，进度见上方'
+  if (orderMode.value === 'custom') return '请联系客服'
   if (!selected.value) return '请先选择样片'
+  if (selected.value.too_short) return `原片须大于 ${meta.value?.min_source_sec || 15} 秒`
+  if (selected.value.too_long && packageSpan.value !== 'preview30') return '全片超出套餐，可以做 30 秒'
+  if (selected.value.orderable === false) return '该样片暂不可下单'
   if (!groomPhoto.value || !bridePhoto.value) return '请先上传两张正脸照'
   if (musicMode.value === 'library' && !musicTrack.value) return '请选择一首内置背景音乐'
   if (musicMode.value !== 'none' && !musicDisclaimerAccepted.value) return '请先勾选同意音乐版权声明'
@@ -374,6 +532,9 @@ const progressCaption = computed(() => {
 
 watch(musicModes, (modes) => {
   if (modes.find((mode) => mode.id === musicMode.value)?.disabled) musicMode.value = 'none'
+})
+watch(selected, (skill) => {
+  if (skill?.too_long) packageSpan.value = 'preview30'
 })
 watch(musicMode, () => {
   musicDisclaimerAccepted.value = false
@@ -439,6 +600,7 @@ function openOrder(order) {
     poster: order.output_poster ? srcOf(order.output_poster) : '',
     title: order.template_label,
     subtitle: `${order.groom_name} · ${order.bride_name} · ${formatDate(order.created_at)}`,
+    download: srcOf(order.output_path),
     skill: null,
   }
 }
@@ -454,6 +616,25 @@ async function chooseSkill(skill) {
 function scrollToGallery() {
   galleryEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
+function scrollPastHero() {
+  belowEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+function measureWorksRow() {
+  const el = worksEl.value
+  if (!el) return
+  const gap = Number.parseFloat(getComputedStyle(el).columnGap) || 16
+  const count = Math.floor((el.clientWidth + gap) / (240 + gap))
+  worksPerRow.value = Math.max(1, count)
+}
+function bindWorksObserver() {
+  if (!worksObserver && typeof ResizeObserver !== 'undefined') {
+    worksObserver = new ResizeObserver(() => measureWorksRow())
+  }
+  worksObserver?.disconnect()
+  if (!worksEl.value) return
+  worksObserver?.observe(worksEl.value)
+  measureWorksRow()
+}
 function onKey(event) {
   if (event.key === 'Escape' && player.value) closePlayer()
 }
@@ -462,6 +643,11 @@ async function onFile(id, event) {
   const file = event.target?.files?.[0]
   event.target.value = ''
   if (!file) return
+  if (!isLoggedIn.value) {
+    formError.value = '先看样片即可。登录后才能上传照片并出片。'
+    toast.error(formError.value)
+    return
+  }
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
     formError.value = '请上传 jpg、png 或 webp'
     return
@@ -490,6 +676,15 @@ async function onFile(id, event) {
   }
 }
 
+async function loadAgent() {
+  try {
+    const res = await api.get('/agents/me')
+    agentAccount.value = res?.account || null
+  } catch {
+    agentAccount.value = null
+  }
+}
+
 async function loadOrders() {
   const res = await api.get('/wedding-film/orders')
   orders.value = res?.items || []
@@ -497,16 +692,27 @@ async function loadOrders() {
 
 async function loadMeta() {
   meta.value = await api.get('/wedding-film/meta')
-  if (!skillId.value && meta.value?.skills?.[0]) skillId.value = meta.value.skills[0].id
+  if (!skillId.value) {
+    const first = (meta.value?.skills || []).find((item) => item.orderable !== false && !item.too_short)
+      || meta.value?.skills?.[0]
+    if (first) skillId.value = first.id
+  }
 }
 
 async function submit() {
-  if (!canSubmit.value || !selected.value) return
+  if (!isLoggedIn.value) {
+    formError.value = '登录后才能出片。'
+    toast.error(formError.value)
+    return
+  }
+  if (!canSubmit.value) return
+  if (orderMode.value === 'skill' && !selected.value) return
   formError.value = ''
   submitting.value = true
+  const title = orderMode.value === 'custom' ? '定制剧情' : selected.value.label
   feedback.value = {
     phase: 'submitting',
-    message: `已收到「${selected.value.label}」，正在提交。`,
+    message: `已收到「${title}」，正在提交。`,
     startedAt: Date.now(),
   }
   startTick()
@@ -515,8 +721,14 @@ async function submit() {
   feedbackEl.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   try {
     const order = await api.post('/wedding-film/orders', {
-      template_id: selected.value.id,
-      skill_id: selected.value.id,
+      order_mode: orderMode.value,
+      template_id: orderMode.value === 'custom' ? 'custom' : selected.value.id,
+      skill_id: orderMode.value === 'custom' ? 'custom' : selected.value.id,
+      story: orderMode.value === 'custom' ? customStory.value.trim() : '',
+      minutes: orderMode.value === 'custom' ? customMinutes.value : 0,
+      package_span: canPreview30.value && packageSpan.value === 'preview30' ? 'preview30' : 'full',
+      coupon_code: usesPreviewTier.value ? couponCode.value.trim() : '',
+      quality: quality.value,
       groom_photo: groomPhoto.value,
       bride_photo: bridePhoto.value,
       groom_name: groomName.value.trim(),
@@ -545,6 +757,7 @@ async function submit() {
 }
 
 watch(orders, (list) => {
+  nextTick(bindWorksObserver)
   const live = list.find((order) => order.status === 'queued' || order.status === 'running')
   if (live) {
     if (!feedback.value || feedback.value.phase === 'submitting' || feedback.value.phase === 'working') {
@@ -574,7 +787,9 @@ watch(orders, (list) => {
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   try {
-    await Promise.all([loadMeta(), loadOrders(), refreshBalance()])
+    const tasks = [loadMeta()]
+    if (isLoggedIn.value) tasks.push(loadOrders(), refreshBalance(), loadAgent())
+    await Promise.all(tasks)
   } catch (err) {
     loadError.value = err?.message || '页面加载失败'
   }
@@ -587,6 +802,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
+  worksObserver?.disconnect()
   if (pollTimer) window.clearInterval(pollTimer)
   stopTick()
 })
@@ -631,46 +847,145 @@ html[data-theme="light"] .wf-page {
 }
 .wf-wrap--wide { width: min(1480px, calc(100% - 40px)); }
 
-/* Hero */
+/* Hero：样片墙倾斜铺满，奇偶列反向滚动 */
 .wf-hero {
+  position: relative;
+  flex: 0 0 auto;
+  height: calc(100svh - 65px);
+  min-height: 560px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
   border-bottom: 1px solid var(--border);
-  background:
-    radial-gradient(900px 320px at 12% 0%, var(--wf-glow), transparent 70%),
-    var(--bg-1);
+  background: var(--bg-base);
 }
-.wf-hero-inner {
+.wf-hero::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 48%, color-mix(in srgb, var(--bg-base) 92%, transparent) 0%, color-mix(in srgb, var(--bg-base) 70%, transparent) 55%, color-mix(in srgb, var(--bg-base) 35%, transparent) 100%),
+    linear-gradient(transparent 70%, var(--bg-base));
+}
+.wf-xwall {
+  position: absolute;
+  inset: -20% -10%;
+  z-index: 0;
+  perspective: 1400px;
+  pointer-events: none;
+}
+.wf-xcols {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px;
+  height: 100%;
+  transform: rotateX(28deg) rotate(-12deg) scale(1.15);
+  transform-origin: 50% 40%;
+}
+.wf-xcol {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 32px 0 26px;
+  flex-direction: column;
+  gap: 18px;
+  animation: wf-colup 60s linear infinite;
+}
+.wf-xcol.down {
+  animation-name: wf-coldown;
+  animation-duration: 72s;
+}
+.wf-vt {
+  flex: 0 0 auto;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #07090f;
+}
+.wf-vt.v { aspect-ratio: 9 / 14; }
+.wf-vt img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes wf-colup {
+  to { transform: translateY(-50%); }
+}
+@keyframes wf-coldown {
+  from { transform: translateY(-50%); }
+  to { transform: none; }
+}
+.wf-hero-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(640px, calc(100% - 32px));
+  padding: 72px 16px 96px;
+  text-align: center;
 }
 .wf-kicker {
-  margin-bottom: 8px;
+  margin: 0;
   color: var(--wf-gold);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.24em;
 }
 .wf-hero h1 {
+  margin: 0;
   color: var(--text-0);
   font-family: var(--font-display);
-  font-size: clamp(26px, 3.2vw, 38px);
+  font-size: clamp(32px, 4.8vw, 56px);
   font-weight: 600;
   letter-spacing: 0.03em;
+  line-height: 1.15;
 }
-.wf-hero-copy > p:last-child {
-  max-width: 600px;
-  margin-top: 10px;
+.wf-hero-copy > p:last-of-type {
+  max-width: 36em;
+  margin: 0;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.7;
 }
 .wf-hero-steps {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  margin: 8px 0 0;
   list-style: none;
+}
+.wf-chevron {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 40px;
+  margin-left: -20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.wf-chevron span {
+  width: 22px;
+  height: 22px;
+  margin-top: -10px;
+  border-right: 2.4px solid var(--wf-gold);
+  border-bottom: 2.4px solid var(--wf-gold);
+  transform: rotate(45deg);
+  animation: wf-chev 1.6s ease-in-out infinite;
+}
+.wf-chevron span:nth-child(2) { animation-delay: 0.2s; opacity: 0.7; }
+.wf-chevron span:nth-child(3) { animation-delay: 0.4s; opacity: 0.45; }
+@keyframes wf-chev {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
 }
 .wf-hero-steps li {
   display: flex;
@@ -819,6 +1134,19 @@ html[data-theme="light"] .wf-page {
   font-size: 12.5px;
 }
 .wf-work-body strong { color: var(--text-0); font-size: 15px; }
+.wf-works-toggle {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+.wf-works-toggle:hover { border-color: var(--wf-gold-line); color: var(--wf-gold); }
 
 /* Play badge (shared) */
 .wf-play {
@@ -912,6 +1240,70 @@ html[data-theme="light"] .wf-page {
 .wf-chosen-copy strong { display: block; color: var(--text-0); font-size: 18px; }
 .wf-chosen-copy > span { color: var(--wf-gold); font-size: 12.5px; }
 .wf-chosen-copy p { margin-top: 6px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.wf-coupon { display: grid; gap: 6px; margin-top: 12px; color: var(--text-2); font-size: 13px; }
+.wf-coupon input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input, transparent);
+  color: var(--text-0);
+}
+.wf-card-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, var(--text-0) 8%, var(--bg-base));
+  color: var(--text-2);
+  font-size: 13px;
+}
+.wf-mode, .wf-quality {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.wf-mode button, .wf-quality button {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.wf-mode button.on, .wf-quality button.on {
+  border-color: var(--wf-gold-line);
+  background: var(--wf-gold-soft);
+  color: var(--text-0);
+}
+.wf-custom textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
+  color: var(--text-0);
+  resize: vertical;
+}
+.wf-minutes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.wf-minutes input {
+  width: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  color: var(--text-0);
+}
+.wf-download { text-decoration: none; text-align: center; }
 .wf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .wf-chips span {
   padding: 3px 9px;
@@ -924,18 +1316,28 @@ html[data-theme="light"] .wf-page {
 .wf-uploads {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 12px;
 }
-.wf-upload { display: grid; gap: 10px; }
+.wf-upload {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-1);
+}
 .wf-drop {
   display: grid;
   place-items: center;
-  width: 100%;
-  aspect-ratio: 4 / 3;
+  width: 96px;
+  height: 120px;
+  padding: 0;
   overflow: hidden;
   border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--bg-1);
+  border-radius: 10px;
+  background: var(--bg-0);
   color: var(--text-2);
   cursor: pointer;
   transition: border-color 0.2s, background 0.2s;
@@ -943,27 +1345,27 @@ html[data-theme="light"] .wf-page {
 .wf-drop:hover { border-color: var(--wf-gold-line); background: var(--wf-gold-soft); }
 .wf-drop.filled { border-style: solid; border-color: var(--wf-gold-line); }
 .wf-drop img { width: 100%; height: 100%; object-fit: cover; }
-.wf-drop-copy { display: grid; justify-items: center; gap: 6px; font-size: 13px; }
+.wf-drop-copy { display: grid; justify-items: center; gap: 4px; font-size: 12px; }
 .wf-drop-copy b {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: var(--wf-gold-soft);
   color: var(--wf-gold);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 400;
 }
 .wf-name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
   color: var(--text-2);
   font-size: 13px;
 }
 .wf-name input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -1062,8 +1464,12 @@ html[data-theme="light"] .wf-page {
 .wf-summary dt { color: var(--text-3); }
 .wf-summary dd { color: var(--text-0); text-align: right; }
 .wf-summary-note {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.wf-cost-line {
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: center;
 }
 .wf-submit {
   width: 100%;
@@ -1109,6 +1515,11 @@ html[data-theme="light"] .wf-page {
   letter-spacing: 0.04em;
 }
 .wf-gallery-head p { margin-top: 6px; color: var(--text-3); font-size: 13px; }
+.wf-gallery-head p a { color: var(--text-0); font-weight: 650; }
+.wf-agent { margin: 8px auto 48px; max-width: 720px; padding: 8px 20px 12px; text-align: center; }
+.wf-agent p { margin: 0; color: var(--text-3); }
+.wf-agent h2 { margin: 8px 0; color: var(--text-0); font-size: 26px; font-weight: 600; }
+.wf-agent a { display: inline-block; margin-top: 14px; color: var(--text-0); font-weight: 650; }
 .wf-gallery-head > span { color: var(--text-3); font-size: 13px; }
 .wf-grid {
   display: grid;
@@ -1125,6 +1536,7 @@ html[data-theme="light"] .wf-page {
   text-align: left;
   cursor: pointer;
 }
+.wf-card.off { opacity: 0.55; }
 .wf-card-thumb {
   position: relative;
   display: block;
@@ -1232,6 +1644,11 @@ html[data-theme="light"] .wf-page {
   .wf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wf-hero-steps { display: none; }
 }
+@media (max-width: 720px) {
+  .wf-hero { height: auto; min-height: 520px; }
+  .wf-xcols { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .wf-xcol:nth-child(n + 5) { display: none; }
+}
 @media (max-width: 640px) {
   .wf-wrap, .wf-wrap--wide { width: calc(100% - 24px); }
   .wf-chosen,
@@ -1240,5 +1657,8 @@ html[data-theme="light"] .wf-page {
   .wf-track { grid-template-columns: auto minmax(0, 1fr); }
   .wf-track audio { grid-column: 1 / -1; }
   .wf-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wf-xcol, .wf-chevron span { animation: none; }
 }
 </style>

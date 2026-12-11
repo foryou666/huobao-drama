@@ -14,8 +14,9 @@ export const APIMART_VISION_MODELS = [
   'chatgpt-4o-latest',
 ] as const
 
-export const APIMART_CHAT_MAX_OUTPUT_TOKENS = 8192
-export const APIMART_CHAT_TIMEOUT_MS = 90_000
+/** 模型理论上限约 384k；站内默认 32k，减轻整集分镜截断，仍控成本 */
+export const APIMART_CHAT_MAX_OUTPUT_TOKENS = 32_768
+export const APIMART_CHAT_TIMEOUT_MS = 180_000
 export const APIMART_CHAT_HISTORY_TURNS = 40
 export const APIMART_CHAT_MESSAGE_CLIP = 12_000
 export const APIMART_CHAT_USER_INPUT_MAX = 16_000

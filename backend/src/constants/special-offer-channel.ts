@@ -1,21 +1,18 @@
 /**
- * 特价通道：复用通道10（spark_hub）上游能力，统一按 0.19 元/秒计费。
- * 对本站：1 元 = 100 积分 → 19 积分/秒 × 时长。
+ * 特价通道：灵鹿视频。
+ * Seedance 按条 = 上游 × 2；Magi 特价 = 上游 × 1.1。
  */
 import {
-  normalizeSparkHubDuration,
-  sparkHubDurationBounds,
-  sparkHubResolutionsForModel,
-  SPARK_HUB_DEFAULT_VIDEO_MODEL,
-} from './spark-hub.js'
+  isLingluPerSecondModel,
+  lingluBillingUnit,
+  resolveLingluUserCreditCost,
+} from './linglu.js'
 
 export const SPECIAL_OFFER_CHANNEL_PATH = '/videos/special'
-export const SPECIAL_OFFER_CHANNEL_LABEL = '特价通道'
+export const SPECIAL_OFFER_CHANNEL_LABEL = '活动通道'
 
-/** 对外标价：0.19 元/秒 */
-export const SPECIAL_OFFER_YUAN_PER_SECOND = 0.19
-/** 本站积分/秒（1 元 = 100 积分；避免与 credit-actions 循环依赖故写死） */
-export const SPECIAL_OFFER_CREDITS_PER_SECOND = 19
+/** 价目占位：最便宜的一条（S 2.0 Fast 按条，上游 1.5 元 × 2） */
+export const SPECIAL_OFFER_CREDIT_PLACEHOLDER = 300
 
 export const SPECIAL_OFFER_CREDIT_ACTION = 'video.generate.special' as const
 
@@ -64,28 +61,17 @@ export function isSpecialOffer2VideoRequest(body: Record<string, unknown> | null
   return isTruthyFlag(flag)
 }
 
-/** 特价通道一口扣费：积分 = 秒数 × 19（与模型/分辨率无关） */
+/** 活动通道扣费：按条一口价；Magi 按秒 = 秒价 × 时长。 */
 export function resolveSpecialOfferUserCreditCost(
-  duration?: number | null,
   model?: string | null,
+  resolution?: string | null,
+  duration?: number | null,
 ): number {
-  const sec = normalizeSparkHubDuration(duration, model || SPARK_HUB_DEFAULT_VIDEO_MODEL)
-  return Math.max(1, Math.round(sec * SPECIAL_OFFER_CREDITS_PER_SECOND))
+  return resolveLingluUserCreditCost(model, resolution, duration)
 }
 
-/** 构建展示用矩阵：各分辨率同价（按秒 × 时长） */
-export function buildSpecialOfferCreditCostMatrix(
-  model?: string | null,
-): Record<string, Record<number, number>> {
-  const id = model || SPARK_HUB_DEFAULT_VIDEO_MODEL
-  const bounds = sparkHubDurationBounds(id)
-  const matrix: Record<string, Record<number, number>> = {}
-  for (const res of sparkHubResolutionsForModel(id)) {
-    const byDuration: Record<number, number> = {}
-    for (let sec = bounds.min; sec <= bounds.max; sec++) {
-      byDuration[sec] = resolveSpecialOfferUserCreditCost(sec, id)
-    }
-    matrix[res] = byDuration
-  }
-  return matrix
+export function specialOfferBillingUnit(model?: string | null): 'second' | 'flat' {
+  return isLingluPerSecondModel(model) || lingluBillingUnit(model) === 'per_second'
+    ? 'second'
+    : 'flat'
 }

@@ -1,12 +1,16 @@
 import { Hono } from 'hono'
-import { requireAuth, getAuthUser, type AuthVariables } from '../middleware/auth.js'
+import { requireAuth, getAuthUser, type AuthUser, type AuthVariables } from '../middleware/auth.js'
 import { success, badRequest, forbidden, notFound } from '../utils/response.js'
 import {
   ensureOpcTeam,
   getOpcTeamId,
+  getReviewAccessTeamIds,
   isOpcReviewUser,
+  canEnterReview,
   listTeamMembers,
 } from '../services/teams.js'
+import { listUserAccessibleDramaIds } from '../services/drama-shares.js'
+import { loadDramaById } from '../services/team-access.js'
 import {
   createCommentTag,
   createReviewComment,
@@ -22,6 +26,7 @@ import {
   getReviewDramaSettings,
   getReviewDramaSummary,
   getReviewPackage,
+  getReviewResourceDramaId,
   listActivityLogs,
   listCommentTags,
   listDeletedSubmissionsForDrama,
@@ -67,12 +72,64 @@ const app = new Hono<{ Variables: AuthVariables }>()
 
 app.use('*', requireAuth)
 
+/**
+ * 频道准入：默认所有登录用户均可进入在线审片。
+ * 项目级可见性仍由 visibleDramaIdsFor / assertDramaVisibleOr404 把守。
+ */
 function assertOpc(c: Parameters<typeof getAuthUser>[0]) {
   const user = getAuthUser(c)
-  if (!isOpcReviewUser(user.id, user.role)) {
-    return { ok: false as const, response: forbidden(c, '仅 OPC 团队可使用审片') }
+  if (!canEnterReview(user.id, user.role)) {
+    return { ok: false as const, response: forbidden(c, '当前账号暂不能使用在线审片') }
   }
   return { ok: true as const, user }
+}
+
+/**
+ * 当前用户在「在线审片」可见的项目 id 集。
+ * 与本站项目权限保持一致：普通用户 = 其所属团队项目 + 分享给其团队的项目；
+ * 平台 admin 保留「查看全部项目」的权限（返回 null 表示不限制）。
+ */
+function visibleDramaIdsFor(user: AuthUser): Set<number> | null {
+  if (user.role === 'admin') return null
+  return listUserAccessibleDramaIds(user)
+}
+
+/** 单项目访问校验：无权访问返回 forbidden */
+function assertDramaVisible(
+  c: Parameters<typeof getAuthUser>[0],
+  user: AuthUser,
+  dramaId: number,
+): Response | null {
+  const visible = visibleDramaIdsFor(user)
+  if (!visible) return null
+  if (visible.has(dramaId)) return null
+  return forbidden(c, '无权访问该项目')
+}
+
+/** 单项目访问校验：项目不存在返回 notFound，无权访问返回 forbidden */
+function assertDramaVisibleOr404(
+  c: Parameters<typeof getAuthUser>[0],
+  user: AuthUser,
+  dramaId: number,
+): Response | null {
+  const drama = loadDramaById(dramaId)
+  if (!drama || drama.deletedAt) return notFound(c, '项目不存在')
+  return assertDramaVisible(c, user, dramaId)
+}
+
+/**
+ * 按审片子资源 id 反查所属项目并校验可见性。
+ * 子资源归属项目由服务层给出；查不到归属时不做限制（交给后续逻辑处理）。
+ */
+function assertResourceDramaVisible(
+  c: Parameters<typeof getAuthUser>[0],
+  user: AuthUser,
+  kind: 'submission' | 'comment' | 'comment_tag' | 'package' | 'share' | 'flow_template' | 'flow_instance' | 'flow_task',
+  resourceId: number,
+): Response | null {
+  const dramaId = getReviewResourceDramaId(kind, resourceId)
+  if (!dramaId) return null
+  return assertDramaVisible(c, user, dramaId)
 }
 
 // GET /review/access
@@ -80,12 +137,18 @@ app.get('/access', (c) => {
   const user = getAuthUser(c)
   ensureOpcTeam()
   const teamId = getOpcTeamId()
-  const allowed = isOpcReviewUser(user.id, user.role)
+  const allowed = canEnterReview(user.id, user.role)
+  const accessTeamIds = getReviewAccessTeamIds()
+  const accessTeamMemberCount = accessTeamIds
+    .reduce((n, id) => n + listTeamMembers(id).length, 0)
   return success(c, {
     can_use_review: allowed,
     opc_team_id: teamId,
     opc_team_name: 'OPC',
-    members: allowed && teamId ? listTeamMembers(teamId) : [],
+    review_team_ids: accessTeamIds,
+    review_team_member_count: accessTeamMemberCount,
+    // OPC 名册只对审片团队成员与平台管理员可见，其余用户不返回成员清单
+    members: isOpcReviewUser(user.id, user.role) && teamId ? listTeamMembers(teamId) : [],
     capabilities: {
       custom_status: true,
       color_mark: true,
@@ -131,7 +194,12 @@ app.get('/reports', (c) => {
   if (!gate.ok) return gate.response
   const dramaIdRaw = c.req.query('drama_id')
   const dramaId = dramaIdRaw ? Number(dramaIdRaw) : null
-  return success(c, getReviewReports(Number.isFinite(dramaId as number) && (dramaId as number) > 0 ? dramaId : null))
+  const target = Number.isFinite(dramaId as number) && (dramaId as number) > 0 ? dramaId : null
+  if (target != null) {
+    const denied = assertDramaVisibleOr404(c, gate.user, target)
+    if (denied) return denied
+  }
+  return success(c, getReviewReports(target, visibleDramaIdsFor(gate.user)))
 })
 
 // POST /review/todo/:id/decide
@@ -142,6 +210,8 @@ app.post('/todo/:id/decide', async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const decision = String(body.decision || '').trim()
   if (decision !== 'approved' && decision !== 'rejected') return badRequest(c, 'decision 须为 approved 或 rejected')
+  const denied = assertResourceDramaVisible(c, gate.user, 'flow_task', id)
+  if (denied) return denied
   try {
     const instance = decideFlowTask({
       taskId: id,
@@ -160,7 +230,7 @@ app.post('/todo/:id/decide', async (c) => {
 app.get('/dramas', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
-  const items = listReviewDramas(gate.user.id)
+  const items = listReviewDramas(gate.user.id, visibleDramaIdsFor(gate.user))
   return success(c, {
     items,
     summary: {
@@ -178,7 +248,7 @@ app.get('/pending', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const limit = Number(c.req.query('limit') || 80)
-  const items = listPendingReviewBoard(limit)
+  const items = listPendingReviewBoard(limit, visibleDramaIdsFor(gate.user))
   return success(c, { items, total: items.length })
 })
 
@@ -211,6 +281,8 @@ app.put('/dramas/:dramaId/star', async (c) => {
   const body = await c.req.json().catch(() => ({}))
   const starred = !(body.starred === false || body.starred === 0 || body.starred === '0')
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   return success(c, setReviewProjectStar(gate.user.id, dramaId, starred))
 })
 
@@ -220,6 +292,8 @@ app.get('/dramas/:dramaId', (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const drama = getReviewDramaSummary(dramaId, gate.user.id)
   if (!drama) return notFound(c, '项目不存在')
   return success(c, {
@@ -233,7 +307,7 @@ app.get('/dramas/:dramaId', (c) => {
     members: listReviewDramaMembers(dramaId),
     flows: ensureDefaultFlowTemplate(dramaId, gate.user.id),
     acl: getReviewAcl(dramaId, gate.user.id, gate.user.role),
-    report: getReviewReports(dramaId),
+    report: getReviewReports(dramaId, visibleDramaIdsFor(gate.user)),
   })
 })
 
@@ -243,6 +317,8 @@ app.put('/dramas/:dramaId/settings', async (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const drama = getReviewDramaSummary(dramaId, gate.user.id)
   if (!drama) return notFound(c, '项目不存在')
   const body = await c.req.json().catch(() => ({}))
@@ -260,6 +336,8 @@ app.post('/dramas/:dramaId/statuses', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     return success(c, {
@@ -279,6 +357,8 @@ app.delete('/dramas/:dramaId/statuses/:key', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const key = c.req.param('key')
   try {
     return success(c, { items: deleteStatusDef(dramaId, key) })
@@ -292,6 +372,8 @@ app.post('/dramas/:dramaId/tags', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = createCommentTag(dramaId, String(body.name || ''), body.color != null ? String(body.color) : null)
@@ -306,6 +388,8 @@ app.delete('/tags/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'comment_tag', id)
+  if (denied) return denied
   try {
     return success(c, deleteCommentTag(id))
   } catch (err: any) {
@@ -318,6 +402,8 @@ app.post('/dramas/:dramaId/packages', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = createReviewPackage({
@@ -339,6 +425,8 @@ app.get('/packages/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'package', id)
+  if (denied) return denied
   const item = getReviewPackage(id)
   if (!item) return notFound(c, '审片包不存在')
   return success(c, { item })
@@ -349,6 +437,8 @@ app.delete('/packages/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'package', id)
+  if (denied) return denied
   try {
     return success(c, softDeleteReviewPackage(id))
   } catch (err: any) {
@@ -362,6 +452,8 @@ app.get('/dramas/:dramaId/episodes', (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const drama = getReviewDramaSummary(dramaId, gate.user.id)
   if (!drama) return notFound(c, '项目不存在')
   return success(c, {
@@ -378,6 +470,8 @@ app.get('/dramas/:dramaId/episodes/:episodeId', (c) => {
   const episodeId = Number(c.req.param('episodeId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
   if (!Number.isFinite(episodeId) || episodeId <= 0) return badRequest(c, '无效分集')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   try {
     return success(c, getEpisodeReviewBundle(dramaId, episodeId))
   } catch (err: any) {
@@ -391,6 +485,8 @@ app.post('/dramas/:dramaId/episodes/:episodeId/submissions', async (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   const episodeId = Number(c.req.param('episodeId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   const videoPath = String(body.video_path || body.path || '').trim()
   const videoUrl = body.video_url != null ? String(body.video_url) : null
@@ -420,6 +516,8 @@ app.delete('/submissions/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   try {
     return success(c, softDeleteReviewSubmission(id))
   } catch (err: any) {
@@ -432,6 +530,8 @@ app.post('/submissions/:id/restore', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   try {
     return success(c, { item: restoreReviewSubmission(id) })
   } catch (err: any) {
@@ -444,6 +544,8 @@ app.delete('/submissions/:id/purge', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   try {
     return success(c, purgeReviewSubmission(id))
   } catch (err: any) {
@@ -457,6 +559,8 @@ app.get('/dramas/:dramaId/trash', (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const drama = getReviewDramaSummary(dramaId, gate.user.id)
   if (!drama) return notFound(c, '项目不存在')
   return success(c, { items: listDeletedSubmissionsForDrama(dramaId) })
@@ -467,6 +571,8 @@ app.put('/submissions/:id/status', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   const status = String(body.status || '').trim() as ReviewSubmissionStatus
   try {
@@ -487,6 +593,8 @@ app.put('/submissions/:id/meta', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = updateReviewSubmissionMeta(id, {
@@ -504,6 +612,8 @@ app.get('/submissions/:id/export', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const format = String(c.req.query('format') || 'csv').toLowerCase() as 'csv' | 'json' | 'html'
   try {
     const file = exportSubmissionComments(id, ['csv', 'json', 'html'].includes(format) ? format : 'csv')
@@ -525,6 +635,8 @@ app.get('/submissions/:id/comments', (c) => {
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
   if (!Number.isFinite(id) || id <= 0) return badRequest(c, '无效版本')
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   return success(c, { items: listReviewComments(id) })
 })
 
@@ -533,6 +645,8 @@ app.post('/submissions/:id/comments', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = createReviewComment({
@@ -557,6 +671,8 @@ app.put('/comments/:id/resolved', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'comment', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   const resolved = !(body.resolved === false || body.resolved === 0 || body.resolved === '0')
   try {
@@ -572,6 +688,8 @@ app.delete('/comments/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'comment', id)
+  if (denied) return denied
   try {
     return success(c, softDeleteReviewComment(id))
   } catch (err: any) {
@@ -585,6 +703,8 @@ app.get('/dramas/:dramaId/shares', (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   if (!Number.isFinite(dramaId) || dramaId <= 0) return badRequest(c, '无效项目')
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const drama = getReviewDramaSummary(dramaId, gate.user.id)
   if (!drama) return notFound(c, '项目不存在')
   return success(c, { items: listReviewSharesForDrama(dramaId) })
@@ -595,6 +715,8 @@ app.post('/submissions/:id/shares', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = createReviewShare({
@@ -622,6 +744,8 @@ app.delete('/shares/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'share', id)
+  if (denied) return denied
   try {
     return success(c, { item: revokeReviewShare(id) })
   } catch (err: any) {
@@ -634,6 +758,8 @@ app.get('/dramas/:dramaId/members', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   return success(c, {
     items: listReviewDramaMembers(dramaId),
     acl: getReviewAcl(dramaId, gate.user.id, gate.user.role),
@@ -649,6 +775,8 @@ app.put('/dramas/:dramaId/members', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const acl = getReviewAcl(dramaId, gate.user.id, gate.user.role)
   if (!acl.can_manage_flow && acl.role !== 'admin' && gate.user.role !== 'admin') {
     return forbidden(c, '无权限管理成员')
@@ -677,6 +805,8 @@ app.delete('/dramas/:dramaId/members/:userId', (c) => {
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
   const userId = Number(c.req.param('userId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const acl = getReviewAcl(dramaId, gate.user.id, gate.user.role)
   if (!acl.can_manage_flow && acl.role !== 'admin' && gate.user.role !== 'admin') {
     return forbidden(c, '无权限管理成员')
@@ -689,6 +819,8 @@ app.get('/dramas/:dramaId/flows', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   return success(c, { items: ensureDefaultFlowTemplate(dramaId, gate.user.id) })
 })
 
@@ -697,6 +829,8 @@ app.post('/dramas/:dramaId/flows', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const dramaId = Number(c.req.param('dramaId'))
+  const denied = assertDramaVisibleOr404(c, gate.user, dramaId)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const item = createFlowTemplate({
@@ -721,6 +855,8 @@ app.delete('/flows/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'flow_template', id)
+  if (denied) return denied
   try {
     return success(c, deleteFlowTemplate(id))
   } catch (err: any) {
@@ -733,6 +869,8 @@ app.post('/submissions/:id/flow/start', async (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   const body = await c.req.json().catch(() => ({}))
   try {
     const instance = startSubmissionFlow({
@@ -753,6 +891,8 @@ app.get('/submissions/:id/flows', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'submission', id)
+  if (denied) return denied
   return success(c, { items: listSubmissionFlows(id) })
 })
 
@@ -761,6 +901,8 @@ app.get('/flow-instances/:id', (c) => {
   const gate = assertOpc(c)
   if (!gate.ok) return gate.response
   const id = Number(c.req.param('id'))
+  const denied = assertResourceDramaVisible(c, gate.user, 'flow_instance', id)
+  if (denied) return denied
   const item = getFlowInstance(id)
   if (!item) return notFound(c, '流程实例不存在')
   return success(c, { item })

@@ -82,7 +82,7 @@ export function listFunshionPricingPayload() {
     models_order: [
       FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST,
       FUNSHION_VIDEO_MODELS.SEEDANCE_2_0,
-      FUNSHION_VIDEO_MODELS.SEEDANCE_2_5,
+      FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI,
     ],
   }
 }

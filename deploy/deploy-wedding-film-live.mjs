@@ -32,7 +32,7 @@ function mustInclude(rel, text) {
   }
 }
 
-mustInclude('backend/src/services/wedding-film.ts', "return role === 'admin'")
+mustInclude('backend/src/services/wedding-film.ts', 'return !isWeddingFilmKilled()')
 mustInclude('backend/src/services/wedding-film.ts', 'SEEDANCE_2_0_FAST')
 mustInclude('backend/src/services/wedding-film.ts', 'skill_remake_segments')
 mustInclude('backend/src/services/wedding-film.ts', 'planWeddingSkillWindows')
@@ -45,7 +45,7 @@ mustInclude('backend/src/index.ts', "api.route('/wedding-film', weddingFilm)")
 mustInclude('backend/src/db/index.ts', 'CREATE TABLE IF NOT EXISTS wedding_film_orders')
 mustInclude('frontend/app/constants/toolbox-items.js', "to: '/wedding-film'")
 mustInclude('frontend/app/pages/index.vue', '婚礼微电影')
-mustInclude('frontend/app/pages/wedding-film/index.vue', '管理员测试已开放')
+mustInclude('frontend/app/constants/home-tool-tiles.js', '把你们的故事，拍成一部电影')
 
 function run(cmd, args, cwd) {
   return new Promise((resolve, reject) => {

@@ -1,0 +1,9 @@
+{
+  "name": "silver-memoir-miniprogram",
+  "version": "0.1.0",
+  "private": true,
+  "description": "人生传记独立小程序：引导式访谈 + 出片券，调用现有产品 API 生成视频",
+  "scripts": {
+    "server": "node server/index.js"
+  }
+}

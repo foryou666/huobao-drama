@@ -1,5 +1,6 @@
 const TOKEN_KEY = 'hg_auth_token'
 const USER_KEY = 'hg_auth_user'
+const IMPERSONATOR_KEY = 'hg_impersonator_session'
 
 export interface StoredUser {
   id: number
@@ -17,6 +18,12 @@ export interface StoredUser {
   can_use_special_offer_2?: boolean
   can_access_camp_course?: boolean
   created_at?: string
+}
+
+export interface ImpersonatorSession {
+  token: string
+  user: StoredUser
+  active_team_id?: number | null
 }
 
 export function getAuthToken(): string | null {
@@ -40,9 +47,32 @@ export function getStoredUser(): StoredUser | null {
   }
 }
 
+export function getImpersonatorSession(): ImpersonatorSession | null {
+  if (typeof localStorage === 'undefined') return null
+  const raw = localStorage.getItem(IMPERSONATOR_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as ImpersonatorSession
+    if (!parsed?.token || !parsed?.user?.id) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function setImpersonatorSession(session: ImpersonatorSession) {
+  localStorage.setItem(IMPERSONATOR_KEY, JSON.stringify(session))
+}
+
+export function clearImpersonatorSession() {
+  if (typeof localStorage === 'undefined') return
+  localStorage.removeItem(IMPERSONATOR_KEY)
+}
+
 export function clearAuthSession() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
+  clearImpersonatorSession()
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('hg_active_team_id')
   }

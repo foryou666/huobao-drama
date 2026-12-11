@@ -79,12 +79,16 @@ export async function refreshBlobdrawLiveModelIds(apiKey: string) {
     const status = item?.status
     if (status != null && Number(status) === 0) continue
     const name = String(item?.name || item?.model || '').trim()
+    const displayName = String(item?.display_name || item?.displayName || '').trim()
     const id = Number(item?.id)
     if (!name || !Number.isFinite(id) || id <= 0) continue
     noteBlobdrawLiveModelId(name, id)
-    const matched = matchStoredBlobdrawModel(name)
+    const matched = matchStoredBlobdrawModel(name) || matchStoredBlobdrawModel(displayName)
     if (matched && matched.toLowerCase() !== name.toLowerCase()) {
       noteBlobdrawLiveModelId(matched, id, false)
+    }
+    if (displayName && displayName.toLowerCase() !== name.toLowerCase()) {
+      noteBlobdrawLiveModelId(displayName, id, false)
     }
   }
 }
@@ -107,7 +111,7 @@ export class BlobdrawVideoAdapter implements VideoProviderAdapter {
       idempotency_key: `blobdraw-${record.id || 0}-${randomUUID()}`,
       mode: prepared.mode,
       resolution: normalizeBlobdrawResolution(record.resolution, model),
-      aspect_ratio: normalizeBlobdrawAspectRatio(record.aspectRatio),
+      aspect_ratio: normalizeBlobdrawAspectRatio(record.aspectRatio, model),
       duration: normalizeBlobdrawDuration(record.duration, model),
     }
     if (prepared.image_asset_ids.length) body.image_asset_ids = prepared.image_asset_ids

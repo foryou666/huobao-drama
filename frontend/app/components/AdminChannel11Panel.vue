@@ -3,7 +3,7 @@
     <div class="settings-head">
       <h2 class="settings-title">通道11</h2>
       <p class="settings-desc">
-        BlobDraw 通道：当前对接 Seedance2.5-DD（480p）、MiniMax-H3（768p）、wan3.0-video（固定 480p），本站均为 980 积分/条（9.8元）。API Key 管理、本站任务明细与盈亏统计。
+        BlobDraw 通道：当前对接 Seedance2.5-TJA渠道A（仅 480p，980 积分/条）。TW/AP/BO/MiniMax 等已下线（历史任务仍可对账）。API Key 管理、本站任务明细与盈亏统计。
       </p>
     </div>
 
@@ -99,7 +99,7 @@
       <div v-if="balanceTasks.length" class="upstream-task-panel">
         <div class="upstream-task-head">本站任务扣费明细</div>
         <p class="dim setup-desc">
-          来自本站 <code>video_generations</code>（provider=blobdraw）。估算费用按刊例（上游 100 积分 = 1 元：DD-2.5-3010 按条约 4.5 元；MiniMax-H3 按秒 0.2 元；wan3.0-video 按条约 2.1 元/480p；历史 mm/hss 等仍按原刊例）；实付列为刊例估算，除非已入库实际成本。
+          来自本站 <code>video_generations</code>（provider=blobdraw）。估算费用按刊例（上游 100 积分 = 1 元：BO-2.5-301010 按条 480p≈4.8 元 / 720p≈6.3 元；MiniMax-H3 按秒 0.2 元；历史 DD/wan/mm/hss 等仍按原刊例）。此面板仅管理员可见；前台不展示上游价。
         </p>
         <table class="user-table upstream-task-table">
           <thead>

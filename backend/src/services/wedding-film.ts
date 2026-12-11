@@ -1,33 +1,39 @@
 /**
  * 婚礼微电影。
- * 管理员可测试。普通用户关闭。WEDDING_FILM_ENABLED=0 可整体关掉。
- * 流程：选样片 Skill → 两张正脸照 → 通道10 参考视频复刻。
- * 样片已离线切成 ≤15s 片段并写好逐段文字分镜，下单只引用预处理结果；全部成功后拼接。
+ * 对所有登录用户开放。WEDDING_FILM_ENABLED=0 或后台关闭可整体关掉。
+ * 样片复刻按整部片一口价；定制剧情按分钟一口价。用户只看到标清 / 高清。
+ * 出片走后台配置的上游。裁切、拼接、配乐、封面交给本地 ffmpeg 机器，服务器不转码。
  */
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import ffmpeg from 'fluent-ffmpeg'
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
-import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { downloadFile } from '../utils/storage.js'
 import { chargeCredits, refundCreditTransaction } from './credits.js'
 import { generateVideo } from './video-generation.js'
-import { SPARK_HUB_VIDEO_MODELS, normalizeSparkHubDuration } from '../constants/spark-hub.js'
-import { assertSparkHubApiKey, findSparkHubVideoConfig } from '../utils/spark-hub-video-options.js'
+import { resolveJimengBillingSeconds } from '../constants/jimeng-web.js'
+import { assertJimengSessionConfigured } from '../utils/jimeng-web-video-options.js'
 import { VideoSubmitRateLimitError } from '../utils/video-submit-dedup.js'
 import { CREDIT_ACTIONS, CREDITS_PER_YUAN } from '../constants/credit-actions.js'
+import { consumeExperienceCoupon, quoteExperienceCoupon, releaseExperienceCoupon } from './experience-coupons.js'
+import { getListedCreatorWork, listListedCreatorWorks, recordCreatorUse, voidCreatorRevenue } from './creators.js'
+import { applyAgentDiscount } from './agents.js'
+import { enqueueFfmpegOp, waitFfmpegLanJob } from './ffmpeg-lan-queue.js'
+import { ensureRemakeRefNoBurntSubtitles } from './viral-remake.js'
 import {
-  remakeSurchargeCredits,
-  remakeVideoCredits,
-} from './viral-remake.js'
+  getWeddingFilmSettings,
+  quoteWeddingCustom,
+  quoteWeddingPackage,
+  resolveFilmJimengRoute,
+  weddingMaxPackageSec,
+  weddingPricingNote,
+  type WeddingQualityId,
+} from './wedding-film-settings.js'
 import {
   WEDDING_FILM_SKILLS,
-  WEDDING_SKILL_SEGMENT_MAX_SEC,
-  WEDDING_SKILL_TOTAL_MAX_SEC,
   buildWeddingSkillPrompt,
   encodeWeddingSkillSeg,
   getWeddingFilmSkill,
@@ -153,63 +159,143 @@ function isWeddingFilmKilled() {
   return value === '0' || value === 'false' || value === 'off' || value === 'no'
 }
 
-export function canUseWeddingFilm(role: string | null | undefined) {
-  if (isWeddingFilmKilled()) return false
-  return role === 'admin'
+/** 已对所有登录用户开放；设 WEDDING_FILM_ENABLED=0 可整体关闭 */
+export function canUseWeddingFilm(_role: string | null | undefined) {
+  return !isWeddingFilmKilled()
 }
 
-/** 按时长 + 段数计费：每秒 1 元 + 每段服务费 10 元 */
-export function estimateSkillCredits(durationSec: number, segmentCount = 1) {
-  const sec = Math.max(4, Math.round(Number(durationSec) || 4))
-  const segments = Math.max(1, Math.round(Number(segmentCount) || 1))
-  const video = remakeVideoCredits(sec)
-  const surcharge = remakeSurchargeCredits() * segments
+/** 样片原片须大于该秒数才可下单；计费时长也按该值封底 */
+export const WEDDING_MIN_SOURCE_SEC = 15
+export const WEDDING_QUALITIES = {
+  standard: { label: '标清' },
+  hd: { label: '高清' },
+} as const
+export type WeddingQuality = keyof typeof WEDDING_QUALITIES
+
+export function normalizeWeddingQuality(raw: unknown): WeddingQuality {
+  return String(raw || '').trim().toLowerCase() === 'hd' ? 'hd' : 'standard'
+}
+
+export function estimateSkillCredits(durationSec: number, segmentCount = 1, quality: WeddingQualityId = 'standard') {
+  const sourceSec = Math.max(0, Number(durationSec) || 0)
+  const settings = getWeddingFilmSettings()
+  const quote = quoteWeddingPackage(sourceSec, quality, settings)
   return {
-    duration_sec: sec,
-    segment_count: segments,
-    video_credits: video,
-    surcharge_credits: surcharge,
-    credit_cost: video + surcharge,
-    yuan: Math.round((video + surcharge) / CREDITS_PER_YUAN),
+    source_duration_sec: Math.round(sourceSec * 10) / 10,
+    duration_sec: Math.round(sourceSec),
+    segment_count: Math.max(1, Math.round(Number(segmentCount) || 1)),
+    credit_cost: quote.ok ? quote.credits : 0,
+    yuan: quote.ok ? quote.yuan : 0,
+    tier_max_sec: quote.tier_max_sec,
+    quote_ok: quote.ok,
+    quote_message: quote.message,
   }
+}
+
+function previewShot(segments: Array<{ path?: string; video_prompt?: string; duration_sec: number }>, maxSec: number) {
+  const picked: typeof segments = []
+  let acc = 0
+  for (const seg of segments) {
+    if (acc >= maxSec - 0.2) break
+    picked.push(seg)
+    acc += Number(seg.duration_sec) || 0
+  }
+  const used = picked.length ? picked : segments.slice(0, 1)
+  return {
+    index: 1,
+    start_sec: 0,
+    duration_sec: Math.min(maxSec, Math.max(4, Math.round(acc || maxSec))),
+    path: used.map((item) => item.path).filter(Boolean).join('|'),
+    video_prompt: used.map((item) => item.video_prompt).filter(Boolean).join('\n'),
+  }
+}
+
+function skillSourceTooShort(durationSec: number) {
+  return !(Number(durationSec) > getWeddingFilmSettings().min_source_sec)
 }
 
 function skillQuote(skill: WeddingFilmSkill) {
+  const settings = getWeddingFilmSettings()
   const prepared = loadPreparedSkill(skill.id)
-  if (prepared) {
-    return {
-      prepared: true,
-      ...estimateSkillCredits(prepared.duration_sec, prepared.segments.length),
-    }
-  }
-  const duration = Math.max(1, Math.round(Number(skill.duration_sec) || WEDDING_SKILL_SEGMENT_MAX_SEC))
-  const windows = planWeddingSkillWindows(duration, WEDDING_SKILL_SEGMENT_MAX_SEC)
+  const duration = prepared
+    ? prepared.duration_sec
+    : Math.max(1, Math.round(Number(skill.duration_sec) || settings.segment_max_sec))
+  const segments = prepared
+    ? prepared.segments.length
+    : planWeddingSkillWindows(duration, settings.segment_max_sec).length
+  const sd = estimateSkillCredits(duration, segments, 'standard')
+  const hd = estimateSkillCredits(duration, segments, 'hd')
+  const tooLong = !sd.quote_ok
   return {
-    prepared: false,
-    ...estimateSkillCredits(duration, windows.length),
+    prepared: !!prepared,
+    too_short: skillSourceTooShort(duration),
+    too_long: tooLong,
+    ...sd,
+    sd_yuan: sd.yuan,
+    hd_yuan: hd.yuan,
+    sd_credits: sd.credit_cost,
+    hd_credits: hd.credit_cost,
   }
 }
 
+function creatorSkillCards(settings: ReturnType<typeof getWeddingFilmSettings>) {
+  return listListedCreatorWorks().map((work) => {
+    const duration = Math.max(1, Number(work.duration_sec) || 30)
+    const sd = estimateSkillCredits(duration, 1, 'standard')
+    const hd = estimateSkillCredits(duration, 1, 'hd')
+    return {
+      id: `creator:${work.id}`,
+      label: work.title,
+      author: work.creator_name,
+      summary: '创作者案例',
+      tags: ['创作者'],
+      aspect: '16:9',
+      poster: '',
+      video: work.public_url,
+      prepared: true,
+      too_short: skillSourceTooShort(duration),
+      too_long: !sd.quote_ok,
+      orderable: !skillSourceTooShort(duration),
+      has_original_music: false,
+      duration_sec: duration,
+      segment_count: duration <= settings.segment_max_sec + 0.05 ? 1 : Math.ceil(duration / settings.segment_max_sec),
+      sd_yuan: sd.yuan,
+      hd_yuan: hd.yuan,
+      yuan: sd.yuan,
+      credit_cost: sd.credit_cost,
+      creator: true,
+    }
+  })
+}
+
 export function weddingFilmMeta(role: string | null | undefined) {
+  const settings = getWeddingFilmSettings()
+  const open = canUseWeddingFilm(role) && settings.enabled
   return {
-    enabled: canUseWeddingFilm(role),
-    admin_only: true,
-    mode: 'skill_remake_segments',
-    credits_per_yuan: CREDITS_PER_YUAN,
-    segment_max_sec: WEDDING_SKILL_SEGMENT_MAX_SEC,
-    max_duration_sec: WEDDING_SKILL_TOTAL_MAX_SEC,
-    model: SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST,
-    resolution: '480p',
+    enabled: open,
+    admin_only: false,
+    mode: 'package',
+    credits_per_yuan: 100,
+    min_source_sec: settings.min_source_sec,
+    max_duration_sec: weddingMaxPackageSec(settings),
+    qualities: [
+      { id: 'standard', label: '标清' },
+      { id: 'hd', label: '高清' },
+    ],
+    default_quality: 'standard',
     pricing: {
-      yuan_per_sec: 1,
-      surcharge_yuan_per_segment: 10,
-      note: '超过 15 秒会自动切段复刻再拼接；按样片全长计费，每段另加 10 元服务费。',
+      tiers: settings.tiers,
+      custom_sd_yuan_per_min: settings.custom_sd_yuan_per_min,
+      custom_hd_yuan_per_min: settings.custom_hd_yuan_per_min,
+      custom_max_minutes: settings.custom_max_minutes,
+      note: weddingPricingNote(settings),
+      service_contact: settings.service_contact,
     },
     uploads: [
       { id: 'groom', label: '新郎正脸照', required: true, hint: '正脸、五官无遮挡。脸以这张为准，服装跟样片走。' },
       { id: 'bride', label: '新娘正脸照', required: true, hint: '正脸、五官无遮挡。脸以这张为准，服装跟样片走。' },
     ],
-    skills: WEDDING_FILM_SKILLS.map((skill) => {
+    skills: [...WEDDING_FILM_SKILLS.map((skill) => {
       const quote = skillQuote(skill)
       return {
         id: skill.id,
@@ -221,13 +307,20 @@ export function weddingFilmMeta(role: string | null | undefined) {
         poster: weddingSkillPosterUrl(skill),
         video: weddingSkillVideoUrl(skill),
         prepared: quote.prepared,
+        too_short: quote.too_short,
+        too_long: quote.too_long,
+        orderable: quote.prepared && !quote.too_short,
         has_original_music: !!loadPreparedSkill(skill.id)?.music_path,
-        duration_sec: quote.duration_sec,
-        segment_count: quote.segment_count,
-        credit_cost: quote.credit_cost,
-        yuan: quote.yuan,
+        duration_sec: quote.source_duration_sec || quote.duration_sec,
+        segment_count: (quote.source_duration_sec || quote.duration_sec) <= settings.segment_max_sec + 0.05
+          ? 1
+          : quote.segment_count,
+        sd_yuan: quote.sd_yuan,
+        hd_yuan: quote.hd_yuan,
+        yuan: quote.sd_yuan,
+        credit_cost: quote.sd_credits,
       }
-    }),
+    }), ...creatorSkillCards(settings)],
     music: {
       modes: WEDDING_MUSIC_MODES.map((id) => ({ id, label: WEDDING_MUSIC_MODE_LABELS[id] })),
       library: WEDDING_MUSIC_LIBRARY
@@ -249,7 +342,7 @@ function cleanName(raw: unknown, fallback: string) {
   return text || fallback
 }
 
-function assertPhotoPath(raw: unknown, label: string) {
+async function assertPhotoPath(raw: unknown, label: string) {
   const rel = String(raw ?? '').trim().replace(/^\/+/, '')
   if (!rel || rel.includes('..') || rel.includes('\\')) {
     throw new Error(`${label}路径无效，请重新上传`)
@@ -257,8 +350,8 @@ function assertPhotoPath(raw: unknown, label: string) {
   if (!/^static\/uploads\/.+\.(jpg|jpeg|png|webp)$/i.test(rel)) {
     throw new Error(`${label}请使用 jpg、png 或 webp`)
   }
-  const abs = resolveMediaFilePath(rel)
-  if (!abs || !fs.existsSync(abs)) throw new Error(`${label}文件不存在，请重新上传`)
+  const abs = await ensureLocalMediaPath(rel)
+  if (!abs) throw new Error(`${label}文件不存在，请重新上传`)
   return rel
 }
 
@@ -290,6 +383,9 @@ const isLocalVideoFile = isLocalMediaFile
  */
 async function ensureLocalShotVideo(shot: ReturnType<typeof loadShots>[number]): Promise<string | null> {
   if (isLocalVideoFile(shot.videoPath)) return String(shot.videoPath)
+  // 本地已清理 → 先尝试从 OSS 拉回
+  const fromOss = await ensureLocalMediaPath(String(shot.videoPath || ''))
+  if (fromOss) return String(shot.videoPath)
   const started = Date.now()
   while (shot.videoGenerationId && Date.now() - started < LOCAL_VIDEO_WAIT_MS) {
     const [row] = db.select({ localPath: schema.videoGenerations.localPath })
@@ -314,83 +410,24 @@ async function ensureLocalShotVideo(shot: ReturnType<typeof loadShots>[number]):
   }
 }
 
-function runFfmpeg(build: (cmd: ffmpeg.FfmpegCommand) => ffmpeg.FfmpegCommand) {
-  ensureFfmpegConfigured()
-  return new Promise<void>((resolve, reject) => {
-    build(ffmpeg())
-      .on('end', () => resolve())
-      .on('error', (err) => reject(err))
-      .run()
-  })
+async function runLocalMedia(title: string, spec: {
+  op: string
+  sources: string[]
+  start_sec?: number
+  duration_sec?: number
+  loop?: boolean
+  times?: number[]
+  output_dir?: string
+  output_name?: string
+}) {
+  const id = enqueueFfmpegOp({ title, spec })
+  return String(await waitFfmpegLanJob(id, 45 * 60 * 1000) || '')
 }
 
-function probeMediaDuration(abs: string): Promise<number> {
-  ensureFfmpegConfigured()
-  return new Promise((resolve) => {
-    ffmpeg.ffprobe(abs, (err, metadata) => {
-      if (err) return resolve(0)
-      resolve(Number(metadata.format?.duration || 0))
-    })
-  })
-}
-
-/**
- * 拼接静音画面。每段裁到原片段时长（上游按整秒出片，会比原片段略长），
- * 这样整条与原片同一时间轴，原片音乐才对得上。
- */
-async function concatLocalVideos(orderId: number, relativePaths: string[], outpoints: Array<number | null>) {
-  const abs = relativePaths.map((item) => resolveMediaFilePath(item))
-  const missing = abs.findIndex((item) => !item || !fs.existsSync(item))
-  if (missing >= 0) {
-    console.warn(`[wedding-film] concat skipped #${orderId}: segment ${missing + 1} has no local file`)
-    return null
-  }
-  const outDir = path.join(STORAGE_ROOT, 'wedding-film')
-  fs.mkdirSync(outDir, { recursive: true })
-  const outputPath = path.join(outDir, `order-${orderId}-video.mp4`)
-  const listPath = path.join(outDir, `order-${orderId}.txt`)
-  const list = abs.map((item, index) => {
-    const normalized = String(item).replace(/\\/g, '/')
-    const line = `file '${normalized.replace(/'/g, `'\\''`)}'`
-    const outpoint = outpoints[index]
-    return outpoint && outpoint > 0 ? `${line}\noutpoint ${outpoint.toFixed(3)}` : line
-  }).join('\n')
-  fs.writeFileSync(listPath, list, 'utf8')
-  try {
-    await runFfmpeg((cmd) => cmd
-      .input(listPath)
-      .inputOptions(['-f', 'concat', '-safe', '0'])
-      // 重编码：各段来自独立任务，时间戳/编码参数可能不一致，直接 copy 会卡顿或报错
-      .outputOptions(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart'])
-      .output(outputPath))
-  } finally {
-    fs.rmSync(listPath, { force: true })
-  }
-  return fs.existsSync(outputPath) ? outputPath : null
-}
-
-/** 给静音画面配乐。original 与画面同一时间轴不循环；其它音乐不够长就循环 */
-async function muxWeddingMusic(videoAbs: string, audioAbs: string, outAbs: string, loop: boolean) {
-  const duration = await probeMediaDuration(videoAbs)
-  if (!(duration > 0)) throw new Error('无法读取成片时长')
-  const fadeOut = Math.min(2, duration / 4)
-  const fades = [
-    loop ? 'afade=t=in:st=0:d=0.5' : '',
-    `afade=t=out:st=${Math.max(0, duration - fadeOut).toFixed(2)}:d=${fadeOut.toFixed(2)}`,
-  ].filter(Boolean).join(',')
-  await runFfmpeg((cmd) => {
-    cmd.input(videoAbs).input(audioAbs)
-    if (loop) cmd.inputOptions(['-stream_loop', '-1'])
-    return cmd
-      .outputOptions([
-        '-map', '0:v:0', '-map', '1:a:0',
-        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
-        '-af', fades,
-        '-t', duration.toFixed(3),
-        '-movflags', '+faststart',
-      ])
-      .output(outAbs)
-  })
+function assertLocalResult(raw: string) {
+  const rel = raw.replace(/^\/+/, '')
+  if (!rel.startsWith('static/') || !isLocalMediaFile(rel)) throw new Error('本地处理没有返回文件')
+  return rel
 }
 
 async function generateSkillAiMusic(skillId: string): Promise<string> {
@@ -402,9 +439,9 @@ async function generateSkillAiMusic(skillId: string): Promise<string> {
 }
 
 /** 解析本单配乐文件；失败时返回原因，成片退回无声版 */
-async function resolveOrderMusic(order: NonNullable<ReturnType<typeof loadOrder>>): Promise<{ abs: string | null; loop: boolean; note: string | null }> {
+async function resolveOrderMusic(order: NonNullable<ReturnType<typeof loadOrder>>): Promise<{ rel: string | null; loop: boolean; note: string | null }> {
   const mode = normalizeWeddingMusicMode(order.musicMode)
-  if (mode === 'none') return { abs: null, loop: false, note: null }
+  if (mode === 'none') return { rel: null, loop: false, note: null }
   try {
     let rel: string | null = null
     if (mode === 'original') rel = loadPreparedSkill(order.templateId)?.music_path || null
@@ -412,61 +449,85 @@ async function resolveOrderMusic(order: NonNullable<ReturnType<typeof loadOrder>
     if (mode === 'ai') {
       rel = order.musicTrack && isLocalMediaFile(order.musicTrack)
         ? order.musicTrack
-        : await generateSkillAiMusic(order.templateId)
+        : await generateSkillAiMusic(order.orderMode === 'custom' ? 'custom' : order.templateId)
       db.update(schema.weddingFilmOrders).set({ musicTrack: rel, updatedAt: now() })
         .where(eq(schema.weddingFilmOrders.id, order.id)).run()
     }
-    const abs = rel ? resolveMediaFilePath(rel) : null
-    if (!abs || !fs.existsSync(abs)) throw new Error('配乐文件不存在')
-    return { abs, loop: mode !== 'original', note: null }
+    if (!rel || !isLocalMediaFile(rel)) throw new Error('配乐文件不存在')
+    return { rel, loop: mode !== 'original', note: null }
   } catch (err) {
     console.warn(`[wedding-film] music skipped #${order.id}:`, publicError(err))
-    return { abs: null, loop: false, note: `${WEDDING_MUSIC_MODE_LABELS[mode]}没有成功，已交付无声版` }
+    return { rel: null, loop: false, note: `${WEDDING_MUSIC_MODE_LABELS[mode]}没有成功，已交付无声版` }
   }
 }
 
-/** 拼接 + 配乐，返回成片相对路径 */
+/** 拼接 + 配乐都交给本地机器，返回成片相对路径 */
 async function buildWeddingFilmOutput(
   order: NonNullable<ReturnType<typeof loadOrder>>,
   localPaths: string[],
-  outpoints: Array<number | null>,
 ) {
-  const silentAbs = await concatLocalVideos(order.id, localPaths, outpoints)
-  if (!silentAbs) return { outputPath: null, note: null }
-  const finalName = `order-${order.id}.mp4`
-  const finalAbs = path.join(STORAGE_ROOT, 'wedding-film', finalName)
+  if (!localPaths.length) return { outputPath: null, note: null }
+  let videoRel = localPaths[0]
+  if (localPaths.length > 1) {
+    videoRel = assertLocalResult(await runLocalMedia('婚礼成片拼接', {
+      op: 'concat',
+      sources: localPaths,
+      output_dir: 'wedding-film',
+      output_name: `order-${order.id}-video.mp4`,
+    }))
+  }
   const music = await resolveOrderMusic(order)
   let note = music.note
-  if (music.abs) {
+  let output = videoRel
+  if (music.rel) {
     try {
-      await muxWeddingMusic(silentAbs, music.abs, finalAbs, music.loop)
+      output = assertLocalResult(await runLocalMedia('婚礼成片配乐', {
+        op: 'mux',
+        sources: [videoRel, music.rel],
+        loop: music.loop,
+        output_dir: 'wedding-film',
+        output_name: `order-${order.id}.mp4`,
+      }))
     } catch (err) {
       console.warn(`[wedding-film] mux failed #${order.id}:`, publicError(err))
-      note = '配乐合成失败，已交付无声版'
+      note = '配乐没有合成成功，已交付无声版'
+      output = videoRel
     }
   }
-  if (!music.abs || note) fs.renameSync(silentAbs, finalAbs)
-  else fs.rmSync(silentAbs, { force: true })
-  await ensureOrderPoster(order.id).catch(() => null)
-  return { outputPath: `static/wedding-film/${finalName}`, note }
+  await ensureOrderPoster(order.id, output).catch(() => null)
+  return { outputPath: output, note }
 }
 
 function orderPosterRel(orderId: number) {
   return `static/wedding-film/order-${orderId}.jpg`
 }
 
-/** 成片封面：列表只显示这张图，点开才加载视频 */
-async function ensureOrderPoster(orderId: number) {
-  const videoAbs = path.join(STORAGE_ROOT, 'wedding-film', `order-${orderId}.mp4`)
+/** 成片封面：抽一帧交给本地机器，列表只显示这张图 */
+async function ensureOrderPoster(orderId: number, videoRel: string) {
   const posterAbs = path.join(STORAGE_ROOT, 'wedding-film', `order-${orderId}.jpg`)
-  if (fs.existsSync(posterAbs) && fs.statSync(posterAbs).mtimeMs >= fs.statSync(videoAbs).mtimeMs) return
-  if (!fs.existsSync(videoAbs)) return
-  const duration = await probeMediaDuration(videoAbs)
-  await runFfmpeg((cmd) => cmd
-    .input(videoAbs)
-    .inputOptions(['-ss', Math.min(2, Math.max(0, duration / 3)).toFixed(2)])
-    .outputOptions(['-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', '-update', '1'])
-    .output(posterAbs))
+  if (fs.existsSync(posterAbs)) return
+  if (!(await ensureLocalMediaPath(videoRel))) return
+  const raw = await runLocalMedia('婚礼成片封面', {
+    op: 'frames',
+    sources: [videoRel],
+    times: [1.2],
+  })
+  const parsed = JSON.parse(raw) as { frames?: Array<{ path?: string }> }
+  const frame = String(parsed?.frames?.[0]?.path || '')
+  const frameAbs = await ensureLocalMediaPath(frame)
+  if (!frameAbs) return
+  fs.mkdirSync(path.dirname(posterAbs), { recursive: true })
+  fs.copyFileSync(frameAbs, posterAbs)
+}
+
+function buildCustomShotPrompt(story: string, index: number, total: number) {
+  return [
+    `这是一部婚礼微电影的第 ${index}/${total} 段，按剧情顺序往下拍。`,
+    `剧情：${story}`,
+    '用@图片1作为新郎正脸，用@图片2作为新娘正脸，五官必须是照片里的人。',
+    '人物站在真实场景里，能看到墙、地面和纵深。不要纯色背景，不要棚拍空底。',
+    '不要字幕，不要水印，不要花字，不要画面文字。',
+  ].join('')
 }
 
 export async function createWeddingFilmOrder(input: {
@@ -480,25 +541,63 @@ export async function createWeddingFilmOrder(input: {
   musicMode?: unknown
   musicTrack?: unknown
   musicDisclaimerAccepted?: unknown
+  quality?: unknown
+  orderMode?: unknown
+  story?: unknown
+  minutes?: unknown
+  packageSpan?: unknown
+  couponCode?: unknown
 }) {
-  if (!canUseWeddingFilm(input.role)) {
-    throw new Error('婚礼微电影目前仅管理员可测试，本次不会扣积分')
+  const settings = getWeddingFilmSettings()
+  if (!canUseWeddingFilm(input.role) || !settings.enabled) {
+    throw new Error('婚礼微电影暂时关闭，本次不会扣积分')
   }
+  const orderMode = String(input.orderMode || 'skill').trim() === 'custom' ? 'custom' : 'skill'
+  if (orderMode === 'custom') throw new Error('定制剧情请联系客服，不在页面上填写')
   const skillId = String(input.templateId || '').trim()
-  const skill = getWeddingFilmSkill(skillId)
-  if (!skill) throw new Error('请先在下方样片里选择一条 Skill')
-  const groomPhoto = assertPhotoPath(input.groomPhoto, '新郎照片')
-  const bridePhoto = assertPhotoPath(input.bridePhoto, '新娘照片')
+  const creatorWork = orderMode === 'skill' && skillId.startsWith('creator:')
+    ? getListedCreatorWork(Number(skillId.slice('creator:'.length)))
+    : null
+  const skill = orderMode === 'skill'
+    ? (creatorWork
+      ? {
+          id: skillId,
+          label: creatorWork.title,
+          author: creatorWork.creator_name,
+          summary: '创作者案例',
+          aspect: '16:9' as const,
+        }
+      : getWeddingFilmSkill(skillId))
+    : null
+  if (orderMode === 'skill' && !skill) throw new Error('请先在下方样片里选择一部')
+  const groomPhoto = await assertPhotoPath(input.groomPhoto, '新郎照片')
+  const bridePhoto = await assertPhotoPath(input.bridePhoto, '新娘照片')
   if (groomPhoto === bridePhoto) throw new Error('新郎和新娘请各传一张照片')
   const groomName = cleanName(input.groomName, '新郎')
   const brideName = cleanName(input.brideName, '新娘')
 
-  const prepared = loadPreparedSkill(skill.id)
-  if (!prepared) throw new Error(`样片「${skill.label}」还在准备中，暂时不能下单，请先换一条`)
+  const prepared = creatorWork
+    ? {
+        duration_sec: creatorWork.duration_sec,
+        aspect: '16:9',
+        music_path: null as string | null,
+        segments: [{
+          index: 1,
+          start_sec: 0,
+          duration_sec: creatorWork.duration_sec,
+          path: creatorWork.video_path,
+          video_prompt: '复刻这条创作者案例的场景和节奏，换成照片里的人。画面不要出现任何字幕。',
+        }],
+      }
+    : (skill ? loadPreparedSkill(skill.id) : null)
+  if (orderMode === 'skill' && !prepared) throw new Error(`样片「${skill!.label}」还在准备中，暂时不能下单，请先换一条`)
+  const story = String(input.story || '').replace(/[\u0000-\u0008]/g, '').trim()
+  if (orderMode === 'custom' && story.length < 20) throw new Error('请把定制剧情写清楚，至少 20 个字')
+  if (orderMode === 'custom' && story.length > 800) throw new Error('定制剧情请控制在 800 字以内')
 
   const musicMode: WeddingMusicMode = normalizeWeddingMusicMode(input.musicMode)
   let musicTrack: string | null = null
-  if (musicMode === 'original' && !prepared.music_path) {
+  if (musicMode === 'original' && !prepared?.music_path) {
     throw new Error('这条样片没有可用的原片音乐，请换一种配乐方式')
   }
   if (musicMode === 'library') {
@@ -515,19 +614,69 @@ export async function createWeddingFilmOrder(input: {
   if (musicMode !== 'none' && !disclaimerAccepted) {
     throw new Error('选择背景音乐前，请先阅读并勾选同意音乐版权声明')
   }
-  const totalSec = prepared.duration_sec
-  if (totalSec > WEDDING_SKILL_TOTAL_MAX_SEC + 0.5) {
-    throw new Error(`该样片约 ${Math.round(totalSec)} 秒，目前最长支持 ${WEDDING_SKILL_TOTAL_MAX_SEC} 秒，请换更短的 Skill`)
+  const quality = normalizeWeddingQuality(input.quality)
+  const previewMax = settings.tiers.find((tier) => tier.max_sec <= 30.05)?.max_sec || settings.segment_max_sec
+  const preview = String(input.packageSpan || '').trim() === 'preview30'
+  const customQuote = orderMode === 'custom' && !preview
+    ? quoteWeddingCustom(Number(input.minutes) || 1, quality, settings)
+    : null
+  const requestedSec = orderMode === 'custom'
+    ? Math.max(1, Math.round(Number(input.minutes) || 1)) * 60
+    : prepared!.duration_sec
+  const totalSec = customQuote ? customQuote.duration_sec : requestedSec
+  if (orderMode === 'skill' && skillSourceTooShort(totalSec)) {
+    throw new Error(`样片原片约 ${Math.round(totalSec)} 秒，须大于 ${settings.min_source_sec} 秒，请换更长的样片`)
   }
-  const segments = prepared.segments
-  const aspect = prepared.aspect || skill.aspect
-  const pricing = estimateSkillCredits(totalSec, segments.length)
+  const billedSec = preview ? Math.min(totalSec, previewMax) : totalSec
+  const packageQuote = (orderMode === 'skill' || preview)
+    ? quoteWeddingPackage(preview ? previewMax : billedSec, quality, settings)
+    : null
+  if (packageQuote && !packageQuote.ok) throw new Error(packageQuote.message)
+  const segments = prepared?.segments || planWeddingSkillWindows(totalSec, settings.segment_max_sec).map((item) => ({
+    index: item.index,
+    start_sec: item.start_sec,
+    duration_sec: item.duration_sec,
+    path: '',
+    video_prompt: '',
+  }))
+  const aspect = prepared?.aspect || skill?.aspect || '16:9'
+  const direct = (preview || (orderMode === 'skill' && totalSec <= settings.segment_max_sec + 0.05)) && segments.length > 0
+  const shotSegments = preview
+    ? [previewShot(segments, previewMax)]
+    : direct
+    ? [{
+        index: 1,
+        start_sec: 0,
+        duration_sec: Math.min(settings.segment_max_sec, Math.max(4, Math.round(totalSec))),
+        path: segments.map((item) => item.path).filter(Boolean).join('|'),
+        video_prompt: segments.map((item) => item.video_prompt).filter(Boolean).join('\n'),
+      }]
+    : segments
+  const listYuan = customQuote ? customQuote.yuan : packageQuote!.yuan
+  const usesPreviewTier = preview || billedSec <= previewMax + 0.05
+  const coupon = quoteExperienceCoupon({
+    code: input.couponCode,
+    userId: input.userId,
+    product: 'wedding',
+    preview30: usesPreviewTier,
+    priceYuan: listYuan,
+  })
+  const agent = applyAgentDiscount(input.userId, coupon.payable)
+  const priceYuan = agent.yuan
+  const creditCost = priceYuan * CREDITS_PER_YUAN
   const action = CREDIT_ACTIONS.WEDDING_FILM_SKILL
   const ts = now()
 
   const inserted = db.insert(schema.weddingFilmOrders).values({
     userId: input.userId,
-    templateId: skill.id,
+    templateId: skill?.id || 'custom',
+    orderMode,
+    storyText: orderMode === 'custom' ? story : null,
+    priceYuan,
+    packageSpan: preview ? 'preview30' : 'full',
+    couponId: coupon.couponId,
+    creatorWorkId: creatorWork?.id || null,
+    listPriceYuan: listYuan,
     groomName,
     brideName,
     groomPhoto,
@@ -538,47 +687,61 @@ export async function createWeddingFilmOrder(input: {
     musicMode,
     musicTrack,
     musicDisclaimerAt: musicMode !== 'none' ? `${ts}|v${WEDDING_MUSIC_DISCLAIMER_VERSION}` : null,
+    quality,
     createdAt: ts,
     updatedAt: ts,
   }).run()
   const orderId = Number(inserted.lastInsertRowid)
 
-  for (const seg of segments) {
+  for (const seg of shotSegments) {
     const endSec = Math.round((seg.start_sec + seg.duration_sec) * 10) / 10
+    const label = skill?.label || '定制剧情'
     db.insert(schema.weddingFilmShots).values({
       orderId,
       shotIndex: seg.index,
-      era: segments.length === 1 ? (aspect === '9:16' ? '竖屏' : '横屏') : `第${seg.index}段`,
-      title: segments.length === 1 ? skill.label : `${skill.label} · ${seg.start_sec}-${endSec}s`,
-      narration: `${skill.author} · ${skill.summary}`,
+      era: shotSegments.length === 1 ? (aspect === '9:16' ? '竖屏' : '横屏') : `第${seg.index}段`,
+      title: shotSegments.length === 1 ? label : `${label} · ${seg.start_sec}-${endSec}s`,
+      narration: skill ? `${skill.author} · ${skill.summary}` : story.slice(0, 180),
       imagePrompt: encodeWeddingSkillSeg(seg.start_sec, seg.duration_sec),
-      stillPath: seg.path,
-      videoPrompt: buildWeddingSkillPrompt(seg.video_prompt),
+      stillPath: seg.path || null,
+      videoPrompt: skill
+        ? buildWeddingSkillPrompt(seg.video_prompt)
+        : buildCustomShotPrompt(story, seg.index, segments.length),
       status: 'pending',
       createdAt: ts,
       updatedAt: ts,
     }).run()
   }
 
+  if (coupon.couponId) consumeExperienceCoupon(coupon.couponId)
   const charge = chargeCredits(input.userId, action, {
-    flatCost: pricing.credit_cost,
-    summary: `婚礼微电影 · ${skill.label}${segments.length > 1 ? `（${segments.length} 段）` : ''}`,
+    flatCost: creditCost,
+    summary: '婚礼微电影',
     resourceType: 'wedding_film_order',
     resourceId: orderId,
     metadata: {
-      skill_id: skill.id,
-      mode: 'skill_remake_segments',
+      skill_id: skill?.id || 'custom',
+      mode: orderMode,
+      quality,
+      price_yuan: priceYuan,
       source_duration_sec: totalSec,
-      billed_seconds: pricing.duration_sec,
-      segment_count: segments.length,
-      yuan_per_sec: 1,
-      surcharge_yuan_per_segment: 10,
+      segment_count: shotSegments.length,
     },
   })
   if (!charge.ok) {
+    if (coupon.couponId) releaseExperienceCoupon(coupon.couponId)
     db.delete(schema.weddingFilmShots).where(eq(schema.weddingFilmShots.orderId, orderId)).run()
     db.delete(schema.weddingFilmOrders).where(eq(schema.weddingFilmOrders.id, orderId)).run()
     throw new Error(charge.message || '积分不足')
+  }
+  if (creatorWork) {
+    recordCreatorUse({
+      workId: creatorWork.id,
+      buyerUserId: input.userId,
+      orderKind: 'wedding',
+      orderId: String(orderId),
+      paidYuan: priceYuan,
+    })
   }
 
   db.update(schema.weddingFilmOrders).set({
@@ -642,39 +805,40 @@ function readVideo(id: number) {
   }
 }
 
-function weddingVideoTarget() {
-  const config = findSparkHubVideoConfig()
-  if (!config?.id) throw new Error('通道10未配置，婚礼微电影无法出片')
-  assertSparkHubApiKey(config)
-  return config
-}
-
-async function submitSkillRemake(
+async function submitWeddingClip(
   order: NonNullable<ReturnType<typeof loadOrder>>,
   shot: ReturnType<typeof loadShots>[number],
-  skill: WeddingFilmSkill,
-  refVideoPath: string,
+  refVideoPath: string | null,
   durationSec: number,
+  aspect: string,
 ) {
-  const config = weddingVideoTarget()
+  const settings = getWeddingFilmSettings()
+  assertJimengSessionConfigured()
+  const quality = normalizeWeddingQuality(order.quality)
+  const route = resolveFilmJimengRoute(settings, quality)
+  const contentRefs: Array<{ type: 'image' | 'video'; url: string; role: 'reference_image' | 'reference_video'; label: string }> = [
+    { type: 'image', url: order.groomPhoto, role: 'reference_image', label: '新郎' },
+    { type: 'image', url: order.bridePhoto, role: 'reference_image', label: '新娘' },
+  ]
+  if (refVideoPath) {
+    contentRefs.push({ type: 'video', url: refVideoPath, role: 'reference_video', label: `段${shot.shotIndex}` })
+  }
   const params = {
     prompt: shot.videoPrompt || buildWeddingSkillPrompt(),
-    model: SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST,
+    provider: 'jimeng_web' as const,
+    model: route.model,
     referenceMode: 'multiple' as const,
     imageUrl: order.groomPhoto,
     referenceImageUrls: [order.groomPhoto, order.bridePhoto],
-    contentRefs: [
-      { type: 'image' as const, url: order.groomPhoto, role: 'reference_image' as const, label: '新郎' },
-      { type: 'image' as const, url: order.bridePhoto, role: 'reference_image' as const, label: '新娘' },
-      { type: 'video' as const, url: refVideoPath, role: 'reference_video' as const, label: `${skill.label}#${shot.shotIndex}` },
-    ],
-    duration: durationSec,
-    aspectRatio: loadPreparedSkill(skill.id)?.aspect || skill.aspect,
-    resolution: '480p' as const,
-    configId: config.id,
+    contentRefs,
+    duration: resolveJimengBillingSeconds(route.model, durationSec),
+    aspectRatio: aspect,
+    resolution: route.resolution,
+    jimengSessionId: route.jimengSessionId,
+    jimengLockSession: route.jimengLockSession,
+    studioHideMark: 'wedding_film',
     userId: order.userId,
     submitGraceSeconds: 0,
-    style: 'wedding_film',
   }
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
@@ -687,7 +851,7 @@ async function submitSkillRemake(
       await sleep(waitSec * 1000)
     }
   }
-  throw new Error('通道10提交失败')
+  throw new Error('出片提交失败')
 }
 
 async function runSkillShot(
@@ -695,28 +859,64 @@ async function runSkillShot(
   shot: ReturnType<typeof loadShots>[number],
 ) {
   if (shot.status === 'completed' && shot.videoPath) return 'completed' as const
-  const skill = getWeddingFilmSkill(order.templateId)
-  if (!skill) throw new Error('订单对应的 Skill 已下线')
+  const custom = order.orderMode === 'custom' || order.templateId === 'custom'
+  const creatorId = !custom && order.templateId.startsWith('creator:')
+    ? Number(order.templateId.slice('creator:'.length))
+    : 0
+  const creatorWork = creatorId ? getListedCreatorWork(creatorId) : null
+  const skill = custom ? null : (creatorWork
+    ? { id: order.templateId, aspect: '16:9' as const }
+    : getWeddingFilmSkill(order.templateId))
+  if (!custom && !skill) throw new Error('订单对应的样片已下线')
 
   let videoId = shot.videoGenerationId
   if (!videoId) {
     patchShot(shot.id, { status: 'video', errorMsg: null })
+    const settings = getWeddingFilmSettings()
     const seg = parseWeddingSkillSeg(shot.imagePrompt) || {
       start_sec: 0,
-      duration_sec: WEDDING_SKILL_SEGMENT_MAX_SEC,
+      duration_sec: settings.segment_max_sec,
     }
-    let refPath = shot.stillPath
-    const durationSec = normalizeSparkHubDuration(
-      Math.max(4, Math.round(seg.duration_sec)),
-      SPARK_HUB_VIDEO_MODELS.SEEDANCE_2_0_FAST,
-    )
-    if (!refPath) {
-      const prepared = loadPreparedSkill(skill.id)?.segments.find((item) => item.index === shot.shotIndex)
+    let refPath = custom ? null : (shot.stillPath || null)
+    let durationSec = Math.max(4, Math.min(settings.segment_max_sec, Math.round(seg.duration_sec)))
+    const remote = !!refPath && /^https?:/i.test(refPath)
+    if (refPath?.includes('|') && !remote) {
+      const sources = refPath.split('|').map((item) => item.trim()).filter(Boolean)
+      refPath = sources.length <= 1
+        ? (sources[0] || null)
+        : assertLocalResult(await runLocalMedia('婚礼样片合并', {
+          op: 'concat',
+          sources,
+          output_dir: 'wedding-film/refs',
+          output_name: `order-${order.id}-direct.mp4`,
+        }))
+    }
+    if (!custom && !refPath) {
+      if (creatorWork) throw new Error('创作者案例文件缺失')
+      const prepared = loadPreparedSkill(skill!.id)?.segments.find((item) => item.index === shot.shotIndex)
       if (!prepared) throw new Error('样片片段缺失，请联系管理员重新预处理')
       refPath = prepared.path
+    }
+    if (refPath && !remote && seg.duration_sec > settings.segment_max_sec + 0.2) {
+      refPath = assertLocalResult(await runLocalMedia('婚礼样片裁切', {
+        op: 'cut',
+        sources: [refPath],
+        start_sec: 0,
+        duration_sec: settings.segment_max_sec,
+        output_dir: 'wedding-film/refs',
+        output_name: `order-${order.id}-shot-${shot.shotIndex}.mp4`,
+      }))
+      durationSec = settings.segment_max_sec
+    }
+    if (refPath && !remote) {
+      const blurred = await ensureRemakeRefNoBurntSubtitles(refPath).catch(() => ({ path: refPath!, blurred: false }))
+      refPath = blurred.path
       patchShot(shot.id, { stillPath: refPath })
     }
-    videoId = await submitSkillRemake(order, shot, skill, refPath, durationSec)
+    const aspect = skill
+      ? (loadPreparedSkill(skill.id)?.aspect || skill.aspect)
+      : '16:9'
+    videoId = await submitWeddingClip(order, shot, refPath, durationSec, aspect)
     patchShot(shot.id, { videoGenerationId: videoId, status: 'video' })
   }
 
@@ -740,11 +940,13 @@ async function settleOrder(orderId: number) {
   if (completed.length === 0) {
     if (order.creditTransactionId) {
       refundCreditTransaction(order.creditTransactionId, {
-        summary: '婚礼微电影未生成成功，全额退回',
+        summary: '婚礼微电影',
         resourceType: 'wedding_film_order',
         resourceId: orderId,
       })
     }
+    releaseExperienceCoupon(order.couponId)
+    voidCreatorRevenue('wedding', String(orderId))
     db.update(schema.weddingFilmOrders).set({
       status: 'refunded',
       errorMsg: '没有生成成功，积分已退回',
@@ -756,45 +958,48 @@ async function settleOrder(orderId: number) {
 
   let outputPath = order.outputPath
   let musicNote: string | null = order.musicNote
-  if (completed.length === shots.length) {
-    if (!outputPath) {
-      const ordered = [...completed].sort((a, b) => a.shotIndex - b.shotIndex)
-      const preparedSegments = loadPreparedSkill(order.templateId)?.segments || []
-      const locals: string[] = []
-      for (const shot of ordered) {
-        const local = await ensureLocalShotVideo(shot)
-        if (local) locals.push(local)
-      }
-      try {
-        if (locals.length === ordered.length) {
-          const outpoints = ordered.map((shot) => {
-            const seg = preparedSegments.find((item) => item.index === shot.shotIndex)
-              || parseWeddingSkillSeg(shot.imagePrompt)
-            return seg?.duration_sec || null
-          })
-          const built = await buildWeddingFilmOutput(order, locals, outpoints)
-          outputPath = built.outputPath
-          musicNote = built.note
-        } else {
-          console.warn(`[wedding-film] concat skipped #${orderId}: only ${locals.length}/${ordered.length} segments local`)
-        }
-      } catch (err) {
-        console.warn(`[wedding-film] concat failed #${orderId}:`, publicError(err))
-        outputPath = null
-      }
-      if (!outputPath && ordered.length === 1) outputPath = String(ordered[0].videoPath || '') || null
+  if (!outputPath) {
+    const ordered = [...completed].sort((a, b) => a.shotIndex - b.shotIndex)
+    const locals: string[] = []
+    for (const shot of ordered) {
+      const local = await ensureLocalShotVideo(shot)
+      if (local) locals.push(local)
     }
-  } else {
-    outputPath = outputPath || String(completed[0].videoPath || '') || null
+    try {
+      if (locals.length) {
+        const built = await buildWeddingFilmOutput(order, locals)
+        outputPath = built.outputPath
+        musicNote = built.note
+      }
+    } catch (err) {
+      console.warn(`[wedding-film] concat failed #${orderId}:`, publicError(err))
+      outputPath = locals[0] || null
+      musicNote = '成片拼接没有完成，已保留成功的一段'
+    }
+  }
+
+  const failedCount = shots.length - completed.length
+  let partialNote = ''
+  if (failedCount > 0 && order.creditTransactionId && (order.creditCost || 0) > 0) {
+    const amount = Math.floor((order.creditCost || 0) * failedCount / shots.length)
+    if (amount > 0) {
+      const refunded = refundCreditTransaction(order.creditTransactionId, {
+        summary: '婚礼微电影',
+        resourceType: 'wedding_film_order',
+        resourceId: orderId,
+        amount,
+        metadata: { partial: true, failed_segments: failedCount },
+      })
+      const yuan = Math.round((refunded?.cost || amount) / 100)
+      partialNote = `有 ${failedCount} 段没有做成，已退回 ${yuan} 元。成功的部分已保留。`
+    }
   }
 
   db.update(schema.weddingFilmOrders).set({
     status: completed.length === shots.length ? 'completed' : 'partial',
     outputPath,
     musicNote,
-    errorMsg: completed.length === shots.length
-      ? null
-      : `有 ${shots.length - completed.length} 段失败，成功的段已保留，本次不退差额`,
+    errorMsg: completed.length === shots.length ? null : partialNote,
     completedAt: now(),
     updatedAt: now(),
   }).where(eq(schema.weddingFilmOrders.id, orderId)).run()
@@ -810,7 +1015,8 @@ export async function processWeddingFilmOrder(orderId: number) {
     db.update(schema.weddingFilmOrders).set({ status: 'running', updatedAt: now() })
       .where(eq(schema.weddingFilmOrders.id, orderId)).run()
     const shots = loadShots(orderId)
-    const isSkill = !!getWeddingFilmSkill(order.templateId)
+    const isCustom = order.orderMode === 'custom' || order.templateId === 'custom'
+    const isSkill = isCustom || order.templateId.startsWith('creator:') || !!getWeddingFilmSkill(order.templateId)
     for (const shot of shots) {
       if (shot.status === 'completed' && shot.videoPath) continue
       if (shot.status === 'failed') continue
@@ -818,7 +1024,7 @@ export async function processWeddingFilmOrder(orderId: number) {
         if (!isSkill) {
           patchShot(shot.id, {
             status: 'failed',
-            errorMsg: '旧版多镜模板已停用，请用下方样片 Skill 重新提交',
+            errorMsg: '旧版模板已停用，请重新提交',
           })
           continue
         }
@@ -833,9 +1039,21 @@ export async function processWeddingFilmOrder(orderId: number) {
     console.error(`[wedding-film] order #${orderId} failed:`, err)
     const order = loadOrder(orderId)
     if (order && order.status !== 'refunded' && order.status !== 'completed') {
+      const done = loadShots(orderId).some((shot) => shot.status === 'completed' && shot.videoPath)
+      if (!done && order.creditTransactionId) {
+        refundCreditTransaction(order.creditTransactionId, {
+          summary: '婚礼微电影',
+          resourceType: 'wedding_film_order',
+          resourceId: orderId,
+        })
+      }
+      if (!done) {
+        releaseExperienceCoupon(order.couponId)
+        voidCreatorRevenue('wedding', String(orderId))
+      }
       db.update(schema.weddingFilmOrders).set({
-        status: 'failed',
-        errorMsg: publicError(err),
+        status: done ? 'failed' : 'refunded',
+        errorMsg: done ? publicError(err) : '没有生成成功，积分已退回',
         updatedAt: now(),
       }).where(eq(schema.weddingFilmOrders.id, orderId)).run()
     }
@@ -861,10 +1079,15 @@ export function resumeWeddingFilmOrders() {
     if (loadShots(row.id).length > 1) void settleOrder(row.id).catch(() => {})
   }
 
-  const merged = db.select({ id: schema.weddingFilmOrders.id }).from(schema.weddingFilmOrders)
+  const merged = db.select({
+    id: schema.weddingFilmOrders.id,
+    outputPath: schema.weddingFilmOrders.outputPath,
+  }).from(schema.weddingFilmOrders)
     .where(eq(schema.weddingFilmOrders.status, 'completed'))
     .all()
-  for (const row of merged) void ensureOrderPoster(row.id).catch(() => {})
+  for (const row of merged) {
+    if (row.outputPath) void ensureOrderPoster(row.id, row.outputPath).catch(() => {})
+  }
 }
 
 function serializeOrder(order: NonNullable<ReturnType<typeof loadOrder>>) {
@@ -875,7 +1098,9 @@ function serializeOrder(order: NonNullable<ReturnType<typeof loadOrder>>) {
     id: order.id,
     template_id: order.templateId,
     skill_id: skill?.id || null,
-    template_label: skill?.label || legacy?.label || order.templateId,
+    template_label: order.orderMode === 'custom' || order.templateId === 'custom'
+      ? '定制剧情'
+      : (skill?.label || legacy?.label || order.templateId),
     skill_author: skill?.author || null,
     groom_name: order.groomName,
     bride_name: order.brideName,
@@ -891,6 +1116,10 @@ function serializeOrder(order: NonNullable<ReturnType<typeof loadOrder>>) {
     music_label: WEDDING_MUSIC_MODE_LABELS[normalizeWeddingMusicMode(order.musicMode)],
     music_track_label: getWeddingMusicTrack(order.musicTrack)?.label || null,
     music_note: order.musicNote,
+    quality: normalizeWeddingQuality(order.quality),
+    order_mode: order.orderMode === 'custom' ? 'custom' : 'skill',
+    price_yuan: order.priceYuan || Math.round((order.creditCost || 0) / 100),
+    quality_label: normalizeWeddingQuality(order.quality) === 'hd' ? '高清' : '标清',
     created_at: order.createdAt,
     completed_at: order.completedAt,
     shot_count: shots.length,

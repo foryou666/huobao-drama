@@ -9,7 +9,7 @@ export function formatImageGenerationError(raw) {
     try {
       const parsed = JSON.parse(text.slice(jsonStart))
       const message = parsed?.error?.message || parsed?.message
-      if (message) return sanitizeUserFacingProviderError(String(message))
+      if (message) return sanitizeUserFacingProviderError(String(message), { medium: 'image' })
     } catch {}
   }
 
@@ -18,6 +18,7 @@ export function formatImageGenerationError(raw) {
       .replace(/^API error \d+:\s*/i, '')
       .replace(/^Error:\s*/i, '')
       .trim() || '图片生成失败',
+    { medium: 'image' },
   )
 }
 

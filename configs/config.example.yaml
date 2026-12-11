@@ -41,3 +41,6 @@ ai:
 # 一键复刻爆款：净影短视频解析（密钥写在 backend/.env，勿提交）
 # VIDTIDY_API_KEY=sk_live_xxx
 # VIDTIDY_PARSE_URL=https://api.vidtidy.cn/api/v1/parse
+# 备用：nologo 无水印解析（抖音等；净影失败时自动回退）
+# NOLOGO_API_TOKEN=nologo_xxx
+# NOLOGO_PARSE_URL=https://nologo.code24.top/api/water-mask/parse

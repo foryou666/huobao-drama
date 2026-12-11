@@ -28,6 +28,9 @@ export function formatVolcengineVideoError(raw: string, provider?: string): stri
     }
     return 'API 认证失败，请检查服务配置中的 API Key'
   }
+  if (lower.includes('overdue balance') || lower.includes('accountoverdue')) {
+    return '火山方舟账号欠费，视频无法提交。请到方舟控制台结清账单后再试'
+  }
   if (
     lower.includes('safe experience mode')
     || lower.includes('reached the set inference limit')

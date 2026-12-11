@@ -64,6 +64,37 @@ export function oauthProtectedResourceMetadata() {
   }
 }
 
+/** WorkBuddy 开放平台要求的动态注册白名单（client_name + 回调域名，含多级子域） */
+const ALLOWED_CLIENT_NAMES = new Set(['WorkBuddy Connector', 'CodeBuddy'])
+const ALLOWED_REDIRECT_HOSTS = new Set([
+  'copilot.tencent.com',
+  'staging-codebuddy.tencent.com',
+])
+const ALLOWED_REDIRECT_HOST_SUFFIXES = ['.workbuddy.cn', '.codebuddy.cn', '.workbuddy.ai']
+
+export function assertOauthClientAllowed(clientName: string, redirectUris: string[]) {
+  const name = String(clientName || '').trim()
+  if (!ALLOWED_CLIENT_NAMES.has(name)) {
+    throw new Error('client_name 不在白名单（仅允许 WorkBuddy Connector、CodeBuddy）')
+  }
+  for (const uri of redirectUris) {
+    let parsed: URL
+    try {
+      parsed = new URL(uri)
+    } catch {
+      throw new Error('redirect_uri 无效')
+    }
+    if (parsed.protocol !== 'https:') throw new Error('redirect_uri 必须是 https')
+    const host = parsed.hostname.toLowerCase()
+    const suffixOk = ALLOWED_REDIRECT_HOST_SUFFIXES.some(
+      suffix => host.endsWith(suffix) && host.length > suffix.length,
+    )
+    if (!ALLOWED_REDIRECT_HOSTS.has(host) && !suffixOk) {
+      throw new Error(`redirect_uri 域名不在白名单: ${host}`)
+    }
+  }
+}
+
 function parseRedirectUris(raw: string | null | undefined): string[] {
   try {
     const parsed = JSON.parse(String(raw || '[]'))
@@ -79,17 +110,19 @@ export function registerOauthClient(input: {
 }) {
   const redirectUris = (input.redirect_uris || []).map(u => String(u || '').trim()).filter(Boolean)
   if (!redirectUris.length) throw new Error('redirect_uris required')
+  const clientName = String(input.client_name || '').trim()
+  assertOauthClientAllowed(clientName, redirectUris)
   const clientId = `wb_${randomBytes(16).toString('hex')}`
   const ts = now()
   db.insert(schema.oauthClients).values({
     clientId,
-    clientName: String(input.client_name || 'WorkBuddy').trim() || 'WorkBuddy',
+    clientName,
     redirectUris: JSON.stringify(redirectUris),
     createdAt: ts,
   }).run()
   return {
     client_id: clientId,
-    client_name: String(input.client_name || 'WorkBuddy'),
+    client_name: clientName,
     redirect_uris: redirectUris,
     token_endpoint_auth_method: 'none',
     grant_types: ['authorization_code', 'refresh_token'],
@@ -104,7 +137,13 @@ export function getOauthClient(clientId: string) {
 }
 
 function assertRedirectAllowed(client: { redirectUriList: string[] }, redirectUri: string) {
-  return client.redirectUriList.includes(redirectUri)
+  if (!client.redirectUriList.includes(redirectUri)) return false
+  try {
+    assertOauthClientAllowed('WorkBuddy Connector', [redirectUri])
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function createAuthorizationCode(input: {

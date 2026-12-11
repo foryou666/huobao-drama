@@ -6,6 +6,7 @@ import { upsertSceneAngleImage } from '../utils/scene-image-variants.js'
 import { upsertPropViewImage } from '../utils/prop-image-variants.js'
 import { syncCharacterPrimaryImage, syncScenePrimaryImage } from '../utils/oss-entity-sync.js'
 import { syncCharacterAsset, syncPropAsset, syncSceneAsset, ensurePropFromManualPropAsset } from './asset-library.js'
+import { recordAssetImageOwner } from './asset-image-owner.js'
 import { userCanAccessDrama } from './drama-shares.js'
 import { buildDefaultCharacterImagePrompt } from '../utils/character-image-prompt.js'
 import type { AuthUser } from '../middleware/auth.js'
@@ -252,16 +253,11 @@ export function attachGeneratedImageToEntity(input: AttachImageToEntityInput) {
     created_entity: createdEntity,
   }
 
-  if (entityType === 'character') {
-    const result = attachToCharacter(entityId, imagePath, groupId, groupLabel, isNewGroup ? true : setAsDefault)
-    return { ...base, ...result }
-  }
-
-  if (entityType === 'scene') {
-    const result = attachToScene(entityId, imagePath, groupId, groupLabel)
-    return { ...base, ...result }
-  }
-
-  const result = attachToProp(entityId, imagePath, groupId, groupLabel)
+  const result = entityType === 'character'
+    ? attachToCharacter(entityId, imagePath, groupId, groupLabel, isNewGroup ? true : setAsDefault)
+    : entityType === 'scene'
+      ? attachToScene(entityId, imagePath, groupId, groupLabel)
+      : attachToProp(entityId, imagePath, groupId, groupLabel)
+  recordAssetImageOwner(imagePath, input.user.id)
   return { ...base, ...result }
 }

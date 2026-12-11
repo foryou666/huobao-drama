@@ -11,8 +11,15 @@ export function sharePercent(bps) {
   return `${(Number(bps || 0) / 100).toFixed(Number(bps || 0) % 100 ? 2 : 0)}%`
 }
 
-/** 卡片大字：有预估额显示金额，分成项目显示比例 */
+/** 卡片大字：有预估额显示金额，分成项目显示比例；示意单可带 showcase_price */
 export function headline(project) {
+  if (project.showcase_price) {
+    return {
+      label: project.showcase_price.label || '项目报价',
+      value: project.showcase_price.value,
+      unit: project.showcase_price.unit || '',
+    }
+  }
   if (project.mode === 'share') {
     return {
       label: project.share_basis === 'revenue' ? '流水分成' : '利润分成',

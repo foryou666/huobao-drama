@@ -269,12 +269,13 @@ import { videoAPI } from '~/composables/useApi'
 import { useAuth } from '~/composables/useAuth'
 import { useTeam } from '~/composables/useTeam'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, seedMediaUrlCacheFromLedgerItems, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, seedMediaUrlCacheFromLedgerItems, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
+import { videoStyleHiddenFromStudio } from '~/utils/video-studio-visibility.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -291,7 +292,7 @@ import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
 import { episodeNumberTag } from '~/utils/episode-badge'
 import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 
-const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-spark-hub-v1'
+const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-spark-hub-v2'
 
 const route = useRoute()
 const { user } = useAuth()
@@ -413,7 +414,7 @@ const sparkHubDefaultResolution = computed(() =>
 )
 
 function lineOptionLabel(m) {
-  const name = modelLabel(m?.id) || m?.label || m?.id
+  const name = modelLabel(m?.id) || publicVideoModelLabel(m?.id, m?.label)
   const cost = m?.credit_cost_flat ?? m?.credit_cost
   const hint = m?.ref_limits_hint
     || (m?.max_images != null ? `${m.max_images}图` : '')
@@ -426,11 +427,7 @@ function lineOptionLabel(m) {
 function modelLabel(model) {
   const key = String(model || '').trim()
   const fromApi = sparkHubModels.value.find(item => item.id === key)
-  const label = fromApi?.label
-    || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, fromApi?.label || AIGCCC_MODEL_LABELS[key] || '')
 }
 
 const statusTabs = [
@@ -494,7 +491,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -679,7 +676,9 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
     : pagination.value.limit
   const pageOffset = refreshVisible ? 0 : offset
   const res = await videoAPI.ledger(buildQuery(pageOffset, pageLimit))
-  const nextItems = (res?.items || []).map(normalizeItem)
+  const nextItems = (res?.items || [])
+    .filter((item) => !videoStyleHiddenFromStudio(item?.style, item?.image_url || item?.imageUrl))
+    .map(normalizeItem)
   items.value = append ? [...items.value, ...nextItems] : nextItems
   stats.value = res?.stats || stats.value
   pagination.value = res?.pagination || pagination.value
@@ -733,7 +732,7 @@ async function loadSparkHubOptions() {
     sparkHubConfigId.value = res?.config_id ?? null
     sparkHubModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
@@ -850,7 +849,9 @@ function stopPolling() {
 onMounted(() => {
   const cached = restoreVideoLedgerCache(videoLedgerCacheKey())
   if (cached?.items?.length) {
-    items.value = cached.items.map(normalizeItem)
+    items.value = cached.items
+      .filter((item) => !videoStyleHiddenFromStudio(item?.style, item?.image_url || item?.imageUrl))
+      .map(normalizeItem)
     stats.value = cached.stats || stats.value
     pagination.value = cached.pagination || pagination.value
     finalizeVideoLedgerItems(items.value)

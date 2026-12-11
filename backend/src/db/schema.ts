@@ -407,8 +407,23 @@ export const users = sqliteTable('users', {
   allowedIps: text('allowed_ips'),
   lastLoginAt: text('last_login_at'),
   lastLoginIp: text('last_login_ip'),
+  /** 登录会话世代：全部强制退出 / 改密时 +1，旧 JWT 立即失效 */
+  authEpoch: integer('auth_epoch').notNull().default(0),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
+})
+
+/** 用户登录设备会话（每端登录一条；强制退出写 revoked_at） */
+export const userLoginSessions = sqliteTable('user_login_sessions', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').notNull(),
+  ip: text('ip'),
+  userAgent: text('user_agent'),
+  createdAt: text('created_at').notNull(),
+  lastSeenAt: text('last_seen_at').notNull(),
+  revokedAt: text('revoked_at'),
+  revokedBy: integer('revoked_by'),
+  revokeReason: text('revoke_reason'),
 })
 
 /** 短信验证码（注册等）；code_hash 存 scrypt 哈希，不存明文 */
@@ -473,7 +488,24 @@ export const creditTransactions = sqliteTable('credit_transactions', {
   createdAt: text('created_at').notNull(),
 })
 
-export type CreditTransactionType = 'charge' | 'grant' | 'refund' | 'recharge'
+/**
+ * 积分批次：入账带有效期；扣费按「先到期先扣」消耗 remaining。
+ * expires_at 为空表示永不过期（存量/管理员赠送等）。
+ */
+export const creditBatches = sqliteTable('credit_batches', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  amountOriginal: integer('amount_original').notNull(),
+  amountRemaining: integer('amount_remaining').notNull(),
+  source: text('source').notNull(),
+  expiresAt: text('expires_at'),
+  grantTransactionId: integer('grant_transaction_id'),
+  metadata: text('metadata'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export type CreditTransactionType = 'charge' | 'grant' | 'refund' | 'recharge' | 'expire'
 
 /** 合作商（白标代理）：主站钱包用户 + 独立品牌域名配置 */
 export const partners = sqliteTable('partners', {
@@ -585,6 +617,15 @@ export const assets = sqliteTable('assets', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   deletedAt: text('deleted_at'),
+  /** 把这条资产加进库的人。同步进来的角色/场景可能为空。 */
+  createdBy: integer('created_by'),
+})
+
+/** 资产库单张图片的添加人。path 为去掉前导斜杠的站内路径。 */
+export const assetImageOwners = sqliteTable('asset_image_owners', {
+  path: text('path').primaryKey(),
+  userId: integer('user_id').notNull(),
+  createdAt: text('created_at').notNull(),
 })
 
 export const assistantThreads = sqliteTable('assistant_threads', {
@@ -1144,7 +1185,7 @@ export const upstreamErrorMaps = sqliteTable('upstream_error_maps', {
   updatedAt: text('updated_at').notNull(),
 })
 
-/** 小说 IP 库：书城书目，阅读页仅返回试读片段 */
+/** 小说 IP 库：书城书目，阅读页仅返回试读片段（保留兼容；剧本工场已独立表） */
 export const ipNovels = sqliteTable('ip_novels', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   slug: text('slug').notNull(),
@@ -1165,11 +1206,66 @@ export const ipNovels = sqliteTable('ip_novels', {
   deletedAt: text('deleted_at'),
 })
 
+/** 剧本工场 · 剧本目录（初级/中级/高级） */
+export const scriptWorkshopScripts = sqliteTable('script_workshop_scripts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  slug: text('slug').notNull(),
+  /** junior | middle | senior */
+  tier: text('tier').notNull(),
+  title: text('title').notNull(),
+  cover: text('cover'),
+  market: text('market'),
+  targetAudience: text('target_audience'),
+  themeType: text('theme_type'),
+  scriptType: text('script_type'),
+  coreSetting: text('core_setting'),
+  tropes: text('tropes'),
+  worldView: text('world_view'),
+  coreHighlights: text('core_highlights'),
+  characterProfile: text('character_profile'),
+  /** 试读正文 JSON：[{episode,title,content}] */
+  content: text('content'),
+  episodeCount: integer('episode_count').notNull().default(0),
+  wordCount: integer('word_count').notNull().default(0),
+  ratingScore: integer('rating_score'),
+  ratingLevel: text('rating_level'),
+  /** 1 = 源站已买断，仅展示不可购买 */
+  buyout: integer('buyout').notNull().default(0),
+  status: text('status').notNull().default('published'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  deletedAt: text('deleted_at'),
+})
+
+/** 剧本工场 · 用户订单（扣积分后待人工确权下发） */
+export const scriptWorkshopOrders = sqliteTable('script_workshop_orders', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  orderNo: text('order_no').notNull(),
+  userId: integer('user_id').notNull(),
+  scriptId: integer('script_id').notNull(),
+  scriptTitle: text('script_title').notNull(),
+  tier: text('tier').notNull(),
+  priceYuan: integer('price_yuan').notNull(),
+  creditsCost: integer('credits_cost').notNull(),
+  /** pending_rights | fulfilled | cancelled */
+  status: text('status').notNull().default('pending_rights'),
+  userHint: text('user_hint'),
+  adminNote: text('admin_note'),
+  creditTransactionId: integer('credit_transaction_id'),
+  fulfilledBy: integer('fulfilled_by'),
+  fulfilledAt: text('fulfilled_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
 /** 漫剧实战营报名 */
 export const courseEnrollments = sqliteTable('course_enrollments', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   userId: integer('user_id').notNull(),
   courseId: text('course_id').notNull(),
+  /** month1 | month2 | month3：1/2/3个月班 */
+  track: text('track').notNull().default('month1'),
   startDate: text('start_date').notNull(),
   status: text('status').notNull().default('active'),
   note: text('note'),
@@ -1280,6 +1376,17 @@ export const weddingFilmOrders = sqliteTable('wedding_film_orders', {
   /** 用户勾选音乐版权声明的时间；声明版本见 musicNote 前缀 */
   musicDisclaimerAt: text('music_disclaimer_at'),
   musicNote: text('music_note'),
+  /** standard=标清 | hd=高清 */
+  quality: text('quality').notNull().default('standard'),
+  /** skill=样片复刻 | custom=定制剧情 */
+  orderMode: text('order_mode').notNull().default('skill'),
+  storyText: text('story_text'),
+  priceYuan: integer('price_yuan').notNull().default(0),
+  /** full=按全片档 | preview30=只做 30 秒体验档 */
+  packageSpan: text('package_span').notNull().default('full'),
+  couponId: integer('coupon_id'),
+  creatorWorkId: integer('creator_work_id'),
+  listPriceYuan: integer('list_price_yuan').notNull().default(0),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
   completedAt: text('completed_at'),
@@ -1300,6 +1407,79 @@ export const weddingFilmShots = sqliteTable('wedding_film_shots', {
   stillPath: text('still_path'),
   videoPath: text('video_path'),
   errorMsg: text('error_msg'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const experienceCoupons = sqliteTable('experience_coupons', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  code: text('code').notNull().unique(),
+  /** wedding | enterprise | both */
+  product: text('product').notNull().default('both'),
+  yuanOff: integer('yuan_off').notNull().default(49),
+  maxUses: integer('max_uses').notNull().default(1),
+  usedCount: integer('used_count').notNull().default(0),
+  userId: integer('user_id'),
+  note: text('note'),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+  createdBy: integer('created_by'),
+  createdAt: text('created_at').notNull(),
+})
+
+export const creatorProfiles = sqliteTable('creator_profiles', {
+  userId: integer('user_id').primaryKey(),
+  status: text('status').notNull().default('active'),
+  realName: text('real_name').notNull(),
+  idNumber: text('id_number').notNull(),
+  phone: text('phone').notNull(),
+  wechat: text('wechat'),
+  payoutAccount: text('payout_account').notNull(),
+  payoutName: text('payout_name').notNull(),
+  bio: text('bio'),
+  agreementVersion: text('agreement_version').notNull(),
+  agreementAcceptedAt: text('agreement_accepted_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const creatorWorks = sqliteTable('creator_works', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  title: text('title').notNull(),
+  videoPath: text('video_path').notNull(),
+  publicUrl: text('public_url'),
+  durationSec: integer('duration_sec').notNull().default(30),
+  sourceKind: text('source_kind').notNull(),
+  sourceId: integer('source_id'),
+  /** pending | listed | rejected */
+  status: text('status').notNull().default('pending'),
+  rejectReason: text('reject_reason'),
+  listedAt: text('listed_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const creatorRevenues = sqliteTable('creator_revenues', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  creatorUserId: integer('creator_user_id').notNull(),
+  workId: integer('work_id').notNull(),
+  buyerUserId: integer('buyer_user_id').notNull(),
+  orderKind: text('order_kind').notNull(),
+  orderId: text('order_id').notNull(),
+  orderYuan: integer('order_yuan').notNull().default(0),
+  shareYuan: integer('share_yuan').notNull().default(0),
+  /** accrued | paid | void */
+  status: text('status').notNull().default('accrued'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const agentAccounts = sqliteTable('agent_accounts', {
+  userId: integer('user_id').primaryKey(),
+  tierId: text('tier_id').notNull(),
+  depositYuan: integer('deposit_yuan').notNull(),
+  payPercent: integer('pay_percent').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })
@@ -1408,6 +1588,123 @@ export const distributionWithdrawals = sqliteTable('distribution_withdrawals', {
   processedAt: text('processed_at'),
 })
 
+export const distributionTeamMembers = sqliteTable('distribution_team_members', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  ownerUserId: integer('owner_user_id').notNull(),
+  memberUserId: integer('member_user_id').notNull(),
+  createdAt: text('created_at').notNull(),
+})
+
+export const distributionChannelAccounts = sqliteTable('distribution_channel_accounts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  platform: text('platform').notNull(),
+  accountName: text('account_name').notNull(),
+  accountUid: text('account_uid').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+})
+
+export const distributionActivities = sqliteTable('distribution_activities', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  summary: text('summary').notNull().default(''),
+  startsOn: text('starts_on'),
+  endsOn: text('ends_on'),
+  status: text('status').notNull().default('open'),
+  createdAt: text('created_at').notNull(),
+})
+
+export const distributionActivitySignups = sqliteTable('distribution_activity_signups', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  activityId: integer('activity_id').notNull(),
+  userId: integer('user_id').notNull(),
+  titleId: integer('title_id'),
+  note: text('note'),
+  status: text('status').notNull().default('submitted'),
+  createdAt: text('created_at').notNull(),
+})
+
+export const distributionIpApplies = sqliteTable('distribution_ip_applies', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  bookName: text('book_name').notNull(),
+  source: text('source').notNull(),
+  note: text('note'),
+  status: text('status').notNull().default('submitted'),
+  reviewNote: text('review_note'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+/** 字字动画番茄 IP 库的本地副本，只给发行管理员挑选。 */
+export const distributionIpCatalog = sqliteTable('distribution_ip_catalog', {
+  ipId: text('ip_id').primaryKey(),
+  ipBookId: text('ip_book_id').notNull().default(''),
+  ipName: text('ip_name').notNull(),
+  authorName: text('author_name').notNull().default(''),
+  bookDesc: text('book_desc').notNull().default(''),
+  bookScore: text('book_score').notNull().default(''),
+  categoryList: text('category_list').notNull().default(''),
+  creationStatus: integer('creation_status').notNull().default(0),
+  gender: integer('gender').notNull().default(2),
+  ipSource: integer('ip_source').notNull().default(0),
+  ipTierLevel: integer('ip_tier_level').notNull().default(0),
+  wordNum: integer('word_num').notNull().default(0),
+  readCount: integer('read_count').notNull().default(0),
+  selectedCount: integer('selected_count').notNull().default(0),
+  shelvedCount: integer('shelved_count').notNull().default(0),
+  youngRate: real('young_rate').notNull().default(0),
+  middleRate: real('middle_rate').notNull().default(0),
+  oldRate: real('old_rate').notNull().default(0),
+  novelSource: text('novel_source').notNull().default(''),
+  thumbUrl: text('thumb_url').notNull().default(''),
+  coverOssKey: text('cover_oss_key').notNull().default(''),
+  chaptersJson: text('chapters_json').notNull().default('[]'),
+  firstOnlineMonth: text('first_online_month').notNull().default(''),
+  sortIndex: integer('sort_index').notNull().default(0),
+  syncedAt: text('synced_at').notNull(),
+})
+
+export const distributionIpCatalogMeta = sqliteTable('distribution_ip_catalog_meta', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+})
+
+export const distributionIpChapters = sqliteTable('distribution_ip_chapters', {
+  ipId: text('ip_id').notNull(),
+  chapterId: text('chapter_id').notNull(),
+  title: text('title').notNull().default(''),
+  content: text('content').notNull().default(''),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.ipId, table.chapterId] }),
+}))
+
+export const distributionCollects = sqliteTable('distribution_collects', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  title: text('title').notNull(),
+  language: text('language').notNull().default(''),
+  episodes: integer('episodes').notNull().default(1),
+  link: text('link'),
+  note: text('note'),
+  status: text('status').notNull().default('submitted'),
+  reviewNote: text('review_note'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const distributionPlayStats = sqliteTable('distribution_play_stats', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  titleId: integer('title_id').notNull(),
+  platformId: text('platform_id').notNull(),
+  statDate: text('stat_date').notNull(),
+  playCount: integer('play_count').notNull().default(0),
+  revenueCents: integer('revenue_cents').notNull().default(0),
+  note: text('note'),
+  createdAt: text('created_at').notNull(),
+})
+
 export const orderProducers = sqliteTable('order_producers', {
   userId: integer('user_id').primaryKey(),
   teamName: text('team_name').notNull().default(''),
@@ -1508,4 +1805,115 @@ export const orderSettlements = sqliteTable('order_settlements', {
   note: text('note'),
   createdBy: integer('created_by'),
   createdAt: text('created_at').notNull(),
+})
+
+/** 数据榜单上传通讯 Key（仅后台管理；明文只在创建时返回一次） */
+export const dramaRankingIngestKeys = sqliteTable('drama_ranking_ingest_keys', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  tokenPrefix: text('token_prefix').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  createdBy: integer('created_by'),
+  lastUsedAt: text('last_used_at'),
+  revokedAt: text('revoked_at'),
+  createdAt: text('created_at').notNull(),
+})
+
+/** 按日一份红果短剧榜单快照 */
+export const dramaRankingSnapshots = sqliteTable('drama_ranking_snapshots', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  rankingDate: text('ranking_date').notNull().unique(),
+  title: text('title').notNull().default('红果短剧榜单总表'),
+  htmlPath: text('html_path').notNull(),
+  payloadJson: text('payload_json').notNull().default('{}'),
+  sourceFilename: text('source_filename'),
+  byteSize: integer('byte_size').notNull().default(0),
+  boardCount: integer('board_count').notNull().default(0),
+  itemCount: integer('item_count').notNull().default(0),
+  uploadedAt: text('uploaded_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+/** L2 剧目维表：一剧一行，跨榜去重 */
+export const dramaCatalog = sqliteTable('drama_catalog', {
+  seriesId: text('series_id').primaryKey(),
+  title: text('title').notNull(),
+  seriesBaseTitle: text('series_base_title'),
+  seasonNo: integer('season_no'),
+  contentType: text('content_type'),
+  genre: text('genre'),
+  tags: text('tags'),
+  characters: text('characters'),
+  synopsis: text('synopsis'),
+  episodes: integer('episodes'),
+  episodesTotal: integer('episodes_total'),
+  seriesStatus: text('series_status'),
+  recordNo: text('record_no'),
+  filer: text('filer'),
+  seriesGroupId: text('series_group_id'),
+  onlineDate: text('online_date'),
+  rating: text('rating'),
+  ratingCount: integer('rating_count'),
+  favorites: integer('favorites'),
+  likes: integer('likes'),
+  latestRank: integer('latest_rank'),
+  latestHeat: integer('latest_heat'),
+  boardsOn: text('boards_on'),
+  boardCount: integer('board_count'),
+  isNew: integer('is_new').notNull().default(0),
+  firstSeen: text('first_seen'),
+  daysOnBoard: integer('days_on_board').notNull().default(0),
+  detailUrl: text('detail_url'),
+  source: text('source'),
+  snapshotDate: text('snapshot_date'),
+  updatedAt: text('updated_at').notNull(),
+})
+
+/** L2 榜单快照事实表：每天 × 榜种 × 剧 */
+export const dramaRankFacts = sqliteTable('drama_rank_facts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  date: text('date').notNull(),
+  boardKey: text('board_key').notNull(),
+  boardName: text('board_name'),
+  contentType: text('content_type'),
+  rank: integer('rank'),
+  seriesId: text('series_id').notNull(),
+  heat: integer('heat'),
+  score: text('score'),
+  favorites: integer('favorites'),
+  likes: integer('likes'),
+  expectation: integer('expectation'),
+  bookingCount: integer('booking_count'),
+  isNew: integer('is_new').notNull().default(0),
+  onlineEta: text('online_eta'),
+  rankDelta: integer('rank_delta'),
+  heatDelta: integer('heat_delta'),
+  daysOnBoard: integer('days_on_board'),
+  sourceUpdatedDate: text('source_updated_date'),
+})
+
+/** LLM Token 用量台账（剧本助手等；先统计后限额） */
+export const llmTokenUsage = sqliteTable('llm_token_usage', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  feature: text('feature').notNull(),
+  model: text('model'),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  totalTokens: integer('total_tokens').notNull().default(0),
+  cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+  estimated: integer('estimated').notNull().default(0),
+  threadId: integer('thread_id'),
+  dramaId: integer('drama_id'),
+  episodeId: integer('episode_id'),
+  metadata: text('metadata'),
+  createdAt: text('created_at').notNull(),
+})
+
+/** 用户月度 Token 额度（预留；空=不限制） */
+export const userTokenQuotas = sqliteTable('user_token_quotas', {
+  userId: integer('user_id').primaryKey(),
+  monthlyQuotaTokens: integer('monthly_quota_tokens'),
+  note: text('note'),
+  updatedAt: text('updated_at').notNull(),
 })

@@ -5,7 +5,7 @@ import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now } from '../utils/response.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
@@ -19,16 +19,25 @@ import { logTaskError, logTaskStart } from '../utils/task-logger.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
 import {
   rebuildRepaintSegments,
-  getRepaintDefaultVideoModel,
 } from '../services/repaint-segments.js'
 import { mergeRepaintJobSegments } from '../services/repaint-merge.js'
 import { generateVideo } from '../services/video-generation.js'
-import { downloadViralSource } from '../services/viral-remake.js'
+import {
+  downloadViralSource,
+  REMAKE_YUAN_PER_SEC,
+  REMAKE_SURCHARGE_YUAN,
+  resolveViralRemakeCreditCost,
+} from '../services/viral-remake.js'
+import {
+  assertRemakeUpstreamReady,
+  normalizeRemakeDuration,
+  resolveRemakeChoice,
+} from '../services/remake-upstream.js'
 import { parseShareUrl } from '../services/vidtidy-client.js'
 import { tryChargeUser, tryRefundCharge } from '../utils/credit-charge.js'
 import { getDramaImageAspectRatio } from '../utils/image-size.js'
-import { chengmengModelCreditAction } from '../constants/chengmeng.js'
 import type { VideoContentRef } from '../utils/seedance-content.js'
+import { CREDIT_ACTIONS } from '../constants/credit-actions.js'
 
 const app = new Hono()
 
@@ -67,7 +76,7 @@ function assertJobAccess(c: Parameters<typeof getAuthUser>[0], row: typeof schem
 }
 
 async function probeVideoDuration(relativePath: string): Promise<number> {
-  const filePath = resolveMediaFilePath(relativePath)
+  const filePath = await ensureLocalMediaPath(relativePath)
   if (!filePath) return 0
   ensureFfmpegConfigured()
   return new Promise((resolve) => {
@@ -171,8 +180,24 @@ app.post('/', async (c) => {
   const contentType = String(c.req.header('content-type') || '').toLowerCase()
   if (contentType.includes('application/json')) {
     const json = await c.req.json().catch(() => ({}))
+    const titleHint = String(json.title || '').trim().slice(0, 120)
+    const localPath = String(json.video_path || json.source_path || '').replace(/^\/+/, '').trim()
+    // 已下载到本站的原片（MCP / 一键复刻 prepare 后转长片）
+    if (localPath.startsWith('static/')) {
+      try {
+        const job = await createRepaintJobFromSource({
+          user,
+          teamId,
+          sourcePath: localPath,
+          title: titleHint || '长视频复刻',
+        })
+        return created(c, formatJob(job))
+      } catch (err: any) {
+        return badRequest(c, err?.message || '创建长视频复刻失败')
+      }
+    }
     const shareUrl = String(json.url || json.share_url || '').trim()
-    if (!shareUrl) return badRequest(c, '请粘贴抖音分享链接')
+    if (!shareUrl) return badRequest(c, '请粘贴抖音分享链接，或提供本站 video_path')
     try {
       const parsed = await parseShareUrl(shareUrl)
       const remoteUrl = String(parsed.data.url || '').trim()
@@ -564,7 +589,7 @@ app.patch('/:id/segments/:segmentId', async (c) => {
   return success(c, formatSegment(next!))
 })
 
-// POST /repaint/:id/segments/:segmentId/generate — 通道1 生成该段
+// POST /repaint/:id/segments/:segmentId/generate — 通道10 Seedance 2.0 Fast；扣费同短片复刻
 app.post('/:id/segments/:segmentId/generate', async (c) => {
   const jobId = Number(c.req.param('id'))
   const segmentId = Number(c.req.param('segmentId'))
@@ -584,17 +609,48 @@ app.post('/:id/segments/:segmentId/generate', async (c) => {
   } catch { /* ignore */ }
   if (!contentRefs.length) return badRequest(c, '分段缺少参考图（需原片关键帧或角色/场景/道具图），请重新打包分段')
 
-  const model = getRepaintDefaultVideoModel()
-  const creditAction = chengmengModelCreditAction(model)
-  const billed = tryChargeUser(c, creditAction, {
-    summary: `转绘分段生成 #${seg.segmentIndex + 1}`,
+  const body = await c.req.json().catch(() => ({} as any))
+  let choice: ReturnType<typeof resolveRemakeChoice>
+  try {
+    choice = resolveRemakeChoice(body?.model, body?.resolution)
+    assertRemakeUpstreamReady(choice)
+  } catch (e: unknown) {
+    return badRequest(c, String((e as Error)?.message || '服务暂不可用，请稍后重试'))
+  }
+
+  const duration = normalizeRemakeDuration(
+    Math.max(4, Math.min(15, Math.round(Number(seg.durationSec) || 5))),
+    choice.model,
+  )
+  // 与一键复刻一致：1 秒 1 元 + 每段 10 元服务费（不走通道折扣）
+  const cost = resolveViralRemakeCreditCost(duration)
+  const chargeAction = CREDIT_ACTIONS.VIRAL_REMAKE
+  const billed = tryChargeUser(c, chargeAction, {
+    summary: `长视频复刻分段 #${seg.segmentIndex + 1}`,
     dramaId: row.dramaId,
     resourceType: 'repaint_segment',
     resourceId: segmentId,
-  })
+    flatCost: cost.total_credits,
+    metadata: {
+      provider: choice.provider || choice.mode,
+      model: choice.model,
+      resolution: choice.resolution,
+      billed_seconds: duration,
+      billing_unit: 'yuan_per_sec_plus_surcharge',
+      yuan_per_sec: REMAKE_YUAN_PER_SEC,
+      long_repaint: true,
+      channel: Number(choice.channel_id) || choice.channel_id,
+      video_credits: cost.video_credits,
+      surcharge_yuan: REMAKE_SURCHARGE_YUAN,
+      surcharge_credits: cost.surcharge_credits,
+    },
+  } as any)
   if (billed.error) return billed.error
 
   const aspectRatio = getDramaImageAspectRatio(row.dramaId)
+  const imageUrls = contentRefs
+    .filter((ref) => String(ref?.type || '').toLowerCase() === 'image' && String(ref?.url || '').trim())
+    .map((ref) => String(ref.url).replace(/^\/+/, ''))
 
   try {
     db.update(schema.videoRepaintSegments).set({
@@ -606,13 +662,18 @@ app.post('/:id/segments/:segmentId/generate', async (c) => {
     const genId = await generateVideo({
       dramaId: row.dramaId,
       prompt: seg.videoPrompt,
-      model,
-      provider: 'chengmeng',
+      model: choice.model,
+      provider: choice.provider as any,
+      referenceMode: 'multiple',
+      referenceImageUrls: imageUrls,
       contentRefs,
-      duration: Math.round(Number(seg.durationSec) || 5),
+      duration,
       aspectRatio,
+      resolution: choice.resolution,
+      configId: choice.configId,
       creditTransactionId: billed.charge.transactionId,
       userId: getAuthUser(c).id,
+      style: 'long_repaint',
     })
 
     db.update(schema.videoRepaintSegments).set({
@@ -627,14 +688,16 @@ app.post('/:id/segments/:segmentId/generate', async (c) => {
       segment: formatSegment(next!),
       video_generation_id: genId,
       credits_balance: billed.charge.balance,
+      credit_cost: cost.total_credits,
+      duration_sec: duration,
     })
   } catch (err: any) {
     tryRefundCharge(billed.charge.transactionId, {
-      summary: '转绘分段生成失败退款',
+      summary: '长视频复刻分段失败退款',
       dramaId: row.dramaId,
       resourceType: 'repaint_segment',
       resourceId: segmentId,
-      metadata: { reason: err.message },
+      metadata: { reason: err.message, long_repaint: true },
     })
     db.update(schema.videoRepaintSegments).set({
       status: 'failed',

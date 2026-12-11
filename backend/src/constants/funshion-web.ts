@@ -7,21 +7,24 @@ export const FUNSHION_VIDEO_MODELS = {
   SEEDANCE_2_0_FAST: 'funshion-video-seedance-2.0-fast',
   SEEDANCE_2_0: 'funshion-video-seedance-2.0',
   SEEDANCE_2_5: 'funshion-video-seedance-2.5',
+  SEEDANCE_2_5_PUHUI: 'funshion-video-seedance-2.5-puhui',
 } as const
 
 export const FUNSHION_DEFAULT_VIDEO_MODEL = FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST
 
+/** 原 S 2.5 仅保留历史成片与对账，新提交不再可选 */
 export const FUNSHION_ENABLED_VIDEO_MODELS = [
   FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST,
   FUNSHION_VIDEO_MODELS.SEEDANCE_2_0,
-  FUNSHION_VIDEO_MODELS.SEEDANCE_2_5,
+  FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI,
 ] as const
 
-/** 上游模型 value（与网页 VideoOptionsForm 一致：doubao-2.0 / doubao-2.0-fast / doubao-2.5） */
+/** 上游模型 value（与网页 VideoOptionsForm 一致） */
 export const FUNSHION_UPSTREAM_MODELS: Record<string, string> = {
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: 'doubao-2.0-fast',
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: 'doubao-2.0',
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: 'doubao-2.5',
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI]: 'doubao-2.5-puhui',
 }
 
 export const FUNSHION_TAB_APP_CODE = 'n-image2video' as const
@@ -52,15 +55,17 @@ export const FUNSHION_DEFAULT_ASPECT_RATIO = '9:16'
 /**
  * 上游清晰度。
  * Seedance 2.0 Fast / 2.5 最高 720p；满血 2.0 可到 1080p。
+ * S 2.5 Plus（上游普惠）只开放更便宜的 480p。
  */
 export const FUNSHION_RESOLUTIONS = ['480p', '720p', '1080p'] as const
 export const FUNSHION_FAST_RESOLUTIONS = ['480p', '720p'] as const
+export const FUNSHION_PUHUI_RESOLUTIONS = ['480p'] as const
 export const FUNSHION_DEFAULT_CLARITY = '480p'
 
-/** 后处理超分（video-enhance）：固定 2K；上游可选 1080p/2k/4k */
-export const FUNSHION_ENHANCE_CLARITY = '2k' as const
+/** 后处理超分（video-enhance）：默认 1080p；上游可选 1080p/2k/4k */
+export const FUNSHION_ENHANCE_CLARITY = '1080p' as const
 export const FUNSHION_ENHANCE_INSTANCE_TYPE = 'funshion_2k' as const
-/** 上游 2k 约 4 星币；本站按次扣费默认值 */
+/** 上游 1080p 更省；本站按次扣费默认值（沿用原 2K 档计价键，管理端可改） */
 export const FUNSHION_ENHANCE_2K_CREDIT_COST = 40
 
 /** 后处理去字幕（video-subtitle-erase）：上游 24h 内免费 */
@@ -82,7 +87,9 @@ export const FUNSHION_SEEDANCE_2_5_REF_LIMITS = {
 } as const
 
 export function isFunshionSeedance25(model?: string | null): boolean {
-  return String(model || '').trim() === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5
+  const id = String(model || '').trim()
+  return id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5
+    || id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI
 }
 
 export function funshionDurationBounds(model?: string | null) {
@@ -97,6 +104,10 @@ export const FUNSHION_SEEDANCE_2_0_FAST_CREDITS_PER_SECOND = 60
 export const FUNSHION_SEEDANCE_2_0_CREDITS_PER_SECOND = 80
 /** 480p 参考单价；720p 按官方档位倍率上浮 */
 export const FUNSHION_SEEDANCE_2_5_CREDITS_PER_SECOND = 90
+/**
+ * S 2.5 Plus 只卖 480p。上游 8 梦想值/秒，按原 S 2.5（10 梦想值 → 90 积分）同比例折成 72 积分/秒。
+ */
+export const FUNSHION_SEEDANCE_2_5_PUHUI_CREDITS_PER_SECOND = 72
 
 /**
  * 相对 480p 的分辨率倍率（对齐通道9 5s 官方价比：Fast 49/23、2.0 61/28、2.5 92/43；
@@ -106,6 +117,7 @@ export const FUNSHION_RESOLUTION_MULTIPLIER: Record<string, Record<string, numbe
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: { '480p': 1, '720p': 49 / 23 },
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: { '480p': 1, '720p': 61 / 28, '1080p': (61 / 28) * 2 },
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: { '480p': 1, '720p': 92 / 43 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI]: { '480p': 1 },
 }
 
 /** 通道8 默认积分/秒（管理端可改）；720p/1080p 已按倍率取整 */
@@ -113,9 +125,19 @@ export const FUNSHION_DEFAULT_RESOLUTION_RATES: Record<string, Record<string, nu
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST]: { '480p': 60, '720p': 128 },
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_0]: { '480p': 80, '720p': 174, '1080p': 349 },
   [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5]: { '480p': 90, '720p': 193 },
+  [FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI]: { '480p': FUNSHION_SEEDANCE_2_5_PUHUI_CREDITS_PER_SECOND },
 }
 
+const FUNSHION_KNOWN_VIDEO_MODELS = [
+  ...FUNSHION_ENABLED_VIDEO_MODELS,
+  FUNSHION_VIDEO_MODELS.SEEDANCE_2_5,
+] as const
+
 export function isFunshionVideoModel(model?: string | null): boolean {
+  return (FUNSHION_KNOWN_VIDEO_MODELS as readonly string[]).includes(String(model || '').trim())
+}
+
+export function isFunshionEnabledVideoModel(model?: string | null): boolean {
   return (FUNSHION_ENABLED_VIDEO_MODELS as readonly string[]).includes(String(model || '').trim())
 }
 
@@ -126,6 +148,7 @@ export function resolveFunshionUpstreamModel(model?: string | null): string {
 
 export function resolveFunshionVideoCreditAction(model?: string | null): string {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI) return 'video.generate.funshion.seedance2_5_puhui'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return 'video.generate.funshion.seedance2_5'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return 'video.generate.funshion.seedance2'
   return 'video.generate.funshion.seedance2_fast'
@@ -133,6 +156,7 @@ export function resolveFunshionVideoCreditAction(model?: string | null): string 
 
 export function resolveFunshionCreditCostDefault(model?: string | null): number {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI) return FUNSHION_SEEDANCE_2_5_PUHUI_CREDITS_PER_SECOND
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return FUNSHION_SEEDANCE_2_5_CREDITS_PER_SECOND
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return FUNSHION_SEEDANCE_2_0_CREDITS_PER_SECOND
   return FUNSHION_SEEDANCE_2_0_FAST_CREDITS_PER_SECOND
@@ -195,6 +219,7 @@ export function buildFunshionCreditCostMatrix(
 
 export function funshionVideoModelLabel(model?: string | null): string {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI) return 'S 2.5 Plus'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5) return 'S 2.5'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return 'S 2.0'
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0_FAST) return 'S 2.0 Fast'
@@ -230,6 +255,7 @@ export function normalizeFunshionClarity(
   else if (raw === '480' || raw === '854x480' || raw === '640x480') clarity = '480p'
 
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI) return '480p'
   const limited = id !== FUNSHION_VIDEO_MODELS.SEEDANCE_2_0
   if (limited && !(FUNSHION_FAST_RESOLUTIONS as readonly string[]).includes(clarity as any)) {
     return FUNSHION_DEFAULT_CLARITY
@@ -239,6 +265,7 @@ export function normalizeFunshionClarity(
 
 export function funshionResolutionsForModel(model?: string | null): string[] {
   const id = String(model || '').trim()
+  if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_5_PUHUI) return [...FUNSHION_PUHUI_RESOLUTIONS]
   if (id === FUNSHION_VIDEO_MODELS.SEEDANCE_2_0) return [...FUNSHION_RESOLUTIONS]
   return [...FUNSHION_FAST_RESOLUTIONS]
 }

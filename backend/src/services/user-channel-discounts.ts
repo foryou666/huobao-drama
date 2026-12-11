@@ -27,7 +27,7 @@ export const USER_DISCOUNT_CHANNEL_LABELS: Record<UserDiscountChannelId, string>
   '10': '通道10（星火）',
   '11': '通道11（BlobDraw）',
   '12': '通道12（Comfy）',
-  '13': '特价通道',
+  '13': '活动通道',
 }
 
 export type UserChannelDiscountMap = Record<string, Partial<Record<UserDiscountChannelId, number>>>

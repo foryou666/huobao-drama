@@ -1,10 +1,20 @@
 import { matchUpstreamErrorMap } from '~/utils/upstream-error-map.js'
 
-/** 上游余额/额度不足时展示给用户的固定文案（不暴露真实成本与金额） */
-export const UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE = '生成失败：服务账户余额不足，请联系管理员'
-
 /** 上游失败时给用户的固定文案（原文只留设置明细） */
 export const USER_UPSTREAM_FAILURE_MESSAGE = '视频生成失败，请稍后重试'
+export const USER_IMAGE_UPSTREAM_FAILURE_MESSAGE = '图片生成失败，请稍后重试'
+
+/**
+ * 上游余额/额度不足：对外不再单独提示「积分/余额不足」，统一走通用失败文案。
+ * 保留常量名供适配器引用；勿再写「服务账户余额不足」类提示。
+ */
+export const UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE = USER_UPSTREAM_FAILURE_MESSAGE
+
+/** 历史对外文案：读路径必须改写成通用重试，禁止再透出 */
+const LEGACY_UPSTREAM_BALANCE_USER_MESSAGES = new Set([
+  '生成失败：服务账户余额不足，请联系管理员',
+  '活动通道上游余额不足，请联系管理员',
+])
 
 /** 本平台积分扣费提示（非上游），保留原样 */
 function isPlatformCreditShortage(text) {
@@ -13,16 +23,34 @@ function isPlatformCreditShortage(text) {
     || /^积分不足：批量操作需要/.test(text)
 }
 
-/** 版权/审核类业务错误：必须原样展示，不可被金额脱敏误伤 */
+/** 版权/审核/参考数量超限等业务错误：必须原样展示，不可被金额脱敏误伤 */
 function isPreservedBusinessError(text) {
-  return /受版权保护元素|版权保护|内容审核未通过|未通过内容安全审核|内容安全系统拒绝|参考图包含人脸|真人或未授权肖像/.test(text)
+  return /受版权保护元素|版权保护|内容未通过审核|内容审核未通过|未通过内容安全审核|内容安全系统拒绝|参考图包含人脸|真人或未授权肖像|不支持真人图片|media_(?:image|video|audio)_count_exceeded|参考(?:图片|视频|音频)数量超过当前模型规格上限/.test(text)
+}
+
+function isLegacyUpstreamBalanceTip(text) {
+  if (LEGACY_UPSTREAM_BALANCE_USER_MESSAGES.has(text)) return true
+  return /上游服务端.*积分不足|服务端积分不足|服务账户余额不足|活动通道上游余额不足|上游积分不足|上游余额不足/.test(text)
+}
+
+function balanceShortageFallback(medium) {
+  return medium === 'image'
+    ? USER_IMAGE_UPSTREAM_FAILURE_MESSAGE
+    : USER_UPSTREAM_FAILURE_MESSAGE
 }
 
 export function isUpstreamBalanceOrPriceLeak(message) {
   const text = String(message || '').trim()
   if (!text) return false
 
-  if (text === UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE) return false
+  if (
+    text === USER_UPSTREAM_FAILURE_MESSAGE
+    || text === USER_IMAGE_UPSTREAM_FAILURE_MESSAGE
+  ) {
+    return false
+  }
+
+  if (isLegacyUpstreamBalanceTip(text)) return true
   if (isPlatformCreditShortage(text)) return false
   if (isPreservedBusinessError(text)) return false
 
@@ -61,11 +89,15 @@ export function isUpstreamBalanceOrPriceLeak(message) {
   return false
 }
 
+function isJimengSessionConfigError(text) {
+  return /即梦\s*Session|缺少\s*Cookie|无法启动浏览器签名|Session 未配置|Session 已停用|Session 不存在|重新粘贴完整 Session/.test(text)
+}
+
 function isPlatformUserVisibleError(text) {
-  if (text === UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE) return true
-  if (text === USER_UPSTREAM_FAILURE_MESSAGE) return true
+  if (text === USER_UPSTREAM_FAILURE_MESSAGE || text === USER_IMAGE_UPSTREAM_FAILURE_MESSAGE) return true
   if (isPlatformCreditShortage(text)) return true
   if (isPreservedBusinessError(text)) return true
+  if (isJimengSessionConfigError(text)) return true
   if (/无权|需要管理员权限|仅对\s*lingjing\s*团队开放/.test(text)) return true
   if (/相同内容|提交过于频繁/.test(text)) return true
   if (/任务已结束，无法取消|任务已取消（未提交上游）|用户取消任务/.test(text)) return true
@@ -83,10 +115,13 @@ function replaceUpstreamBrands(text) {
     .replace(/扣子/g, 'S通道7')
     .replace(/橙星梦工厂|橙星/g, '通道8')
     .replace(/星月梦/g, 'S通道9')
+    .replace(/星火社区|星火/g, '通道10')
+    .replace(/spark[-\s]?hub/gi, '通道10')
 }
 
 function isOwnPlatformError(text) {
   if (isPlatformCreditShortage(text)) return true
+  if (isJimengSessionConfigError(text)) return true
   if (/无权|需要管理员权限|仅对\s*lingjing\s*团队开放/.test(text)) return true
   if (/相同内容|提交过于频繁/.test(text)) return true
   if (/任务已结束，无法取消|任务已取消（未提交上游）|用户取消任务/.test(text)) return true
@@ -97,14 +132,32 @@ function isOwnPlatformError(text) {
   return false
 }
 
-export function sanitizeUserFacingProviderError(message) {
+export function sanitizeUserFacingProviderError(message, opts = {}) {
   const text = String(message || '').trim()
+  const fallback = balanceShortageFallback(opts?.medium)
   if (!text) return text
-  if (text === UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE || text === USER_UPSTREAM_FAILURE_MESSAGE) return text
+  if (
+    text === USER_UPSTREAM_FAILURE_MESSAGE
+    || text === USER_IMAGE_UPSTREAM_FAILURE_MESSAGE
+  ) {
+    if (opts?.medium === 'image' && text === USER_UPSTREAM_FAILURE_MESSAGE) {
+      return USER_IMAGE_UPSTREAM_FAILURE_MESSAGE
+    }
+    return text
+  }
+  // 历史「服务账户余额不足 / 上游积分不足」类提示一律改成通用重试
+  if (isLegacyUpstreamBalanceTip(text) || isUpstreamBalanceOrPriceLeak(text)) {
+    return fallback
+  }
   if (isOwnPlatformError(text)) return replaceUpstreamBrands(text)
   const hit = matchUpstreamErrorMap(text)
-  if (hit?.userMessage) return hit.userMessage
-  if (isUpstreamBalanceOrPriceLeak(text)) return UPSTREAM_BALANCE_SHORTAGE_USER_MESSAGE
+  if (hit?.userMessage) {
+    const mapped = replaceUpstreamBrands(hit.userMessage)
+    if (isLegacyUpstreamBalanceTip(mapped) || isUpstreamBalanceOrPriceLeak(mapped)) {
+      return fallback
+    }
+    return mapped
+  }
   if (isPlatformUserVisibleError(text)) return replaceUpstreamBrands(text)
-  return USER_UPSTREAM_FAILURE_MESSAGE
+  return fallback
 }

@@ -36,6 +36,7 @@ const CODE_FILES = [
   'backend/src/db/schema.ts',
   'backend/src/db/index.ts',
   'backend/scripts/generate-wedding-music-library.ts',
+  'backend/src/constants/credit-actions.ts',
 ]
 
 function mustInclude(rel, text) {
@@ -46,10 +47,12 @@ function mustInclude(rel, text) {
   }
 }
 mustInclude('backend/src/services/wedding-film.ts', 'loadPreparedSkill')
-mustInclude('backend/src/services/wedding-film.ts', "return role === 'admin'")
+mustInclude('backend/src/services/wedding-film.ts', 'return !isWeddingFilmKilled()')
 mustInclude('backend/src/services/wedding-film.ts', 'ensureLocalShotVideo')
 mustInclude('backend/src/services/wedding-film.ts', 'muxWeddingMusic')
 mustInclude('backend/src/services/wedding-film.ts', 'ensureOrderPoster')
+mustInclude('backend/src/services/wedding-film.ts', 'WEDDING_QUALITIES')
+mustInclude('backend/src/db/index.ts', "ensureColumn('wedding_film_orders', 'quality'")
 mustInclude('backend/src/db/index.ts', "ensureColumn('wedding_film_orders', 'music_mode'")
 mustInclude('backend/src/data/wedding-film-skills.ts', "aspect: '21:9'")
 mustInclude('backend/src/services/adapters/spark-hub-video.ts', "record.style !== 'wedding_film'")

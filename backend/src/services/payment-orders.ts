@@ -2,16 +2,21 @@ import { eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { now } from '../utils/response.js'
 import { yuanToFen } from '../constants/recharge.js'
+import { STANDARD_RECHARGE_CREDIT_VALID_DAYS } from '../constants/credit-validity.js'
 import {
   findChannel10MembershipPackage,
   isChannel10MembershipPackageId,
 } from '../constants/channel10-membership.js'
 import { assertRechargePackageAllowed } from './recharge-access.js'
-import { activateChannel10MembershipFromPayment } from './channel10-membership.js'
+import {
+  activateChannel10MembershipFromPayment,
+  grantChannel10MembershipMonthlyIfDue,
+} from './channel10-membership.js'
 import { createNativePayOrder, queryWechatOrder } from './wechat-pay.js'
 import { createAlipayPagePayOrder, queryAlipayOrder } from './alipay-pay.js'
 import { userIsSpecialInviteMember } from './special-offer-access.js'
 import { grantCreditsFromPayment } from './credits.js'
+import { activateAgentFromPayment, isAgentPackageId, agentPackagePayable } from './agents.js'
 import { logTaskError, logTaskProgress, logTaskSuccess } from '../utils/task-logger.js'
 
 type PayablePackage = {
@@ -19,11 +24,23 @@ type PayablePackage = {
   label: string
   yuan: number
   credits: number
-  kind: 'recharge' | 'channel10_membership'
+  kind: 'recharge' | 'channel10_membership' | 'agent'
+  validDays: number
 }
 
 function resolvePayablePackage(userId: number, packageId: string): PayablePackage {
   const id = String(packageId || '').trim()
+  const agent = agentPackagePayable(id)
+  if (agent) {
+    return {
+      id: agent.id,
+      label: `代理预存${agent.label}`,
+      yuan: agent.yuan,
+      credits: agent.credits,
+      kind: 'agent',
+      validDays: STANDARD_RECHARGE_CREDIT_VALID_DAYS,
+    }
+  }
   if (isChannel10MembershipPackageId(id)) {
     if (userIsSpecialInviteMember(userId)) throw new Error('当前账号不开放会员套餐')
     const pkg = findChannel10MembershipPackage(id)
@@ -34,15 +51,21 @@ function resolvePayablePackage(userId: number, packageId: string): PayablePackag
       yuan: pkg.yuan,
       credits: Math.max(0, Math.floor(pkg.bonusCredits || 0)),
       kind: 'channel10_membership',
+      validDays: STANDARD_RECHARGE_CREDIT_VALID_DAYS,
     }
   }
   const pkg = assertRechargePackageAllowed(userId, id)
+  const validDays = Math.max(
+    1,
+    Math.floor(Number(pkg.creditValidDays) || STANDARD_RECHARGE_CREDIT_VALID_DAYS),
+  )
   return {
     id: pkg.id,
     label: pkg.label,
     yuan: pkg.yuan,
     credits: pkg.credits,
     kind: 'recharge',
+    validDays,
   }
 }
 
@@ -67,7 +90,7 @@ export function getPaymentOrderByOrderNo(orderNo: string) {
 export function formatPaymentOrder(row: typeof schema.paymentOrders.$inferSelect) {
   const kind = isChannel10MembershipPackageId(row.packageId)
     ? 'channel10_membership'
-    : 'recharge'
+    : (isAgentPackageId(row.packageId) ? 'agent' : 'recharge')
   return {
     id: row.id,
     order_no: row.orderNo,
@@ -112,7 +135,7 @@ export async function createWechatRechargeOrder(userId: number, packageId: strin
   try {
     const desc = pkg.kind === 'channel10_membership'
       ? `鲸灵科技-开通会员${pkg.label}`
-      : `鲸灵科技-积分充值${pkg.label}`
+      : (pkg.kind === 'agent' ? `鲸灵科技-代理预存${pkg.label}` : `鲸灵科技-积分充值${pkg.label}`)
     const { codeUrl, prepayId } = await createNativePayOrder({
       outTradeNo: orderNo,
       description: desc,
@@ -162,15 +185,29 @@ export function completePayment(params: {
   let creditTransactionId: number | null = null
 
   if (row.credits > 0) {
+    let validDays = STANDARD_RECHARGE_CREDIT_VALID_DAYS
+    try {
+      const payable = resolvePayablePackage(row.userId, row.packageId || '')
+      validDays = payable.validDays
+    } catch {
+      /* 套餐已下架时仍按普通充值有效期入账 */
+    }
     const grant = grantCreditsFromPayment(row.userId, row.credits, {
       orderNo: row.orderNo,
       provider: row.provider,
       amountYuan: row.amountFen / 100,
       transactionId: params.transactionId,
       source: params.source,
+      validDays,
+      packageId: row.packageId,
     })
     if (!grant.ok) {
       logTaskError('Payment', 'grant-failed', { orderNo: params.orderNo, error: grant.message })
+      void import('./ops-notify.js').then(({ notifyRefundAnomaly }) => notifyRefundAnomaly({
+        title: '充值入账失败',
+        body: `订单 ${params.orderNo} · 用户 #${row.userId} · ${grant.message || 'grant failed'}`,
+        fingerprint: `pay-grant-fail|${params.orderNo}`,
+      })).catch(() => {})
       return { ok: false }
     }
     creditTransactionId = grant.transactionId ?? null
@@ -187,8 +224,28 @@ export function completePayment(params: {
         orderNo: row.orderNo,
         paidYuan: row.amountFen / 100,
       })
+      grantChannel10MembershipMonthlyIfDue(row.userId, {
+        reason: 'payment_activation',
+        force: false,
+      })
     } catch (err: any) {
       logTaskError('Payment', 'membership-activate-failed', {
+        orderNo: params.orderNo,
+        error: err?.message || String(err),
+      })
+      return { ok: false }
+    }
+  }
+
+  if (row.packageId && isAgentPackageId(row.packageId)) {
+    try {
+      activateAgentFromPayment({
+        userId: row.userId,
+        packageId: row.packageId,
+        paidYuan: row.amountFen / 100,
+      })
+    } catch (err: any) {
+      logTaskError('Payment', 'agent-activate-failed', {
         orderNo: params.orderNo,
         error: err?.message || String(err),
       })
@@ -216,6 +273,14 @@ export function completePayment(params: {
     membership: isMembership,
     transactionId: params.transactionId,
   })
+  void import('./ops-notify.js').then(({ notifyRechargePaid }) => notifyRechargePaid({
+    userId: row.userId,
+    orderNo: row.orderNo,
+    credits: row.credits,
+    amountYuan: row.amountFen / 100,
+    provider: row.provider,
+    packageId: row.packageId,
+  })).catch(() => {})
   return { ok: true, order: formatPaymentOrder(next) }
 }
 
@@ -254,7 +319,7 @@ export async function createAlipayRechargeOrder(userId: number, packageId: strin
     const publicBase = String(returnBase || process.env.PUBLIC_BASE_URL || 'https://ai.weikuaiche.cn').trim().replace(/\/+$/, '')
     const subject = pkg.kind === 'channel10_membership'
       ? `鲸灵科技-开通会员${pkg.label}`
-      : `鲸灵科技-积分充值${pkg.label}`
+      : (pkg.kind === 'agent' ? `鲸灵科技-代理预存${pkg.label}` : `鲸灵科技-积分充值${pkg.label}`)
     const { payUrl } = createAlipayPagePayOrder({
       outTradeNo: orderNo,
       subject,

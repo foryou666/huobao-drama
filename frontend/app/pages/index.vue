@@ -48,6 +48,17 @@
       </div>
     </section>
 
+    <section v-if="homeCampaigns.length" class="home-news">
+      <h2>最近上新</h2>
+      <div class="home-news-list">
+        <NuxtLink
+          v-for="item in homeCampaigns"
+          :key="item.id"
+          :to="`/campaigns/${item.id}`"
+        >{{ item.title }}</NuxtLink>
+      </div>
+    </section>
+
     <section class="home-section home-tools">
       <div class="section-head">
         <div>
@@ -164,8 +175,9 @@
 <script setup>
 import { toast } from 'vue-sonner'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
-import { videoAPI } from '~/composables/useApi'
+import { homeCampaignAPI, videoAPI } from '~/composables/useApi'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { loadVideoDramasLite, STUDIO_SUBMIT_GRACE_SEC } from '~/utils/video-studio-page.js'
 import {
   STUDIO_UNIFIED_DEFAULT_CHANNEL,
@@ -175,32 +187,42 @@ import { HOME_TOOL_TILES } from '~/constants/home-tool-tiles.js'
 import { openInfiniteCanvasHard } from '~/utils/open-infinite-canvas.js'
 import { useAuth } from '~/composables/useAuth'
 
-const { isAdmin } = useAuth()
+const { isAdmin, user } = useAuth()
+const canSeeDouyinDownload = computed(() => isAdmin.value || user.value?.username === 'qiao1')
+const homeCampaigns = ref([])
 const homeToolTiles = computed(() => {
-  if (!isAdmin.value) return HOME_TOOL_TILES
+  const [weddingTile, ...restTiles] = HOME_TOOL_TILES
+  const orderHallTile = {
+    key: 'order-hall',
+    to: '/order-hall',
+    label: '接单大厅',
+    desc: '短剧承制与剪辑接单：入驻评级、试稿定标、交付结算',
+    accent: '#f97316',
+  }
+  const douyinTile = canSeeDouyinDownload.value
+    ? [{
+        key: 'douyin-download',
+        to: '/tools/douyin-download',
+        label: '下载抖音视频',
+        desc: '粘贴分享链接，下载无水印原片',
+        accent: '#f43f5e',
+      }]
+    : []
+  if (!isAdmin.value) {
+    return [weddingTile, orderHallTile, ...douyinTile, ...restTiles]
+  }
   return [
-    {
-      key: 'wedding-film',
-      to: '/wedding-film',
-      label: '婚礼微电影',
-      desc: '上传两张正脸照，生成三生三世或六生六世',
-      accent: '#e7c27a',
-    },
+    weddingTile,
     {
       key: 'enterprise-promo',
       to: '/enterprise-promo',
-      label: '形象成片',
-      desc: '从公版形象库选人，生成一条口播提纲',
-      accent: '#4c9dff',
+      label: '企业微短剧',
+      desc: '挑一条现成片子，换上你的店名和产品',
+      accent: '#09caf5',
     },
-    {
-      key: 'order-hall',
-      to: '/order-hall',
-      label: '接单大厅',
-      desc: '测试中，仅管理员可见：发单、评级、试稿定标、交付结算',
-      accent: '#f97316',
-    },
-    ...HOME_TOOL_TILES,
+    orderHallTile,
+    ...douyinTile,
+    ...restTiles,
   ]
 })
 
@@ -447,7 +469,7 @@ async function loadOfficialOptions() {
     officialModels.value = (res?.models || []).map(item => ({
       ...item,
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost_per_second: item.credit_cost_per_second ?? item.credit_cost ?? null,
       duration_min: item.duration_min ?? item.durationMin ?? 4,
       duration_max: item.duration_max ?? item.durationMax ?? 15,
@@ -509,7 +531,7 @@ async function loadSparkHubOptions() {
     sparkHubConfigId.value = res?.config_id ?? null
     sparkHubModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
@@ -680,8 +702,18 @@ async function loadHomeDemos() {
   }
 }
 
+async function loadHomeCampaigns() {
+  try {
+    const data = await homeCampaignAPI.list()
+    homeCampaigns.value = Array.isArray(data?.items) ? data.items : []
+  } catch {
+    homeCampaigns.value = []
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onPlayerKeydown)
+  void loadHomeCampaigns()
   void loadHomeDemos()
   void loadStudioUpstreamOptions()
   await loadVideoDramasLite(dramas)
@@ -958,6 +990,37 @@ html[data-theme="dark"] .home-composer :deep(.composer-shell.card) {
 .section-title { margin: 0; font-size: 22px; font-weight: 700; }
 .section-desc { margin: 4px 0 0; color: var(--text-2); font-size: 13px; }
 
+.home-news {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-height: 28px;
+}
+.home-news h2 {
+  margin: 0;
+  flex: none;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+.home-news-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 26px;
+  min-width: 0;
+}
+.home-news-list a {
+  color: var(--text-1);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.home-news-list a:hover {
+  color: #e25b2a;
+}
+
 .discover-waterfall {
   column-count: 5;
   column-gap: 14px;
@@ -1141,6 +1204,7 @@ html[data-theme="dark"] .home-composer :deep(.composer-shell.card) {
 }
 @media (max-width: 720px) {
   .home-page { padding: 0 12px 36px; gap: 28px; }
+  .home-news { gap: 8px 14px; }
   .discover-waterfall { column-count: 2; column-gap: 10px; }
   .discover-card { margin-bottom: 10px; }
   .home-composer :deep(.composer-toolbar) {

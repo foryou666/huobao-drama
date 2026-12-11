@@ -175,10 +175,6 @@ export async function resolveVideoGenerationDownloadLink(
     if (link) return link
   }
 
-  const remote = String(row.videoUrl || '').trim()
-  if (remote.startsWith('http://') || remote.startsWith('https://')) {
-    return { url: remote, filename: safeName, source: 'remote' }
-  }
-
+  // 禁止把上游临时链（linglulink 等）直链回给浏览器；无本地/OSS 时走代理下载接口
   return null
 }

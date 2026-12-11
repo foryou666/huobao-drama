@@ -1,0 +1,20 @@
+<view class="container">
+  <view class="hero small-hero">
+    <text class="hero-title">每一条，都是一辈子的一段</text>
+    <text class="hero-sub">点开一条，看看成片，或发给家人</text>
+  </view>
+
+  <view wx:if="{{works.length === 0}}" class="card muted">还没有作品。回到首页，答几个问题就能生成第一条。</view>
+
+  <view wx:for="{{works}}" wx:key="id" class="card work-card" bindtap="onOpen" data-id="{{item.id}}">
+    <view class="cover">影片 {{index + 1}}</view>
+    <view class="work-info">
+      <text class="card-title">{{item.title}}</text>
+      <text class="muted">{{item.subtitle}}</text>
+      <text class="muted">{{item.duration}} 秒 · 已完成</text>
+    </view>
+    <text class="arrow">›</text>
+  </view>
+
+  <button class="btn-primary bottom-btn" bindtap="onNew">再讲一段回忆</button>
+</view>

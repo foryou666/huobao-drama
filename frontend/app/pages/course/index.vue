@@ -5,9 +5,13 @@
         <p class="course-kicker">{{ topbarKicker }}</p>
         <h1 class="course-title">{{ topbarTitle }}</h1>
         <p class="course-topbar-meta">
-          已完成 {{ overview?.stats?.completed_days || 0 }}/{{ overview?.course?.total_days || 30 }} 天
+          <template v-if="enrollment?.track_short_label || enrollment?.track_label">
+            {{ enrollment.track_short_label || enrollment.track_label }}
+            ·
+          </template>
+          已完成 {{ overview?.stats?.completed_days || 0 }} 天
           · 已交 {{ overview?.stats?.submitted_tasks || 0 }}
-          <template v-if="enrollment?.start_date"> · 开营 {{ enrollment.start_date }}</template>
+          <template v-if="enrollment?.start_date"> · 开课 {{ enrollment.start_date }}</template>
         </p>
       </div>
       <div class="course-topbar-actions">
@@ -41,7 +45,7 @@
               @click="selectInstructorStudent(s.user_id)"
             >
               <strong>{{ s.display_name }}</strong>
-              <span>{{ s.username }} · D{{ s.current_day }} · 已交 {{ s.submitted_tasks }} · 完成 {{ s.completed_days }} 天</span>
+              <span>{{ s.username }} · {{ s.track_short_label || '1个月班' }} · D{{ s.current_day }} · 已交 {{ s.submitted_tasks }} · 完成 {{ s.completed_days }} 天</span>
             </button>
             <p v-if="!instructorStudents.length" class="dim">暂无报名学员</p>
           </aside>
@@ -59,9 +63,9 @@
                 <div v-else-if="instructorVideos.length" class="day-video-grid">
                   <article v-for="clip in instructorVideos" :key="clip.id" class="day-video-card">
                     <video
-                      v-if="mediaPlayUrl(clip.video_url || clip.media_url)"
+                      v-if="clipPlayUrl(clip)"
                       class="day-video-player"
-                      :src="mediaPlayUrl(clip.video_url || clip.media_url)"
+                      :src="clipPlayUrl(clip)"
                       controls
                       preload="metadata"
                       playsinline
@@ -98,11 +102,19 @@
                 </div>
                 <h3>{{ instructorDay.title }}</h3>
                 <p class="dim">{{ instructorStudentMeta?.display_name }} · {{ instructorDay.calendar_date || '' }}</p>
+                <p v-if="instructorDay.progress?.grade_enabled" class="dim">
+                  评级 {{ gradeLabel(instructorDay.progress?.grade) }}
+                  · 必做 {{ instructorDay.progress?.required_done || 0 }}/{{ instructorDay.progress?.required_total || 0 }}
+                  · 选做 {{ instructorDay.progress?.optional_done || 0 }}/{{ instructorDay.progress?.optional_total || 0 }}
+                </p>
                 <div v-for="task in instructorDay.tasks || []" :key="task.key" class="instructor-task">
                   <div class="instructor-task-head">
-                    <strong>{{ task.title }}</strong>
+                    <strong>
+                      <span v-if="instructorDay.progress?.grade_enabled" class="dim">{{ task.tier === 'optional' ? '选做' : '必做' }} · </span>
+                      {{ task.title }}
+                    </strong>
                     <span v-if="task.requires_homework === false" class="dim">练习 · 不用交</span>
-                    <span v-else :class="{ on: task.submitted }">{{ task.submitted ? '已提交' : '未提交' }}</span>
+                    <span v-else :class="{ on: task.counts_as_done || task.submitted }">{{ taskStatusLabel(task) }}</span>
                   </div>
                   <div v-if="task.submission?.resources?.length" class="submitted-media-grid">
                     <article v-for="res in task.submission.resources" :key="res.id" class="submitted-media-card">
@@ -187,6 +199,16 @@
       </section>
 
       <template v-else>
+      <section v-if="bingeUnlock?.enabled && bingeUnlock?.message" class="course-binge-banner card">
+        <strong>加速学习（前{{ bingeUnlock.through_day || 10 }}天）</strong>
+        <p>{{ bingeUnlock.message }}</p>
+      </section>
+
+      <section v-if="schedulePause?.message" class="course-pause-banner card">
+        <strong>{{ schedulePause.today_paused ? '课程暂停中' : '开课日历安排' }}</strong>
+        <p>{{ schedulePause.message }}</p>
+      </section>
+
       <section v-if="overview.backlog?.locked && overview.backlog?.message" class="course-backlog-banner card">
         <strong>学习进度提醒</strong>
         <p>{{ overview.backlog.message }}</p>
@@ -238,16 +260,16 @@
                   <span v-if="activeDay.calendar_date" class="theme-pill">{{ activeDay.calendar_date }}</span>
                   <span v-if="activeDay.theme" class="theme-pill">{{ themeLabel(activeDay.theme) }}</span>
                   <span class="diff-pill">难度 {{ activeDay.difficulty }}/5</span>
-                  <span class="diff-pill">{{ activeDay.tasks?.length || 4 }} 个任务</span>
+                  <span class="diff-pill">{{ activeDay.tasks?.length || activeDay.task_count || 0 }} 个任务</span>
                 </p>
                 <h2>{{ displayCourseTitle(activeDay.title) }}</h2>
                 <div v-if="activeDay.summary" class="day-purpose">
                   <strong>今日学习目的</strong>
                   <p class="detail-summary">{{ activeDay.summary }}</p>
                 </div>
-                <div v-if="activeDay.materials?.length" class="day-materials">
+                <div v-if="activeDay.materials?.length || activeDay.materials_note" class="day-materials">
                   <strong>今日资料（点击下载）</strong>
-                  <div class="day-materials-row">
+                  <div v-if="activeDay.materials?.length" class="day-materials-row">
                     <a
                       v-for="(mat, matIdx) in activeDay.materials"
                       :key="mat.url || matIdx"
@@ -258,6 +280,7 @@
                       rel="noopener noreferrer"
                     >{{ mat.title || mat.filename || '下载资料' }}</a>
                   </div>
+                  <pre v-if="activeDay.materials_note" class="day-materials-note">{{ activeDay.materials_note }}</pre>
                 </div>
                 <div v-if="activeDay.examples?.length" class="day-examples">
                   <strong>{{ examplesHeading(activeDay) }}</strong>
@@ -289,10 +312,48 @@
                 <div v-if="activeDay.focus?.length" class="focus-row">
                   <span v-for="f in activeDay.focus" :key="f" class="focus-tag">{{ f }}</span>
                 </div>
+                <section
+                  v-if="month2Preview && (activeDay.day === 30 || activeDay.day === 29)"
+                  class="month2-preview"
+                >
+                  <header class="month2-preview-head">
+                    <p class="detail-eyebrow">续学吸引</p>
+                    <h3>{{ month2Preview.headline || 'AI漫剧进阶班' }}</h3>
+                    <p>{{ month2Preview.pitch || '升级2个月班，从第31天接进阶课表。' }}</p>
+                    <p class="dim">{{ month2Preview.track_label || '2个月班' }} · 第{{ month2Preview.day_from || 31 }}–{{ month2Preview.day_to || 60 }}天</p>
+                  </header>
+                  <a
+                    class="month2-poster-link"
+                    :href="month2PosterUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <img
+                      class="month2-poster"
+                      :src="month2PosterUrl"
+                      alt="AI漫剧进阶班宣传海报"
+                      loading="lazy"
+                    />
+                  </a>
+                </section>
               </div>
               <div class="detail-progress-ring" :style="{ '--p': progressPct(activeDay) }">
-                <span>{{ activeDay.progress?.done || 0 }}/{{ activeDay.progress?.total || 0 }}</span>
+                <span v-if="activeDay.progress?.grade_enabled">
+                  {{ activeDay.progress?.required_done || 0 }}/{{ activeDay.progress?.required_total || 0 }}
+                </span>
+                <span v-else>{{ activeDay.progress?.done || 0 }}/{{ activeDay.progress?.total || 0 }}</span>
               </div>
+            </div>
+
+            <div v-if="activeDay.progress?.grade_enabled" class="day-grade-banner" :class="gradeClass(activeDay.progress?.grade)">
+              <div class="day-grade-main">
+                <strong>今日评级 · {{ gradeLabel(activeDay.progress?.grade) }}</strong>
+                <span>
+                  必做 {{ activeDay.progress?.required_done || 0 }}/{{ activeDay.progress?.required_total || 0 }}
+                  · 选做 {{ activeDay.progress?.optional_done || 0 }}/{{ activeDay.progress?.optional_total || 0 }}
+                </span>
+              </div>
+              <p v-if="gradeHint(activeDay.progress)" class="day-grade-hint">{{ gradeHint(activeDay.progress) }}</p>
             </div>
 
             <section class="day-videos">
@@ -309,14 +370,14 @@
               <div v-if="dayVideoItems.length" class="day-video-grid">
                 <article v-for="clip in dayVideoItems" :key="clip.id" class="day-video-card">
                   <video
-                    v-if="mediaPlayUrl(clip.video_url || clip.media_url) && clip.status === 'completed'"
+                    v-if="clipPlayUrl(clip) && clip.status === 'completed'"
                     class="day-video-player"
-                    :src="mediaPlayUrl(clip.video_url || clip.media_url)"
+                    :src="clipPlayUrl(clip)"
                     controls
                     preload="metadata"
                     playsinline
                   />
-                  <div v-else class="day-video-placeholder">{{ statusLabel(clip.status) }}</div>
+                  <div v-else class="day-video-placeholder">{{ clipPlayPlaceholder(clip) }}</div>
                   <div class="day-video-meta">
                     <strong>#{{ clip.id }}</strong>
                     <span v-if="clip.duration">{{ clip.duration }}s</span>
@@ -335,25 +396,56 @@
             </section>
 
             <div class="task-list">
+              <template v-for="(task, idx) in activeDisplayTasks" :key="task.key">
+              <h3
+                v-if="activeDay.progress?.grade_enabled && idx === 0"
+                class="task-tier-heading"
+              >必做 · 交齐即合格（B）</h3>
+              <h3
+                v-else-if="isFirstOptionalTask(task, idx)"
+                class="task-tier-heading optional"
+              >选做 · 满4条 A · 满8条 A+</h3>
               <article
-                v-for="(task, idx) in (activeDay.tasks || []).filter((t: any) => t && t.key)"
-                :key="task.key"
                 class="task-card"
-                :class="{ done: task.submitted }"
+                :class="{
+                  done: task.counts_as_done || (task.submitted && !task.auto_check_enabled),
+                  optional: task.tier === 'optional',
+                }"
               >
                 <div class="task-top">
                   <div>
-                    <p class="task-type">任务 {{ idx + 1 }} · {{ typeLabel(task.type) }}<span v-if="task.style"> · {{ styleLabel(task.style) }}</span></p>
+                    <p class="task-type">
+                      {{ taskOrderLabel(task, idx) }}
+                      · {{ typeLabel(task.type) }}<span v-if="task.style"> · {{ styleLabel(task.style) }}</span>
+                    </p>
                     <h3>{{ task.title }}</h3>
                     <p class="task-brief">{{ task.brief }}</p>
                   </div>
                   <span
                     class="task-status"
-                    :class="{ on: task.submitted || task.requires_homework === false }"
-                  >{{ task.requires_homework === false ? '练习 · 不用交' : (task.submitted ? '已提交' : '待完成') }}</span>
+                    :class="{
+                      on: task.counts_as_done || task.requires_homework === false,
+                      checking: task.submission?.status === 'checking',
+                      revise: task.submission?.status === 'needs_revision',
+                    }"
+                  >{{ task.requires_homework === false ? '练习 · 不用交' : taskStatusLabel(task) }}</span>
                 </div>
                 <div
-                  v-if="task.submitted && task.submission?.review_match"
+                  v-if="task.submission?.status === 'checking'"
+                  class="student-review-hint checking"
+                >
+                  <strong>{{ task.submission.check_message || '作业检查中' }}</strong>
+                  <p>通过后会计入今日进度；可稍后再刷新查看结果。</p>
+                </div>
+                <div
+                  v-else-if="task.submission?.status === 'needs_revision'"
+                  class="student-review-hint mismatch"
+                >
+                  <strong>请再交一版</strong>
+                  <p>{{ task.submission.check_message || task.submission.review_note || '请对照本条练习要点修改后重交。' }}</p>
+                </div>
+                <div
+                  v-else-if="task.submitted && task.submission?.review_match"
                   class="student-review-hint"
                   :class="task.submission.review_match"
                 >
@@ -382,8 +474,8 @@
                   <pre>{{ task.starter_prompt }}</pre>
                 </div>
 
-                <div v-if="task.submitted && task.submission?.resources?.length" class="submitted-media">
-                  <div class="submitted-media-head">已提交素材</div>
+                <div v-if="task.submission?.resources?.length" class="submitted-media">
+                  <div class="submitted-media-head">{{ task.submission?.status === 'needs_revision' ? '上次提交素材' : '已提交素材' }}</div>
                   <div class="submitted-media-grid">
                     <article
                       v-for="res in task.submission.resources"
@@ -432,10 +524,11 @@
                     :title="dayCanSubmit ? '' : '未到开课日，暂不可交作业'"
                     @click="openSubmit(activeDay.day, task)"
                   >
-                    {{ !dayCanSubmit ? '未开课' : (task.submitted ? '更新提交' : '交作业') }}
+                    {{ !dayCanSubmit ? '未开课' : submitActionLabel(task) }}
                   </button>
                 </div>
               </article>
+              </template>
             </div>
           </template>
 
@@ -472,7 +565,7 @@
 
       <details class="course-more card">
         <summary>三大阶段总览</summary>
-        <p class="course-more-hint">第8天起每天5条视频（4×15s + 1×30s）</p>
+        <p class="course-more-hint">第8天：4×15s + 末条勾选2×15s；其后多数日 4×15s + 1×30s</p>
         <div class="phase-grid">
           <article
             v-for="phase in (overview.course?.phases || fallbackPhases)"
@@ -493,7 +586,7 @@
       </details>
 
       <details class="course-more card">
-        <summary>30 日课表</summary>
+        <summary>{{ overview.course?.total_days || 30 }} 日课表<span v-if="enrollment?.track_short_label"> · {{ enrollment.track_short_label }}</span></summary>
         <p class="course-more-hint">
           <template v-if="isInstructor">讲师可预览全部日期课程；学员仅当天及以前可交作业</template>
           <template v-else>仅当天及以前可查看任务详情并交作业；之后日程待解锁</template>
@@ -523,7 +616,12 @@
               </div>
             </div>
             <span class="day-label">{{ d.lock_kind === 'backlog' ? '请先完成' : (d.unlocked === false ? '待解锁' : displayCourseTitle(d.title)) }}</span>
-            <span v-if="d.unlocked !== false && d.can_submit !== false && d.progress" class="day-progress">{{ d.progress.done }}/{{ d.progress.total }}</span>
+            <span v-if="d.unlocked !== false && d.can_submit !== false && d.progress" class="day-progress">
+              <template v-if="d.progress.grade_enabled">
+                {{ d.progress.grade || '—' }} · {{ d.progress.required_done || 0 }}/{{ d.progress.required_total || 0 }}
+              </template>
+              <template v-else>{{ d.progress.done }}/{{ d.progress.total }}</template>
+            </span>
             <span v-else-if="d.unlocked !== false && d.is_future" class="day-progress muted">预览</span>
             <span v-else-if="d.lock_kind === 'backlog'" class="day-progress muted">补课锁</span>
             <span v-else class="day-progress muted">待解锁</span>
@@ -588,8 +686,35 @@
         </header>
 
         <p v-if="submitTask?.type === 'checklist'" class="modal-hint">确认任务后直接提交即可（无需选择素材）。</p>
+        <template v-else-if="submitTask?.portfolio_upload">
+          <p class="modal-hint">只能上传自己剪辑导出的成片文件（不可勾选本站历史生成）。至少 {{ submitTask?.require_count || 1 }} 条，最多 6 条。</p>
+          <div class="portfolio-upload-box">
+            <input
+              ref="portfolioFileInput"
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm,.m4v"
+              multiple
+              hidden
+              @change="onPortfolioFilesPicked"
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="portfolioUploading || !dayCanSubmit"
+              @click="portfolioFileInput?.click()"
+            >{{ portfolioUploading ? `上传中 ${portfolioUploadPct}%…` : '选择剪辑成片上传' }}</button>
+            <p v-if="portfolioUploadError" class="course-error">{{ portfolioUploadError }}</p>
+            <ul v-if="portfolioUploads.length" class="portfolio-upload-list">
+              <li v-for="(item, idx) in portfolioUploads" :key="item.path">
+                <strong>{{ item.name }}</strong>
+                <button type="button" class="btn btn-sm" @click="removePortfolioUpload(idx)">移除</button>
+              </li>
+            </ul>
+            <p v-else class="dim">尚未添加文件</p>
+          </div>
+        </template>
         <template v-else>
-          <p class="modal-hint">请选择尚未交过作业的生成记录。每条只能用一次。需要 {{ submitTask?.require_count || 1 }} 条。</p>
+          <p class="modal-hint">请选择生成记录，需要 {{ submitTask?.require_count || 1 }} 条。</p>
           <p v-if="eligibleLoading" class="dim">加载可选记录…</p>
           <p v-else-if="eligibleError" class="course-error">{{ eligibleError }}</p>
           <div v-else class="eligible-list">
@@ -634,7 +759,9 @@
               </span>
             </label>
             <p v-if="!eligibleItems.length" class="dim">
-              暂无未使用过的记录。已提交过的图片/视频不会再出现；请先在本站新生成后再勾选。
+              <template v-if="submitTask?.type === 'video' && submitMinVideoSec > 0">今天还没有 ≥{{ submitMinVideoSec }} 秒的可选成片，请先在本站生成后再勾选。</template>
+              <template v-else-if="submitTask?.type === 'video'">今天还没有可选成片，请先在本站生成后再勾选。</template>
+              <template v-else>今天还没有可选记录，请先在本站生成后再勾选。</template>
             </p>
           </div>
         </template>
@@ -660,9 +787,10 @@
 
 <script setup lang="ts">
 import { courseAPI } from '~/composables/useApi'
-import { mediaDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, pickPlayableMediaSource, prefetchMediaUrlsInBackground, collectMediaPrefetchPaths, normalizeMediaPath } from '~/utils/media-url.js'
+import { getAuthToken } from '~/utils/auth-token'
 
-useHead({ title: '35天漫剧实战营' })
+useHead({ title: '漫剧实战营' })
 
 const { user } = useAuth()
 
@@ -688,27 +816,36 @@ const fallbackPhases = [
   },
   {
     id: 2,
-    name: '第二阶段 · 主剧本成片与镜头干货',
-    days: '第9–25天',
-    goal: '复刻、锁资产、按主剧本出片；第14–16天拆开景别/镜头角度/运镜。剪辑放到第32天以后。',
+    name: '第二阶段 · 主剧本成片与对话调度',
+    days: '第9–22天',
+    goal: '复刻、锁资产、按主剧本出片；景别/角度/运镜；过肩与双人/三人/多人对话调度。',
     topics: [
       '第9天：一键复刻爆款视频（4条）',
       '本剧资产（3D横屏）与人物/场景/声音/站位一致性',
-      '第11–13天：参考素材 / 风格回炉 / 声音+站位',
-      '第14–16天：景别（7条）/ 镜头角度（9条）/ 运镜（9条），一天一集',
-      '第17–21天：正反打、人脸、回忆OS、音效、轴线',
-      '第22–25天：钩子类型、剧本格式、夹帧跳帧穿模、字幕净版',
+      '第14–16天：景别 / 镜头角度 / 运镜',
+      '第17–22天：过肩 / 双人①② / 三人①②·多人（《当场说清楚》）',
     ],
   },
   {
     id: 3,
-    name: '第三阶段 · 精品导演与剪辑交付',
-    days: '第26–35天',
-    goal: '先精品提质（26–31），再剪辑交付（32–34），最后结营封面与全书证明（35）。',
+    name: '第三阶段 · 专项强化 + 作品集',
+    days: '第23–38天',
+    goal: '光线、构图；第29–30天整理个人作品集；第31天起情绪专项（第二个月）。',
     topics: [
-      '第26–31天：有效运镜/禁带镜空镜、轴线视线、情绪层次、爽点兑现、开场提质、连载钩子',
-      '第32–34天：粗剪看懂、色调轴线夹帧检查、声画贴点字幕净版',
-      '第35天：封面图、工程/生成过程截图、全书证明、结营汇报',
+      '第23–28天：光线 + 构图景深',
+      '第29–30天：整理个人作品集（29准备 / 30上传）',
+      '第31–38天：情绪 / 微表情 / 验收',
+    ],
+  },
+  {
+    id: 4,
+    name: '第四阶段 · 干货 + 精品导演与剪辑',
+    days: '第39–57天',
+    goal: '人脸闪回、精品提质、剪辑结营。第39天起可选做评级。',
+    topics: [
+      '第39–47天：综合对照、人脸、闪回、音效等',
+      '第48–53天：精品导演',
+      '第54–57天：剪辑 + 结营',
     ],
   },
 ]
@@ -716,6 +853,12 @@ const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 const examplePreview = ref<any>(null)
+const portfolioFileInput = ref<HTMLInputElement | null>(null)
+const portfolioUploads = ref<Array<{ path: string; name: string; url?: string }>>([])
+const portfolioUploading = ref(false)
+const portfolioUploadPct = ref(0)
+const portfolioUploadError = ref('')
+
 const submitOpen = ref(false)
 const submitDay = ref(0)
 const submitTask = ref<any>(null)
@@ -747,6 +890,8 @@ const instructorVideosLoading = ref(false)
 const reviewingKey = ref('')
 
 const isInstructor = computed(() => !!overview.value?.is_instructor)
+const schedulePause = computed(() => overview.value?.course?.schedule_pause || null)
+const bingeUnlock = computed(() => overview.value?.course?.binge_unlock || null)
 
 const enrollment = computed(() => overview.value?.enrollment || null)
 const weekDays = computed(() => {
@@ -761,6 +906,14 @@ const activeDay = computed(() => {
   if (dayDetail.value && dayDetail.value.day === selectedDay.value) return dayDetail.value
   return (overview.value?.days || []).find((d: any) => d && d.day === selectedDay.value) || null
 })
+
+const month2Preview = computed(() => {
+  return dayDetail.value?.next_track_preview || overview.value?.next_track_preview || null
+})
+const month2PosterUrl = computed(() => {
+  const raw = String(month2Preview.value?.poster_url || '/course/month2-poster.png').trim()
+  return raw || '/course/month2-poster.png'
+})
 const topbarKicker = computed(() => {
   if (viewMode.value === 'instructor') return '讲师工作台'
   const d = activeDay.value
@@ -773,7 +926,7 @@ function displayCourseTitle(raw) {
 }
 const topbarTitle = computed(() => {
   if (viewMode.value === 'instructor') return '查看学员作品'
-  return displayCourseTitle(activeDay.value?.title || overview.value?.course?.title || '35天漫剧实战营')
+  return displayCourseTitle(activeDay.value?.title || overview.value?.course?.title || '漫剧实战营')
 })
 const dayVideoItems = computed(() => activeDay.value?.day_videos?.items || [])
 const dayCanSubmit = computed(() => {
@@ -787,6 +940,34 @@ function taskKeyId(day: number, key: string) {
   return `${day}:${key}`
 }
 
+const homeworkDurationCfg = computed(() => {
+  const raw = overview.value?.course?.homework_duration || {}
+  return {
+    early_through_day: Number(raw.early_through_day) > 0 ? Number(raw.early_through_day) : 9,
+    early_min_sec: Number(raw.early_min_sec) > 0 ? Number(raw.early_min_sec) : 10,
+    later_min_sec: Number(raw.later_min_sec) > 0 ? Number(raw.later_min_sec) : 15,
+  }
+})
+
+function homeworkMinVideoSec(day: number, durationSec?: number | null) {
+  const cfg = homeworkDurationCfg.value
+  const floor = Number(day) > cfg.early_through_day ? cfg.later_min_sec : cfg.early_min_sec
+  const target = Number(durationSec)
+  if (Number.isFinite(target) && target > 0) return Math.max(floor, Math.floor(target))
+  return floor
+}
+
+const submitMinVideoSec = computed(() => {
+  const raw = submitTask.value?.min_video_sec
+  if (raw != null && raw !== '') {
+    const fromTask = Number(raw)
+    if (Number.isFinite(fromTask)) return Math.max(0, fromTask)
+  }
+  const taskDur = Number(submitTask.value?.duration_sec)
+  if (Number.isFinite(taskDur) && taskDur > 0) return Math.max(1, Math.floor(taskDur))
+  return homeworkMinVideoSec(submitDay.value, submitTask.value?.duration_sec)
+})
+
 function statusLabel(s: string) {
   const map: Record<string, string> = {
     completed: '已完成',
@@ -799,6 +980,30 @@ function statusLabel(s: string) {
 
 function mediaPlayUrl(raw: string | null | undefined) {
   return mediaDisplayUrl(raw || '') || ''
+}
+
+function clipPlayUrl(clip: any) {
+  const source = pickPlayableMediaSource(clip) || clip?.video_url || clip?.media_url || ''
+  let url = mediaPlayUrl(source)
+  const pathOnly = normalizeMediaPath(url || source)
+  // OSS 未签出时，课程页回退本站 /static，避免「已完成」无画面
+  if (!url && pathOnly.startsWith('static/')) url = `/${pathOnly}`
+  // 未落盘成片：同源代理播放，给 <video> 拼 access_token（无法带 Authorization 头）
+  if (pathOnly.startsWith('api/media/download-video/') || pathOnly.startsWith('api/media/play-video/')) {
+    const token = getAuthToken()
+    const base = url || `/${pathOnly}`
+    if (token && !/[?&]access_token=/.test(base)) {
+      url = `${base}${base.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`
+    } else if (!url) {
+      url = `/${pathOnly}`
+    }
+  }
+  return url
+}
+
+function clipPlayPlaceholder(clip: any) {
+  if (clip?.status === 'completed' && !clipPlayUrl(clip)) return '成片未转存'
+  return statusLabel(clip?.status)
 }
 
 function isVideoKind(kind: string | null | undefined) {
@@ -846,10 +1051,66 @@ function typeLabel(t: string) {
 }
 
 function progressPct(day: any) {
+  if (day?.progress?.grade_enabled) {
+    const total = Number(day?.progress?.required_total || 0)
+    const done = Number(day?.progress?.required_done || 0)
+    if (!total) return day?.progress?.complete ? '100%' : '0%'
+    return `${Math.round((done / total) * 100)}%`
+  }
   const total = Number(day?.progress?.total || 0)
   const done = Number(day?.progress?.done || 0)
-  if (!total) return '0%'
+  if (!total) return day?.progress?.complete ? '100%' : '0%'
   return `${Math.round((done / total) * 100)}%`
+}
+
+const activeDisplayTasks = computed(() => {
+  const tasks = (activeDay.value?.tasks || []).filter((t: any) => t && t.key)
+  if (!activeDay.value?.progress?.grade_enabled) return tasks
+  const required = tasks.filter((t: any) => t.tier !== 'optional')
+  const optional = tasks.filter((t: any) => t.tier === 'optional')
+  return [...required, ...optional]
+})
+
+function isFirstOptionalTask(task: any, idx: number) {
+  if (!activeDay.value?.progress?.grade_enabled) return false
+  if (task?.tier !== 'optional') return false
+  if (idx <= 0) return true
+  return activeDisplayTasks.value[idx - 1]?.tier !== 'optional'
+}
+
+function taskOrderLabel(task: any, idx: number) {
+  if (!activeDay.value?.progress?.grade_enabled) return `任务 ${idx + 1}`
+  if (task?.tier === 'optional') {
+    const firstOpt = activeDisplayTasks.value.findIndex((t: any) => t.tier === 'optional')
+    return `选做 ${idx - firstOpt + 1}`
+  }
+  return `必做 ${idx + 1}`
+}
+
+function gradeLabel(grade: string | null | undefined) {
+  if (grade === 'A+') return 'A+'
+  if (grade === 'A') return 'A'
+  if (grade === 'B') return 'B · 合格'
+  return '未合格'
+}
+
+function gradeClass(grade: string | null | undefined) {
+  if (grade === 'A+' || grade === 'A') return 'grade-a'
+  if (grade === 'B') return 'grade-b'
+  return 'grade-none'
+}
+
+function gradeHint(progress: any) {
+  if (!progress?.grade_enabled) return ''
+  const next = progress.grade_next
+  if (!next) {
+    if (progress.grade === 'A+') return '今日已达 A+，继续保持。'
+    return ''
+  }
+  if (next.target === 'B') return `再完成 ${next.need_required || 0} 条必做即可合格（B）。`
+  if (next.target === 'A') return `再完成 ${next.need_optional || 0} 条选做可升到 A。`
+  if (next.target === 'A+') return `再完成 ${next.need_optional || 0} 条选做可升到 A+。`
+  return ''
 }
 
 /** D1 → 第一天 */
@@ -880,6 +1141,33 @@ function dayOpenLabel(d: any) {
 /** 学习完成角标：以后端 progress.complete 为准（老用户第1天仍由后端记为已完成） */
 function dayLearnDone(d: any) {
   return !!(d?.unlocked !== false && d?.can_submit !== false && d?.progress?.complete)
+}
+
+/** 全员（非讲师）：已完成日不可再进，点开只提示「已完成」 */
+const blockCompletedDays = computed(() => !!overview.value?.block_completed_days)
+
+function firstIncompleteOpenDay(days: any[], fallback: number, preferred?: number | null) {
+  const list = Array.isArray(days) ? days : []
+  const prefer = Number(preferred)
+  if (Number.isFinite(prefer) && prefer > 0) {
+    const want = list.find((d: any) => (
+      d
+      && d.day === prefer
+      && d.unlocked !== false
+      && d.can_submit !== false
+      && !d.is_future
+      && !d?.progress?.complete
+    ))
+    if (want?.day) return want.day
+  }
+  const hit = list.find((d: any) => (
+    d
+    && d.unlocked !== false
+    && d.can_submit !== false
+    && !d.is_future
+    && !d?.progress?.complete
+  ))
+  return hit?.day || fallback
 }
 
 function dayCellTitle(d: any) {
@@ -923,7 +1211,7 @@ function closeExample() {
 }
 
 function openClipPreview(clip: any, owner?: string) {
-  const url = mediaPlayUrl(clip.video_url || clip.media_url)
+  const url = clipPlayUrl(clip) || mediaPlayUrl(clip.image_url || clip.media_url || clip.video_url)
   const image = isImageKind(clip.kind)
   examplePreview.value = {
     title: [owner, clip.label || `视频 #${clip.id}`].filter(Boolean).join(' · '),
@@ -980,7 +1268,27 @@ async function copySourceLink(text: string) {
 async function loadDayDetail(day: number) {
   try {
     const res: any = await courseAPI.day(day)
+    if (res?.completed || res?.error === 'completed') {
+      showToast(res?.message || '已完成')
+      const fallback = firstIncompleteOpenDay(
+        overview.value?.days || [],
+        overview.value?.enrollment?.current_day || 1,
+        overview.value?.preferred_day,
+      )
+      if (fallback !== day) {
+        selectedDay.value = fallback
+        const again: any = await courseAPI.day(fallback)
+        dayDetail.value = again.day
+          ? { ...again.day, next_track_preview: again.next_track_preview || null }
+          : again.day
+      } else {
+        dayDetail.value = null
+      }
+      return
+    }
     dayDetail.value = res.day
+      ? { ...res.day, next_track_preview: res.next_track_preview || null }
+      : res.day
   } catch (err: any) {
     showToast(err?.message || '加载当日详情失败')
   }
@@ -1005,6 +1313,13 @@ async function refreshDayVideos() {
 }
 
 function selectDay(day: number) {
+  if (blockCompletedDays.value) {
+    const d = (overview.value?.days || []).find((x: any) => x && x.day === day)
+    if (d && dayLearnDone(d)) {
+      showToast('已完成')
+      return
+    }
+  }
   selectedDay.value = day
   void loadDayDetail(day)
 }
@@ -1077,6 +1392,10 @@ async function loadInstructorVideos(userId: number) {
   try {
     const res = await courseAPI.instructorStudentVideos(userId, 40)
     instructorVideos.value = res.items || []
+    const paths = collectMediaPrefetchPaths(
+      ...instructorVideos.value.flatMap((c: any) => [c.video_url, c.media_url, c.local_path]),
+    )
+    prefetchMediaUrlsInBackground(paths)
   } catch (err: any) {
     showToast(err?.message || '加载学员视频失败')
     instructorVideos.value = []
@@ -1089,6 +1408,24 @@ function reviewMatchLabel(match: string) {
   if (match === 'match') return '与课程相符'
   if (match === 'mismatch') return '与课程不符'
   return ''
+}
+
+function taskStatusLabel(task: any) {
+  if (task?.requires_homework === false) return '练习 · 不用交'
+  const st = String(task?.submission?.status || '')
+  if (st === 'checking') return '检查中'
+  if (st === 'needs_revision') return '请重交'
+  if (task?.counts_as_done || st === 'passed' || st === 'submitted') return '已提交'
+  if (task?.submitted) return '已提交'
+  return '待完成'
+}
+
+function submitActionLabel(task: any) {
+  const st = String(task?.submission?.status || '')
+  if (st === 'needs_revision') return '重新交作业'
+  if (st === 'checking') return '更新提交'
+  if (task?.submitted || task?.counts_as_done) return '更新提交'
+  return '交作业'
 }
 
 async function saveInstructorReview(task: any, match: 'match' | 'mismatch') {
@@ -1143,21 +1480,25 @@ async function reload() {
     ])
     overview.value = me
     leaderboard.value = lb.items || []
-    selectedDay.value = me.enrollment?.current_day || 1
+    const cur = me.enrollment?.current_day || 1
+    selectedDay.value = (me.block_completed_days || me.preferred_day)
+      ? firstIncompleteOpenDay(me.days || [], cur, me.preferred_day)
+      : cur
+    // 先出课表骨架，当天详情异步补齐
+    loading.value = false
     await loadDayDetail(selectedDay.value)
     if (me.is_instructor && viewMode.value === 'instructor') {
       await openInstructor()
     }
   } catch (err: any) {
     loadError.value = err?.message || '加载失败'
-  } finally {
     loading.value = false
   }
 }
 
 async function openSubmit(day: number, task: any) {
   if (task?.requires_homework === false) {
-    showToast('资产图练习不用交作业')
+    showToast(task?.type === 'checklist' ? '准备项不用交作业' : '资产图练习不用交作业')
     return
   }
   if (!dayCanSubmit.value) {
@@ -1172,22 +1513,37 @@ async function openSubmit(day: number, task: any) {
   selectedIds.value = task.submission?.resource_ids || []
   eligibleItems.value = []
   eligibleError.value = ''
+  portfolioUploadError.value = ''
+  portfolioUploadPct.value = 0
+  portfolioUploads.value = (task.submission?.resources || [])
+    .filter((r: any) => r?.media_url)
+    .map((r: any) => ({
+      path: String(r.media_url || '').replace(/^\/+/, ''),
+      name: r.label || '剪辑成片',
+      url: r.media_url,
+    }))
 
-  if (task.type === 'checklist') return
+  if (task.type === 'checklist' || task.portfolio_upload) return
 
   eligibleLoading.value = true
   try {
     const except = { day, taskKey: task.key }
     if (task.type === 'video') {
-      const res = await courseAPI.eligibleVideos(50, undefined, except)
+      // 以接口下发的 min_video_sec 为准（含临时放宽）；勿只用 duration_sec 卡住可选列表
+      const minSec = task.min_video_sec != null && task.min_video_sec !== ''
+        ? Number(task.min_video_sec)
+        : homeworkMinVideoSec(day, task.duration_sec)
+      const res = await courseAPI.eligibleVideos(50, minSec, except)
       eligibleItems.value = res.items || []
     } else if (task.type === 'image') {
       const res = await courseAPI.eligibleImages(50, except)
       eligibleItems.value = res.items || []
     } else if (task.type === 'subtitle_erase' || task.type === 'tts' || task.type === 'music') {
-      const res = await courseAPI.eligibleTools(task.type)
+      const res = await courseAPI.eligibleTools(task.type, except)
       eligibleItems.value = res.items || []
     }
+    const visible = new Set((eligibleItems.value || []).map((x: any) => x.id))
+    selectedIds.value = selectedIds.value.filter((id) => visible.has(id))
   } catch (err: any) {
     eligibleError.value = err?.message || '加载可选记录失败'
   } finally {
@@ -1198,27 +1554,100 @@ async function openSubmit(day: number, task: any) {
 function closeSubmit() {
   submitOpen.value = false
   submitTask.value = null
+  portfolioUploading.value = false
+  portfolioUploadError.value = ''
+}
+
+function removePortfolioUpload(idx: number) {
+  portfolioUploads.value = portfolioUploads.value.filter((_, i) => i !== idx)
+}
+
+async function onPortfolioFilesPicked(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  input.value = ''
+  if (!files.length || !submitTask.value) return
+  portfolioUploadError.value = ''
+  const room = Math.max(0, 6 - portfolioUploads.value.length)
+  if (!room) {
+    portfolioUploadError.value = '作品集最多上传 6 条'
+    return
+  }
+  const picked = files.slice(0, room)
+  portfolioUploading.value = true
+  portfolioUploadPct.value = 0
+  try {
+    for (let i = 0; i < picked.length; i++) {
+      const file = picked[i]!
+      const saved: any = await courseAPI.uploadPortfolio(
+        submitDay.value,
+        submitTask.value.key,
+        file,
+        {
+          onProgress: (pct) => {
+            portfolioUploadPct.value = Math.round(((i + pct / 100) / picked.length) * 100)
+          },
+        },
+      )
+      portfolioUploads.value.push({
+        path: String(saved.path || '').replace(/^\/+/, ''),
+        name: saved.name || file.name,
+        url: saved.url,
+      })
+    }
+    portfolioUploadPct.value = 100
+  } catch (err: any) {
+    portfolioUploadError.value = err?.message || '上传失败'
+  } finally {
+    portfolioUploading.value = false
+  }
 }
 
 async function doSubmit() {
   if (!submitTask.value) return
   submitError.value = ''
   const need = Number(submitTask.value.require_count || 1)
-  if (submitTask.value.type !== 'checklist' && selectedIds.value.length < need) {
-    submitError.value = `请至少选择 ${need} 条本站记录`
-    return
+  if (submitTask.value.portfolio_upload) {
+    if (portfolioUploads.value.length < need) {
+      submitError.value = `请至少上传 ${need} 条自己剪辑后的成片`
+      return
+    }
+  } else if (submitTask.value.type !== 'checklist') {
+    const visible = new Set((eligibleItems.value || []).map((x: any) => x.id))
+    selectedIds.value = selectedIds.value.filter((id) => visible.has(id))
+    if (selectedIds.value.length < need) {
+      submitError.value = `请至少选择 ${need} 条本站记录`
+      return
+    }
   }
   submitting.value = true
   submittingKey.value = taskKeyId(submitDay.value, submitTask.value.key)
   try {
     const res = await courseAPI.submit(submitDay.value, submitTask.value.key, {
-      resource_ids: submitTask.value.type === 'checklist' ? [] : selectedIds.value,
+      resource_ids: submitTask.value.type === 'checklist' || submitTask.value.portfolio_upload
+        ? []
+        : selectedIds.value,
+      uploaded_paths: submitTask.value.portfolio_upload
+        ? portfolioUploads.value.map((x) => x.path)
+        : undefined,
+      uploaded_names: submitTask.value.portfolio_upload
+        ? portfolioUploads.value.map((x) => x.name)
+        : undefined,
       note: submitNote.value || undefined,
     })
     if (res.overview) overview.value = res.overview
     await loadDayDetail(submitDay.value)
+    const st = String(res.submission?.status || '')
+    const eta = Number(res.submission?.check_eta_minutes)
+      || Number(overview.value?.course?.auto_check_eta_minutes)
+      || 3
     closeSubmit()
-    showToast('提交成功')
+    if (st === 'checking') {
+      showToast(`已收到，系统检查中，预计约 ${eta} 分钟`)
+      startCheckPolling(submitDay.value)
+    } else {
+      showToast('提交成功')
+    }
   } catch (err: any) {
     submitError.value = err?.message || '提交失败'
   } finally {
@@ -1227,29 +1656,61 @@ async function doSubmit() {
   }
 }
 
+let checkPollTimer: ReturnType<typeof setInterval> | null = null
+function stopCheckPolling() {
+  if (checkPollTimer) {
+    clearInterval(checkPollTimer)
+    checkPollTimer = null
+  }
+}
+function startCheckPolling(day: number) {
+  stopCheckPolling()
+  let ticks = 0
+  checkPollTimer = setInterval(async () => {
+    ticks += 1
+    try {
+      await loadDayDetail(day)
+      const tasks = activeDay.value?.tasks || []
+      const stillChecking = tasks.some((t: any) => t?.submission?.status === 'checking')
+      if (!stillChecking || ticks >= 40) stopCheckPolling()
+    } catch {
+      if (ticks >= 40) stopCheckPolling()
+    }
+  }, 8000)
+}
+
 onMounted(reload)
-onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onExampleKey)
+  stopCheckPolling()
+})
 </script>
 
 <style scoped>
 .course-page {
-  --course-ink: #e8e4dc;
-  --course-muted: #9a958c;
-  --course-card: rgba(22, 24, 28, 0.92);
+  /* 文字强调色 + 按钮：对齐 LibTV / studio.css 品牌青 */
+  --course-ink: #e8e8e8;
+  --course-muted: #a8a8a8;
+  --course-card: rgba(23, 23, 23, 0.94);
   --course-line: rgba(255, 255, 255, 0.08);
-  --course-accent: #d4a574;
+  --course-accent: var(--accent, #09caf5);
+  --course-accent-end: var(--accent-dark, #05a3c5);
+  --course-accent-gradient: var(--accent-gradient, linear-gradient(135deg, #5ddcff 0%, #09caf5 48%, #05a3c5 100%));
+  --course-accent-soft: var(--accent-bg, rgba(9, 202, 245, 0.14));
+  --course-accent-line: rgba(9, 202, 245, 0.35);
+  --course-accent-shadow: var(--accent-shadow, 0 8px 22px rgba(9, 202, 245, 0.28));
   --course-ok: #6fbf8a;
   --course-hero-bg:
-    radial-gradient(120% 80% at 0% 0%, rgba(212, 165, 116, 0.18), transparent 55%),
+    radial-gradient(120% 80% at 0% 0%, rgba(9, 202, 245, 0.16), transparent 55%),
     linear-gradient(160deg, #14161a 0%, #1a1d24 55%, #12141a 100%);
   --course-surface: rgba(255, 255, 255, 0.04);
   --course-phase-bg:
     linear-gradient(165deg, rgba(255, 255, 255, 0.04), transparent 42%),
     rgba(0, 0, 0, 0.18);
-  --course-topic: rgba(232, 228, 220, 0.82);
-  --course-input-bg: #0f1115;
-  --course-toast-bg: #1e2229;
-  --course-lock: #cbb79a;
+  --course-topic: rgba(232, 232, 232, 0.82);
+  --course-input-bg: #111111;
+  --course-toast-bg: #1c1c1c;
+  --course-lock: #5ddcff;
   --course-ring-hole: #16181c;
   /* layout .content > * 限高且 overflow:hidden，页面根节点必须自己滚 */
   flex: 1 1 auto;
@@ -1386,7 +1847,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 
 .mode-tab {
   border: 1px solid var(--course-line);
-  background: var(--course-surface);
+  background: var(--bg-0, var(--course-surface));
   color: var(--course-muted);
   border-radius: 999px;
   padding: 6px 14px;
@@ -1396,8 +1857,23 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 
 .mode-tab.on {
   color: #fff;
-  background: var(--course-accent);
-  border-color: var(--course-accent);
+  background: var(--course-accent-gradient);
+  border-color: transparent;
+  box-shadow: var(--course-accent-shadow);
+}
+
+/* 实战营主按钮：LibTV 青蓝渐变 */
+.course-page :deep(.btn-primary),
+.course-page :deep(a.btn-primary) {
+  background: var(--course-accent-gradient) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: var(--course-accent-shadow);
+}
+.course-page :deep(.btn-primary:hover),
+.course-page :deep(a.btn-primary:hover) {
+  filter: brightness(1.06);
+  box-shadow: var(--accent-shadow-hover, 0 12px 28px rgba(9, 202, 245, 0.36));
 }
 
 .instructor-panel {
@@ -1439,8 +1915,8 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 }
 
 .student-row.on {
-  border-color: rgba(212, 165, 116, 0.55);
-  background: rgba(212, 165, 116, 0.1);
+  border-color: rgba(9, 202, 245, 0.55);
+  background: rgba(9, 202, 245, 0.1);
 }
 
 .instructor-day-bar {
@@ -1462,7 +1938,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 
 .day-pill.on {
   color: var(--course-accent);
-  border-color: rgba(212, 165, 116, 0.5);
+  border-color: rgba(9, 202, 245, 0.5);
 }
 
 .instructor-task {
@@ -1561,6 +2037,69 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   background: rgba(210, 106, 106, 0.1);
   color: #b44545;
 }
+.student-review-hint.checking {
+  border-color: rgba(9, 202, 245, 0.45);
+  background: rgba(9, 202, 245, 0.12);
+  color: #b8894a;
+}
+
+.task-status.checking {
+  color: #b8894a;
+  border-color: rgba(9, 202, 245, 0.45);
+}
+.task-status.revise {
+  color: #b44545;
+  border-color: rgba(210, 106, 106, 0.45);
+}
+
+.day-grade-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--course-line);
+  background: var(--course-surface);
+}
+.day-grade-banner.grade-b {
+  border-color: rgba(111, 191, 138, 0.4);
+  background: rgba(111, 191, 138, 0.1);
+}
+.day-grade-banner.grade-a {
+  border-color: rgba(9, 202, 245, 0.5);
+  background: rgba(9, 202, 245, 0.14);
+}
+.day-grade-banner.grade-none {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.day-grade-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: baseline;
+}
+.day-grade-main strong {
+  font-size: 15px;
+}
+.day-grade-main span,
+.day-grade-hint {
+  color: var(--course-muted);
+  font-size: 13px;
+}
+.day-grade-hint {
+  margin: 6px 0 0;
+}
+.task-tier-heading {
+  margin: 8px 0 10px;
+  font-size: 14px;
+  color: var(--course-accent);
+  font-weight: 600;
+}
+.task-tier-heading.optional {
+  margin-top: 22px;
+  color: #c4a06a;
+}
+.task-card.optional {
+  border-style: dashed;
+}
 
 @media (max-width: 900px) {
   .instructor-layout {
@@ -1598,6 +2137,50 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   color: var(--course-muted);
 }
 
+.course-binge-banner {
+  margin-bottom: 14px;
+  border-color: rgba(111, 191, 138, 0.45);
+  background:
+    linear-gradient(165deg, rgba(111, 191, 138, 0.12), transparent 55%),
+    var(--course-card);
+}
+
+.course-binge-banner strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #8fd4a6;
+  font-size: 0.95rem;
+}
+
+.course-binge-banner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--course-muted);
+}
+
+.course-pause-banner {
+  margin-bottom: 14px;
+  border-color: rgba(9, 202, 245, 0.4);
+  background:
+    linear-gradient(165deg, rgba(9, 202, 245, 0.12), transparent 55%),
+    var(--course-card);
+}
+
+.course-pause-banner strong {
+  display: block;
+  margin-bottom: 6px;
+  color: #5ddcff;
+  font-size: 0.95rem;
+}
+
+.course-pause-banner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--course-muted);
+}
+
 .locked-panel.backlog h2 {
   color: #e8b48a;
 }
@@ -1627,7 +2210,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 }
 
 .phase-card.phase-1 {
-  border-color: rgba(212, 165, 116, 0.35);
+  border-color: rgba(9, 202, 245, 0.35);
 }
 
 .phase-card.phase-2 {
@@ -1756,7 +2339,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 .day-badge.open-ongoing {
   color: #1a1208;
   background: var(--course-accent);
-  border-color: rgba(212, 165, 116, 0.9);
+  border-color: rgba(9, 202, 245, 0.9);
 }
 
 .day-badge.open-opened {
@@ -1785,16 +2368,16 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 }
 
 .day-cell:hover {
-  border-color: rgba(212, 165, 116, 0.45);
+  border-color: rgba(9, 202, 245, 0.45);
 }
 
 .day-cell.today {
   border-color: var(--course-accent);
-  box-shadow: 0 0 0 1px rgba(212, 165, 116, 0.25);
+  box-shadow: 0 0 0 1px rgba(9, 202, 245, 0.25);
 }
 
 .day-cell.active {
-  background: rgba(212, 165, 116, 0.12);
+  background: rgba(9, 202, 245, 0.12);
 }
 
 .day-cell.locked {
@@ -1879,7 +2462,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 
 .theme-pill {
   color: var(--course-accent);
-  border-color: rgba(212, 165, 116, 0.35);
+  border-color: rgba(9, 202, 245, 0.35);
 }
 
 .day-purpose {
@@ -1901,12 +2484,64 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   line-height: 1.55;
 }
 
+.portfolio-upload-box {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+.portfolio-upload-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.portfolio-upload-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--course-line);
+  border-radius: 10px;
+}
+
+.month2-preview {
+  margin: 16px 0 4px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(9, 202, 245, 0.45);
+  background: linear-gradient(160deg, rgba(9, 202, 245, 0.14), rgba(255, 255, 255, 0.02));
+}
+.month2-preview-head h3 {
+  margin: 4px 0 8px;
+  font-size: 18px;
+}
+.month2-preview-head p {
+  margin: 0 0 6px;
+  color: var(--course-muted);
+  line-height: 1.5;
+}
+.month2-poster-link {
+  display: block;
+  margin-top: 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--course-accent-line, rgba(9, 202, 245, 0.35));
+  background: #0a0a0a;
+}
+.month2-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .day-materials {
   margin: 14px 0 4px;
   padding: 12px;
   border-radius: 12px;
   border: 1px solid var(--course-line);
-  background: rgba(212, 165, 116, 0.08);
+  background: rgba(9, 202, 245, 0.08);
 }
 .day-materials > strong {
   display: block;
@@ -1918,6 +2553,19 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.day-materials-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed rgba(9, 202, 245, 0.45);
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--course-muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .day-examples {
@@ -2014,8 +2662,9 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   display: block;
   margin-top: 2px;
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.45;
   color: var(--course-muted);
+  white-space: pre-line;
 }
 
 .day-req,
@@ -2023,8 +2672,8 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(212, 165, 116, 0.08);
-  border: 1px solid rgba(212, 165, 116, 0.22);
+  background: rgba(9, 202, 245, 0.08);
+  border: 1px solid rgba(9, 202, 245, 0.22);
 }
 
 .day-req strong,
@@ -2471,8 +3120,9 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 .example-modal-caption {
   margin: 0 0 10px;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.55;
   color: var(--course-muted);
+  white-space: pre-line;
 }
 
 .example-prompt-block {
@@ -2531,8 +3181,8 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
 }
 
 .eligible-item.selected {
-  border-color: rgba(212, 165, 116, 0.55);
-  background: rgba(212, 165, 116, 0.08);
+  border-color: rgba(9, 202, 245, 0.55);
+  background: rgba(9, 202, 245, 0.08);
 }
 
 .eligible-check {
@@ -2690,7 +3340,7 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   padding: 10px 16px;
   border-radius: 999px;
   background: var(--course-toast-bg);
-  border: 1px solid rgba(212, 165, 116, 0.35);
+  border: 1px solid rgba(9, 202, 245, 0.35);
   color: var(--course-ink);
   font-size: 13px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -2705,36 +3355,6 @@ onUnmounted(() => window.removeEventListener('keydown', onExampleKey))
   }
 }
 
-:global(html[data-theme="light"]) .day-badge.open-opened,
-:global(html[data-theme="light"]) .day-badge.learn-done {
-  color: #1f6b3a;
-  background: rgba(111, 191, 138, 0.18);
-}
-
-:global(html[data-theme="light"]) .day-badge.open-locked {
-  color: #6b6560;
-  background: rgba(28, 25, 22, 0.05);
-  border-color: rgba(28, 25, 22, 0.12);
-}
-
-:global(html[data-theme="light"]) .day-badge.learn-todo {
-  color: #8a4b12;
-}
-
-:global(html[data-theme="light"]) .mode-tab.on {
-  color: #fff;
-}
-
-:global(html[data-theme="light"]) .course-page .btn-primary,
-:global(html[data-theme="light"]) .course-page a.btn-primary {
-  color: #fff !important;
-}
-
-:global(html[data-theme="light"]) .detail-progress-ring {
-  background:
-    radial-gradient(circle at center, #fff 58%, transparent 59%),
-    conic-gradient(var(--course-accent) var(--p), rgba(28, 25, 22, 0.1) 0);
-}
 </style>
 
 <style>
@@ -2743,20 +3363,45 @@ html[data-theme="light"] .course-page {
   --course-muted: #5c564f;
   --course-card: #ffffff;
   --course-line: rgba(28, 25, 22, 0.12);
-  --course-accent: #8a5424;
+  --course-accent: #05a3c5;
   --course-ok: #2d7a48;
   --course-hero-bg:
-    radial-gradient(120% 80% at 0% 0%, rgba(212, 165, 116, 0.22), transparent 55%),
-    linear-gradient(160deg, #fff8ef 0%, #f6efe6 55%, #fbf7f1 100%);
-  --course-surface: #f7f1e8;
+    radial-gradient(120% 80% at 0% 0%, rgba(9, 202, 245, 0.22), transparent 55%),
+    linear-gradient(160deg, #f4fbfe 0%, #eef7fb 55%, #f7fcfe 100%);
+  --course-surface: #f2f8fb;
   --course-phase-bg:
-    linear-gradient(165deg, rgba(212, 165, 116, 0.12), transparent 42%),
+    linear-gradient(165deg, rgba(9, 202, 245, 0.12), transparent 42%),
     #fff;
   --course-topic: #3f3a34;
   --course-input-bg: #fff;
   --course-toast-bg: #fff;
-  --course-lock: #8a6234;
+  --course-lock: #037a94;
   --course-ring-hole: #ffffff;
   color: #1c1916;
+}
+html[data-theme="light"] .day-badge.open-opened,
+html[data-theme="light"] .day-badge.learn-done {
+  color: #1f6b3a;
+  background: rgba(111, 191, 138, 0.18);
+}
+html[data-theme="light"] .day-badge.open-locked {
+  color: #6b6560;
+  background: rgba(28, 25, 22, 0.05);
+  border-color: rgba(28, 25, 22, 0.12);
+}
+html[data-theme="light"] .day-badge.learn-todo {
+  color: #037a94;
+}
+html[data-theme="light"] .mode-tab.on {
+  color: #fff;
+}
+html[data-theme="light"] .course-page .btn-primary,
+html[data-theme="light"] .course-page a.btn-primary {
+  color: #fff !important;
+}
+html[data-theme="light"] .detail-progress-ring {
+  background:
+    radial-gradient(circle at center, #fff 58%, transparent 59%),
+    conic-gradient(var(--course-accent) var(--p), rgba(28, 25, 22, 0.1) 0);
 }
 </style>

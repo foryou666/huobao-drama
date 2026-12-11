@@ -21,6 +21,8 @@ export interface AssetListQuery {
    * 默认：查询 type=voice 时自动附带，供旁白/配音新用户直接选用。
    */
   includeSystemVoices?: boolean
+  /** 同时列出这个人添加的、未绑定项目的资产 */
+  createdByUserId?: number
 }
 
 /** 平台内置音色：全局可见，不绑定剧本 */
@@ -40,6 +42,11 @@ function systemVoiceScope(): SQL {
     eq(schema.assets.sourceType, 'system'),
     isNull(schema.assets.dramaId),
   )!
+}
+
+function ownUnscopedAssets(userId?: number): SQL | undefined {
+  if (!userId || userId <= 0) return undefined
+  return and(eq(schema.assets.createdBy, userId), isNull(schema.assets.dramaId))
 }
 
 function normalizePath(raw?: string | null): string | null {
@@ -62,20 +69,14 @@ function buildAssetWhere(query: AssetListQuery): SQL | undefined {
       conditions.push(eq(schema.assets.dramaId, query.dramaId))
     }
   } else if (query.dramaIds) {
-    if (!query.dramaIds.length) {
-      if (wantSystem) {
-        conditions.push(systemVoiceScope())
-      } else {
-        conditions.push(sql`0 = 1`)
-      }
-    } else if (wantSystem) {
-      conditions.push(or(
-        inArray(schema.assets.dramaId, query.dramaIds),
-        systemVoiceScope(),
-      )!)
-    } else {
-      conditions.push(inArray(schema.assets.dramaId, query.dramaIds))
-    }
+    const own = ownUnscopedAssets(query.createdByUserId)
+    const scopes: SQL[] = []
+    if (query.dramaIds.length) scopes.push(inArray(schema.assets.dramaId, query.dramaIds))
+    if (wantSystem) scopes.push(systemVoiceScope())
+    if (own) scopes.push(own)
+    if (!scopes.length) conditions.push(sql`0 = 1`)
+    else if (scopes.length === 1) conditions.push(scopes[0])
+    else conditions.push(or(...scopes)!)
   } else if (wantSystem && query.type === 'voice') {
     // 无剧本范围时（如管理员全库）：不额外限制；非 voice 列表不走此分支
   }
@@ -99,6 +100,7 @@ export function queryAssetTypeCounts(query: AssetListQuery): Record<string, numb
     dramaId: query.dramaId,
     dramaIds: query.dramaIds,
     q: query.q,
+    createdByUserId: query.createdByUserId,
   })
   const rows = db.select({
     type: schema.assets.type,
@@ -280,7 +282,12 @@ export function listEnrichedAssets(query: AssetListQuery) {
   const rows = queryAssetRows(query)
   const dramaIds = [...new Set(rows.map(row => row.dramaId).filter((id): id is number => !!id))]
   const maps = buildEntityLookupMaps(dramaIds)
-  const counts = queryAssetTypeCounts({ dramaId: query.dramaId, q: query.q })
+  const counts = queryAssetTypeCounts({
+    dramaId: query.dramaId,
+    dramaIds: query.dramaIds,
+    q: query.q,
+    createdByUserId: query.createdByUserId,
+  })
 
   const items = rows.map((row) => {
     const media = resolveAssetDisplayMediaFromMaps(row, maps)

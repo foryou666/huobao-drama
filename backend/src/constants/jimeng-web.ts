@@ -15,6 +15,7 @@ export const JIMENG_DA_VERSION = '3.3.9'
 
 export const JIMENG_VIDEO_MODELS = {
   SEEDANCE_2_5: 'jimeng-video-seedance-2.5',
+  SEEDANCE_2_5_FLASH: 'jimeng-video-seedance-2.5-flash',
   SEEDANCE_2_0_FAST: 'jimeng-video-seedance-2.0-fast',
   SEEDANCE_2_0: 'jimeng-video-seedance-2.0',
   SEEDANCE_2_0_MINI: 'jimeng-video-seedance-2.0-mini',
@@ -25,6 +26,7 @@ export const JIMENG_DEFAULT_VIDEO_MODEL = JIMENG_VIDEO_MODELS.SEEDANCE_2_5
 /** 通道4 前台展示：S 2.5 + Fast VIP + VIP */
 export const JIMENG_ENABLED_VIDEO_MODELS = [
   JIMENG_VIDEO_MODELS.SEEDANCE_2_5,
+  JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH,
   JIMENG_VIDEO_MODELS.SEEDANCE_2_0_FAST,
   JIMENG_VIDEO_MODELS.SEEDANCE_2_0,
 ] as const
@@ -33,6 +35,8 @@ export const JIMENG_ENABLED_VIDEO_MODELS = [
 export const JIMENG_UPSTREAM_MODELS = {
   /** Seedance 2.5 · 最强模型 */
   SEEDANCE_45_PRO: 'dreamina_seedance_45_pro',
+  /** Seedance 2.5 Flash · 480p/720p，同级更低价 */
+  SEEDANCE_45_FLASH: 'dreamina_seedance_45_flash',
   /** Seedance 2.0 Fast VIP · 会员专属通道 */
   SEEDANCE_40_VISION: 'dreamina_seedance_40_vision',
   /** Seedance 2.0 VIP · 会员专属通道 */
@@ -49,6 +53,7 @@ export const JIMENG_UPSTREAM_MODELS = {
  */
 export const JIMENG_UPSTREAM_MODEL_MAP: Record<string, string> = {
   [JIMENG_VIDEO_MODELS.SEEDANCE_2_5]: JIMENG_UPSTREAM_MODELS.SEEDANCE_45_PRO,
+  [JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH]: JIMENG_UPSTREAM_MODELS.SEEDANCE_45_FLASH,
   [JIMENG_VIDEO_MODELS.SEEDANCE_2_0_FAST]: JIMENG_UPSTREAM_MODELS.SEEDANCE_40_VISION,
   [JIMENG_VIDEO_MODELS.SEEDANCE_2_0]: JIMENG_UPSTREAM_MODELS.SEEDANCE_40_PRO_VISION,
   [JIMENG_VIDEO_MODELS.SEEDANCE_2_0_MINI]: JIMENG_UPSTREAM_MODELS.SEEDANCE_40_MINI,
@@ -74,6 +79,14 @@ export const JIMENG_SEEDANCE_2_5_REF_LIMITS = {
   audios: 10,
   videos: 10,
   maxTotal: 50,
+} as const
+
+/** Seedance 2.5 Flash（get_common_config.unified_edit）：10 图 + 5 视频 + 5 音频，合计 ≤ 20 */
+export const JIMENG_SEEDANCE_2_5_FLASH_REF_LIMITS = {
+  images: 10,
+  audios: 5,
+  videos: 5,
+  maxTotal: 20,
 } as const
 
 export const JIMENG_OMNI_MAX_TOTAL_REFS = 12
@@ -107,10 +120,15 @@ export const JIMENG_OMNI_BENEFIT_TYPE_MINI = 'seedance_20_mini_720p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_2_5 = 'seedance_25_720p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_2_5_480 = 'seedance_25_480p_output'
 export const JIMENG_OMNI_BENEFIT_TYPE_2_5_1080 = 'seedance_25_1080p_output'
+export const JIMENG_OMNI_BENEFIT_TYPE_2_5_FLASH = 'seedance_25_flash_720p_output'
+export const JIMENG_OMNI_BENEFIT_TYPE_2_5_FLASH_480 = 'seedance_25_flash_480p_output'
 
 /** S 2.5 可选分辨率（即梦 Web unified_edit；对齐官网 480/720/1080） */
 export const JIMENG_SEEDANCE_2_5_RESOLUTIONS = ['480p', '720p', '1080p'] as const
 export const JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION = '720p'
+/** S 2.5 Flash 只开放 480p / 720p（上游无 1080p） */
+export const JIMENG_SEEDANCE_2_5_FLASH_RESOLUTIONS = ['480p', '720p'] as const
+export const JIMENG_SEEDANCE_2_5_FLASH_DEFAULT_RESOLUTION = '720p'
 /** @deprecated jimeng-api 旧 omni benefit，Web Session 不使用 */
 export const JIMENG_OMNI_BENEFIT_TYPE = 'dreamina_video_seedance_20_video_add'
 
@@ -158,6 +176,10 @@ export const JIMENG_SEEDANCE_2_5_720P_DISCOUNT_MULTIPLIER = 0.77
 export const JIMENG_SEEDANCE_2_5_480P_CREDIT_COST = 120
 /** S 2.5 · 1080p 单价（积分/秒） */
 export const JIMENG_SEEDANCE_2_5_1080P_CREDIT_COST = 640
+/** S 2.5 Flash · 比同通道 S 2.5 低 20%（积分/秒） */
+export const JIMENG_SEEDANCE_2_5_FLASH_720P_CREDIT_COST = Math.round(JIMENG_SEEDANCE_2_5_720P_CREDIT_COST * 0.8)
+export const JIMENG_SEEDANCE_2_5_FLASH_480P_CREDIT_COST = Math.round(JIMENG_SEEDANCE_2_5_480P_CREDIT_COST * 0.8)
+export const JIMENG_SEEDANCE_2_5_FLASH_CREDIT_COST = JIMENG_SEEDANCE_2_5_FLASH_720P_CREDIT_COST
 /** @deprecated 兼容旧统称；默认按 Fast VIP 实收单价 */
 export const JIMENG_CREDITS_PER_SECOND = JIMENG_SEEDANCE_2_0_FAST_CREDIT_COST
 /** @deprecated 兼容旧定价项 */
@@ -165,6 +187,15 @@ export const JIMENG_VIDEO_CREDIT_COST = JIMENG_SEEDANCE_2_0_FAST_CREDIT_COST
 
 export function isJimengSeedance25Model(model?: string | null): boolean {
   return String(model || '').trim().toLowerCase() === JIMENG_VIDEO_MODELS.SEEDANCE_2_5
+}
+
+export function isJimengSeedance25FlashModel(model?: string | null): boolean {
+  return String(model || '').trim().toLowerCase() === JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH
+}
+
+/** S 2.5 与 S 2.5 Flash：按秒、可选分辨率、参考视频折扣 */
+export function isJimengSeedance25BillingModel(model?: string | null): boolean {
+  return isJimengSeedance25Model(model) || isJimengSeedance25FlashModel(model)
 }
 
 /** 是否通道4 Seedance 2.0 Fast VIP */
@@ -204,6 +235,8 @@ export function resolveJimengUserCreditCost(
     } else {
       rate = base
     }
+  } else if (isJimengSeedance25FlashModel(model)) {
+    rate = resolveJimengSeedance25FlashCreditsPerSecond(resolution, unitCost)
   } else if (isJimengSeedance25Model(model)) {
     rate = resolveJimengSeedance25CreditsPerSecond(resolution, unitCost)
   } else {
@@ -215,6 +248,14 @@ export function resolveJimengUserCreditCost(
 }
 
 export function jimengRefLimitsForModel(model?: string | null) {
+  if (isJimengSeedance25FlashModel(model)) {
+    return {
+      images: JIMENG_SEEDANCE_2_5_FLASH_REF_LIMITS.images,
+      audios: JIMENG_SEEDANCE_2_5_FLASH_REF_LIMITS.audios,
+      videos: JIMENG_SEEDANCE_2_5_FLASH_REF_LIMITS.videos,
+      maxTotal: JIMENG_SEEDANCE_2_5_FLASH_REF_LIMITS.maxTotal as number | null,
+    }
+  }
   if (isJimengSeedance25Model(model)) {
     return {
       images: JIMENG_SEEDANCE_2_5_REF_LIMITS.images,
@@ -254,12 +295,32 @@ export function resolveJimengSeedance25CreditsPerSecond(
   return base720
 }
 
+export function resolveJimengSeedance25FlashCreditsPerSecond(
+  resolution?: string | null,
+  base720UnitCost?: number | null,
+): number {
+  const base720 = base720UnitCost != null && Number.isFinite(Number(base720UnitCost)) && Number(base720UnitCost) > 0
+    ? Math.floor(Number(base720UnitCost))
+    : JIMENG_SEEDANCE_2_5_FLASH_720P_CREDIT_COST
+  const res = normalizeJimengVideoResolution(resolution, JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH)
+  if (res === '480p') {
+    return Math.max(
+      1,
+      Math.round(base720 * (JIMENG_SEEDANCE_2_5_FLASH_480P_CREDIT_COST / JIMENG_SEEDANCE_2_5_FLASH_720P_CREDIT_COST)),
+    )
+  }
+  return base720
+}
+
 export function resolveJimengCreditsPerSecond(
   model?: string | null,
   resolution?: string | null,
   baseUnitCost?: number | null,
 ): number {
   const normalized = String(model || '').trim().toLowerCase()
+  if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH) {
+    return resolveJimengSeedance25FlashCreditsPerSecond(resolution, baseUnitCost)
+  }
   if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5) {
     return resolveJimengSeedance25CreditsPerSecond(resolution, baseUnitCost)
   }
@@ -288,6 +349,7 @@ export function jimengVideoModelLabel(modelId?: string | null): string {
   const normalized = String(modelId || '').trim().toLowerCase()
   const labels: Record<string, string> = {
     [JIMENG_VIDEO_MODELS.SEEDANCE_2_5]: 'S 2.5',
+    [JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH]: 'S 2.5 Flash',
     [JIMENG_VIDEO_MODELS.SEEDANCE_2_0]: 'Seedance 2.0 VIP',
     [JIMENG_VIDEO_MODELS.SEEDANCE_2_0_FAST]: 'Seedance 2.0 Fast VIP',
     [JIMENG_VIDEO_MODELS.SEEDANCE_2_0_MINI]: 'Seedance 2.0 Mini',
@@ -296,7 +358,7 @@ export function jimengVideoModelLabel(modelId?: string | null): string {
 }
 
 export function jimengVideoDurationBounds(model?: string | null): { min: number; max: number; defaultSec: number; options: number[] } {
-  if (isJimengSeedance25Model(model)) {
+  if (isJimengSeedance25BillingModel(model)) {
     const options: number[] = []
     for (let sec = 4; sec <= 30; sec += 1) options.push(sec)
     return { min: 4, max: 30, defaultSec: 10, options }
@@ -323,15 +385,24 @@ export function normalizeJimengVideoResolution(
   resolution?: string | null,
   model?: string | null,
 ): string | null {
-  if (!isJimengSeedance25Model(model)) return null
+  if (!isJimengSeedance25BillingModel(model)) return null
   const raw = String(resolution || '').trim().toLowerCase()
   if (raw === '480' || raw === '480p') return '480p'
   if (raw === '720' || raw === '720p' || raw === 'hd') return '720p'
-  if (raw === '1080' || raw === '1080p' || raw === 'fhd' || raw === '1920x1080') return '1080p'
-  return JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION
+  if (!isJimengSeedance25FlashModel(model) && (raw === '1080' || raw === '1080p' || raw === 'fhd' || raw === '1920x1080')) {
+    return '1080p'
+  }
+  return isJimengSeedance25FlashModel(model)
+    ? JIMENG_SEEDANCE_2_5_FLASH_DEFAULT_RESOLUTION
+    : JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION
 }
 
 export function getJimengVideoBenefitType(internalModel: string, resolution?: string | null): string {
+  if (internalModel.includes('45_flash')) {
+    const res = normalizeJimengVideoResolution(resolution, JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH)
+    if (res === '480p') return JIMENG_OMNI_BENEFIT_TYPE_2_5_FLASH_480
+    return JIMENG_OMNI_BENEFIT_TYPE_2_5_FLASH
+  }
   if (internalModel.includes('45_pro') || internalModel.includes('seedance_45')) {
     const res = normalizeJimengVideoResolution(resolution, JIMENG_VIDEO_MODELS.SEEDANCE_2_5)
     if (res === '480p') return JIMENG_OMNI_BENEFIT_TYPE_2_5_480
@@ -356,6 +427,9 @@ export function normalizeJimengAspectRatio(value?: string | null, fallback = JIM
 
 export function resolveJimengVideoCreditAction(model?: string | null): string {
   const normalized = String(model || '').trim().toLowerCase()
+  if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5_FLASH) {
+    return 'video.generate.jimeng.seedance25_flash'
+  }
   if (normalized === JIMENG_VIDEO_MODELS.SEEDANCE_2_5) {
     return 'video.generate.jimeng.seedance25'
   }

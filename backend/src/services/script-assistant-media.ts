@@ -37,6 +37,7 @@ export type ScriptAssistantIntent =
       duration: number
       aspect_ratio: string
       resolution: string
+      model?: string
       message: string
     }
   | {
@@ -50,8 +51,26 @@ export type ScriptAssistantIntent =
 
 const CLIENT_SOURCE = 'script_assistant'
 
+/**
+ * 注意：禁止用裸「画」去匹配「图」——「画面…构图」会误触发出图。
+ * 「出」+「图」也要避开「出提示词」。
+ */
 const GENERATE_HINT_RE =
-  /(?:生成|出|画|做|来一|给我一).{0,12}(?:图|图片|封面|海报|分镜图|视频|短片|成片|配乐|背景音乐|BGM|bgm|音乐)|文生图|文生视频|图生视频|出图|出视频|做配乐|做BGM|做bgm/
+  /(?:生成|出一张|出个|出张|画一|画张|画个|做一|做张|来一|给我一).{0,12}(?:图|图片|封面|海报|分镜图)|(?:生成|出|做).{0,10}(?:视频|短片|成片|配乐|背景音乐)|文生图|文生视频|图生视频|出图|出视频|做配乐|做BGM|做bgm|(?:直接|现在|马上|立刻|用上面的提示词|用刚才).{0,16}(?:生成).{0,8}(?:视频|短片|成片|图片)|(?:要|需要).{0,8}(?:生成视频|出视频|生成图片)/
+
+/** 用户明确只要文字提示词，不要立刻出图/出视频 */
+export function looksLikePromptOnlyRequest(message: string): boolean {
+  const t = String(message || '').trim()
+  if (!t) return false
+  // 一键确认生成：不算「只要提示词」
+  if (/(?:用上面的提示词)?(?:直接)?生成(?:一条约?\d*秒)?(?:视频|图片|图)\b/.test(t)) return false
+  if (/^(?:请)?(?:用上面的提示词)?(?:直接)?生成(?:一条约?\d*秒)?(?:视频|图片)[.!！。]?$/.test(t)) return false
+  if (/(?:现在|立刻|马上|直接).{0,8}(?:生成|出)(?:视频|图片)\b/.test(t)) return false
+  if (/(?:重出|写出|给我|帮我写|要|求|出)(?:完整)?提示词|(?:改|润色|重写|补强|增加).{0,12}提示词|只要提示词|不要出图|以上是提示词/.test(t)) {
+    return true
+  }
+  return false
+}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -90,7 +109,9 @@ async function apiJson(
 }
 
 export function looksLikeGenerateRequest(message: string): boolean {
-  return GENERATE_HINT_RE.test(String(message || ''))
+  const t = String(message || '')
+  if (looksLikePromptOnlyRequest(t)) return false
+  return GENERATE_HINT_RE.test(t)
 }
 
 const CHAR_FOURVIEW_PROMPT_CORE = [
@@ -210,7 +231,8 @@ export async function classifyScriptAssistantIntent(opts: {
     '若用户明确要求立刻生成配乐/背景音乐/BGM/音乐，输出：',
     '{"action":"generate_music","prompt":"完整可用的配乐风格与场景描述","title":"可选曲名","style":"可选风格标签","instrumental":true,"message":"简短确认语"}',
     '短剧配乐默认 instrumental=true（纯音乐无歌词）；仅当用户明确要人声/歌词时设为 false。',
-    '若只是要提示词、改词、分析、建议，或未明确要求马上生成，输出：{"action":"chat"}',
+    '若只是要提示词、改词、分析、建议、重出提示词，或未明确要求马上生成，输出：{"action":"chat"}',
+    '硬规则：用户说「提示词」「重出提示词」「以上是提示词」时，即使正文里出现「画面」「构图」「参考图」等词，也一律 action=chat，禁止 generate_image / generate_video。',
     '规则：message 里禁止提及积分、扣费、价格；默认竖屏短剧风格；prompt 要可直接用于生成。',
     historyText ? `【近期对话】\n${historyText}` : '',
     `【当前用户】\n${String(opts.userMessage || '').slice(0, 4000)}`,
@@ -244,7 +266,7 @@ export async function classifyScriptAssistantIntent(opts: {
       const duration = Math.min(15, Math.max(4, Number(parsed.duration) || 5))
       return {
         action: 'generate_video',
-        prompt: genPrompt.slice(0, 4000),
+        prompt: genPrompt.slice(0, 6000),
         duration,
         aspect_ratio: String(parsed.aspect_ratio || '9:16').trim() || '9:16',
         resolution: String(parsed.resolution || '720p').trim() || '720p',
@@ -361,6 +383,7 @@ async function pollVideo(authHeader: string, id: number, maxMs = 8_000): Promise
 
 async function buildStudioVideoBody(authHeader: string, intent: Extract<ScriptAssistantIntent, { action: 'generate_video' }>) {
   const channelId = getStudioUnifiedUpstreamChannelId()
+  const preferredModel = String(intent.model || '').trim()
   const body: Record<string, unknown> = {
     prompt: intent.prompt,
     duration: intent.duration,
@@ -375,22 +398,34 @@ async function buildStudioVideoBody(authHeader: string, intent: Extract<ScriptAs
     const opt = await apiJson('GET', '/videos/official-options', authHeader)
     body.official = true
     body.config_id = opt.data?.config_id
-    body.model = opt.data?.default_model || opt.data?.models?.[0]?.id
+    const allowed = new Set((opt.data?.models || []).map((m: any) => String(m?.id || '')))
+    body.model = (preferredModel && allowed.has(preferredModel))
+      ? preferredModel
+      : (opt.data?.default_model || opt.data?.models?.[0]?.id)
   } else if (channelId === '5') {
     const opt = await apiJson('GET', '/videos/xyq-options', authHeader)
     body.xyq = true
     body.provider = 'xyq_web'
-    body.model = opt.data?.default_model || opt.data?.models?.[0]?.id
+    const allowed = new Set((opt.data?.models || []).map((m: any) => String(m?.id || '')))
+    body.model = (preferredModel && allowed.has(preferredModel))
+      ? preferredModel
+      : (opt.data?.default_model || opt.data?.models?.[0]?.id)
   } else if (channelId === '10') {
     const opt = await apiJson('GET', '/videos/spark-hub-options', authHeader)
     body.spark_hub = true
     body.config_id = opt.data?.config_id
-    body.model = opt.data?.default_model || opt.data?.models?.[0]?.id
+    const allowed = new Set((opt.data?.models || []).map((m: any) => String(m?.id || '')))
+    body.model = (preferredModel && allowed.has(preferredModel))
+      ? preferredModel
+      : (opt.data?.default_model || opt.data?.models?.[0]?.id)
   } else {
     const opt = await apiJson('GET', '/videos/jimeng-options', authHeader)
     body.jimeng = true
     body.provider = 'jimeng_web'
-    body.model = opt.data?.default_model || opt.data?.models?.[0]?.id
+    const allowed = new Set((opt.data?.models || []).map((m: any) => String(m?.id || '')))
+    body.model = (preferredModel && allowed.has(preferredModel))
+      ? preferredModel
+      : (opt.data?.default_model || opt.data?.models?.[0]?.id)
   }
   return body
 }

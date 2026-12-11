@@ -2,7 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import ffmpeg from 'fluent-ffmpeg'
 import { CHENGMENT_AUDIO_MAX_CLIP_SECONDS } from '../constants/chengmeng.js'
-import { getAudioDurationSeconds, resolveMediaFilePath } from './audio-duration.js'
+import { getAudioDurationSeconds } from './audio-duration.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from './media-path.js'
 import { ensureFfmpegConfigured } from './ffmpeg-path.js'
 import { logTaskProgress, logTaskWarn } from './task-logger.js'
 
@@ -43,8 +44,8 @@ export async function ensureApiTrimmedAudioPath(
   const normalized = normalizeStaticPath(relativePath)
   if (!normalized.startsWith('static/')) return normalized
 
-  const absPath = resolveMediaFilePath(normalized)
-  if (!absPath || !fs.existsSync(absPath)) return normalized
+  const absPath = await ensureLocalMediaPath(normalized)
+  if (!absPath) return normalized
 
   const duration = await getAudioDurationSeconds(normalized)
   if (duration > 0 && duration <= maxSeconds) return normalized

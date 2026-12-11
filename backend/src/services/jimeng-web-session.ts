@@ -193,8 +193,15 @@ export function setJimengWebSession(input: {
     ? (input.cookie == null ? '' : String(input.cookie).trim())
     : undefined
 
+  // 完整 Cookie（含 sessionid=）或裸 sessionid 均可；裸串只写入 sessionId，不落残缺 cookie
+  const cookieLooksFull = !!(cookieRaw && cookieRaw.includes('='))
+  const cookieAsBareSessionId = !cookieLooksFull && cookieRaw
+    ? extractSessionIdFromCookie(cookieRaw)
+    : null
+
   const incomingSessionId = String(input.session_id || input.sessionId || '').trim()
-    || (cookieRaw && cookieRaw.includes('=') ? extractSessionIdFromCookie(cookieRaw) || '' : '')
+    || (cookieLooksFull ? extractSessionIdFromCookie(cookieRaw!) || '' : '')
+    || (cookieAsBareSessionId || '')
 
   let existingIndex = targetId
     ? store.sessions.findIndex(item => item.id === targetId)
@@ -205,7 +212,7 @@ export function setJimengWebSession(input: {
   const existing = existingIndex >= 0 ? store.sessions[existingIndex] : null
 
   const cookie = cookieRaw !== undefined
-    ? (cookieRaw ? normalizeCookieInput(cookieRaw) : null)
+    ? (cookieLooksFull ? normalizeCookieInput(cookieRaw!) : null)
     : (existing?.cookie ?? null)
 
   const sessionId = incomingSessionId || (existing?.sessionId || '')

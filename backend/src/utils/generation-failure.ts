@@ -4,6 +4,7 @@ import { now } from './response.js'
 import { refundCreditTransaction } from '../services/credits.js'
 import { logTaskProgress, logTaskWarn } from './task-logger.js'
 import { sanitizeUserFacingProviderError } from './provider-error-sanitize.js'
+import { notifyGenerationFailed, notifyRefundAnomaly } from '../services/ops-notify.js'
 
 function refundLinkedCredit(
   creditTransactionId: number | null | undefined,
@@ -38,6 +39,13 @@ function refundLinkedCredit(
       chargeTxId: creditTransactionId,
       message: result.message,
     })
+    if (!/已退款|already|不存在|无扣费/i.test(String(result.message))) {
+      void notifyRefundAnomaly({
+        title: '失败退款异常',
+        body: `${opts.resourceType}#${opts.resourceId} · chargeTx=${creditTransactionId} · ${result.message}`,
+        fingerprint: `refund-fail|${opts.resourceType}|${opts.resourceId}|${result.message}`,
+      })
+    }
   }
 }
 
@@ -46,7 +54,7 @@ export function failImageGeneration(id: number, errorMsg: string) {
   if (!record) return
   if (record.status === 'completed' || record.status === 'failed') return
 
-  const userMessage = sanitizeUserFacingProviderError(errorMsg)
+  const userMessage = sanitizeUserFacingProviderError(errorMsg, { medium: 'image' })
 
   db.update(schema.imageGenerations)
     .set({ status: 'failed', errorMsg: userMessage, updatedAt: now() })
@@ -59,6 +67,14 @@ export function failImageGeneration(id: number, errorMsg: string) {
     resourceId: id,
     reason: userMessage,
     dramaId: record.dramaId,
+  })
+
+  notifyGenerationFailed({
+    kind: 'image',
+    id,
+    provider: record.provider,
+    userId: (record as any).userId ?? null,
+    errorMsg: userMessage,
   })
 }
 
@@ -82,6 +98,14 @@ export function failVideoGeneration(id: number, errorMsg: string) {
     resourceId: id,
     reason: sanitizeUserFacingProviderError(stored),
     dramaId: record.dramaId,
+  })
+
+  notifyGenerationFailed({
+    kind: 'video',
+    id,
+    provider: record.provider,
+    userId: record.userId,
+    errorMsg: stored,
   })
 }
 

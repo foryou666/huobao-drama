@@ -1,5 +1,6 @@
 /** 公开用户「全部工具」可见项（不含价格表） */
 const PUBLIC_TOOLBOX_KEYS = new Set([
+  '/wedding-film',
   'infinite-canvas',
   '/tts/runninghub',
   '/tts/runninghub-ref',
@@ -9,6 +10,7 @@ const PUBLIC_TOOLBOX_KEYS = new Set([
   '/subtitle-erase',
   '/tools/viral-remake',
   '/script-assistant',
+  '/ip-library',
 ])
 
 /** 全员下线：一键出片 / 解说工作流 / 编剧大师 */
@@ -27,11 +29,8 @@ export function buildToolboxNavItems(opts = {}) {
     ...(TOOLBOX_SHOW_PRICING
       ? [{ to: '/pricing', label: '价格表' }]
       : []),
-    ...(opts.isAdmin
-      ? [
-          { to: '/wedding-film', label: '婚礼微电影' },
-        ]
-      : []),
+    { to: '/wedding-film', label: '婚礼微电影' },
+    { to: '/ip-library', label: '剧本工场' },
     {
       to: '/tools/viral-remake',
       label: '一键复刻视频',

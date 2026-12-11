@@ -260,13 +260,13 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioVideoDetailModal from '~/components/StudioVideoDetailModal.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE, canUseBlobdrawChannel } from '~/constants/video-channels.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   buildVideoLedgerCacheKey,
@@ -439,12 +439,10 @@ function modelLabel(model) {
   let label = fromApi?.label
     || legacy
     || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
+    || ''
   if (/wan3\.0/i.test(String(label))) label = 's2.5 ww'
-  // DD / MiniMax / s2.5 ww 保留展示名；其它标签去掉冗余 480p 后缀
   if (/seedance2\.5-dd|dd-2\.5-3010|minimax-h3|s2\.5\s*ww/i.test(String(label))) return String(label).trim()
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, label)
 }
 
 function modelTagLabel(item) {
@@ -510,7 +508,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -1021,7 +1019,7 @@ async function loadBlobdrawOptions() {
     blobdrawConfigId.value = res?.config_id ?? null
     blobdrawModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.billing_unit === 'second' ? null : item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,

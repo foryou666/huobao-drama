@@ -4,7 +4,7 @@
       <h2 class="settings-title">通道12</h2>
       <p class="settings-desc">
         局域网 ComfyUI MiniMax Hailuo 3：用户提交后进队列。本机跑
-        <code>deploy/comfy-h3-worker.mjs</code> 即可领取回传，当前不鉴权。
+        <code>deploy/comfy-h3-worker.mjs</code> 即可领取回传。密钥鉴权见「Comfy节点」。
       </p>
     </div>
 

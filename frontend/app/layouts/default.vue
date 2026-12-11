@@ -1,9 +1,23 @@
 <template>
   <div class="shell">
+    <div v-if="isImpersonating" class="impersonation-banner">
+      <span>
+        正在以
+        <strong>{{ user?.display_name || user?.username }}</strong>
+        （{{ user?.username }}）身份查看
+        <template v-if="impersonator?.user">
+          · 管理员 {{ impersonator.user.display_name || impersonator.user.username }}
+        </template>
+      </span>
+      <button type="button" class="btn btn-sm" :disabled="exitingImpersonation" @click="onExitImpersonation">
+        {{ exitingImpersonation ? '返回中…' : '返回管理员' }}
+      </button>
+    </div>
     <!-- Header -->
     <header class="header">
       <div class="header-left">
         <button
+          v-if="!channelHost"
           type="button"
           class="nav-burger"
           :class="{ open: mobileNavOpen }"
@@ -13,7 +27,7 @@
         >
           <span /><span /><span />
         </button>
-        <button class="brand" @click="navigateTo('/')">
+        <button class="brand" @click="navigateTo(channelHome)">
           <div class="brand-mark">
             <img v-if="showBrandImage" :src="brandLogo" alt="影光工场" class="brand-logo" @error="showBrandImage = false" />
             <span v-else class="brand-fallback">影</span>
@@ -25,7 +39,8 @@
         </button>
       </div>
 
-      <nav class="header-nav header-nav-desktop">
+      <p v-if="channelHost" class="channel-slogan">{{ channelSlogan }}</p>
+      <nav v-else class="header-nav header-nav-desktop">
         <NuxtLink
           v-if="videoNavItems.length <= 1"
           :to="videoNavItems[0]?.to || '/videos/studio'"
@@ -86,22 +101,6 @@
           </svg>
           <span>资产库</span>
         </NuxtLink>
-        <NuxtLink to="/ip-library" class="nav-link" :class="{ active: route.path.startsWith('/ip-library') }">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-            <path d="M8 7h8M8 11h5"/>
-          </svg>
-          <span>IP库</span>
-        </NuxtLink>
-        <NuxtLink v-if="isAdmin" to="/order-hall" class="nav-link" :class="{ active: route.path.startsWith('/order-hall') }">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="7" width="18" height="13" rx="2"/>
-            <path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-            <path d="M3 13h18"/>
-          </svg>
-          <span>接单大厅</span>
-        </NuxtLink>
         <NuxtLink
           v-if="canAccessCampCourse"
           to="/course"
@@ -113,6 +112,13 @@
             <path d="M6 12v5c3 3 9 3 12 0v-5"/>
           </svg>
           <span>实战营</span>
+        </NuxtLink>
+        <NuxtLink to="/opc" class="nav-link" :class="{ active: route.path === '/opc' || route.path.startsWith('/opc/') }">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="12" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="18" cy="18" r="2.2"/>
+            <path d="M8.2 11.2 15.8 7.2M8.2 12.8l7.6 4"/>
+          </svg>
+          <span>OPC</span>
         </NuxtLink>
         <div
           ref="toolboxNavRef"
@@ -197,7 +203,7 @@
                 @click="closeCreditsMenu"
               >
                 <span class="credits-dropdown-item-label">价格表</span>
-                <span class="credits-dropdown-item-ref">特价通道单价</span>
+                <span class="credits-dropdown-item-ref">活动通道单价</span>
               </NuxtLink>
               <NuxtLink
                 to="/user-agreement"
@@ -260,6 +266,15 @@
                 工作记录
               </NuxtLink>
               <NuxtLink
+                to="/open-platform"
+                class="user-dropdown-item"
+                :class="{ active: route.path === '/open-platform' }"
+                role="menuitem"
+                @click="closeUserMenu"
+              >
+                Access Key
+              </NuxtLink>
+              <NuxtLink
                 v-if="isAdmin"
                 to="/settings"
                 class="user-dropdown-item"
@@ -279,6 +294,16 @@
               >
                 团队管理
               </NuxtLink>
+              <NuxtLink
+                v-if="!isAdmin && String(user?.username || '').trim().toLowerCase() === 'qiao1'"
+                to="/settings?tab=users"
+                class="user-dropdown-item"
+                :class="{ active: route.path === '/settings' }"
+                role="menuitem"
+                @click="closeUserMenu"
+              >
+                用户轨迹
+              </NuxtLink>
               <div v-if="teams.length > 1" class="user-dropdown-section">
                 <div class="user-dropdown-label">团队</div>
                 <select
@@ -295,12 +320,20 @@
                 <div class="user-dropdown-label">团队</div>
                 <div class="user-dropdown-item dim" style="cursor:default">{{ teams[0].name }}</div>
               </div>
-              <div class="user-dropdown-section">
+              <div v-if="!channelHost" class="user-dropdown-section">
                 <div class="user-dropdown-row">
                   <span class="user-dropdown-label">界面</span>
                   <ThemePicker />
                 </div>
               </div>
+              <NuxtLink
+                to="/creators/home"
+                class="user-dropdown-item"
+                role="menuitem"
+                @click="closeUserMenu"
+              >
+                创作者
+              </NuxtLink>
               <button
                 type="button"
                 class="user-dropdown-item"
@@ -312,13 +345,17 @@
             </div>
           </div>
         </div>
-        <ThemePicker v-else />
+        <template v-else-if="channelHost">
+          <NuxtLink to="/creators" class="channel-login">创作者合作</NuxtLink>
+          <NuxtLink to="/login" class="channel-login">登录</NuxtLink>
+        </template>
+        <ThemePicker v-if="!user && !channelHost" />
       </div>
     </header>
 
     <Teleport to="body">
       <div
-        v-if="mobileNavOpen"
+        v-if="mobileNavOpen && !channelHost"
         class="mobile-nav-overlay"
         @mousedown="onMobileOverlayMouseDown"
         @click="onMobileOverlayClick"
@@ -367,23 +404,6 @@
                 资产库
               </NuxtLink>
               <NuxtLink
-                to="/ip-library"
-                class="mobile-nav-link"
-                :class="{ active: route.path.startsWith('/ip-library') }"
-                @click="closeMobileNav"
-              >
-                IP库
-              </NuxtLink>
-              <NuxtLink
-                v-if="isAdmin"
-                to="/order-hall"
-                class="mobile-nav-link"
-                :class="{ active: route.path.startsWith('/order-hall') }"
-                @click="closeMobileNav"
-              >
-                接单大厅
-              </NuxtLink>
-              <NuxtLink
                 v-if="canAccessCampCourse"
                 to="/course"
                 class="mobile-nav-link"
@@ -393,12 +413,28 @@
                 实战营
               </NuxtLink>
               <NuxtLink
+                to="/opc"
+                class="mobile-nav-link"
+                :class="{ active: route.path === '/opc' || route.path.startsWith('/opc/') }"
+                @click="closeMobileNav"
+              >
+                OPC
+              </NuxtLink>
+              <NuxtLink
                 to="/projects"
                 class="mobile-nav-link"
                 :class="{ active: route.path === '/projects' || route.path.startsWith('/drama/') }"
                 @click="closeMobileNav"
               >
                 项目
+              </NuxtLink>
+              <NuxtLink
+                to="/open-platform"
+                class="mobile-nav-link"
+                :class="{ active: route.path === '/open-platform' }"
+                @click="closeMobileNav"
+              >
+                Access Key
               </NuxtLink>
             </div>
             <div v-if="toolboxNavItems.length" class="mobile-nav-section">
@@ -440,10 +476,39 @@ import { buildVideoNavItems, canSeeSpecialOfferChannel, canUseBlobdrawChannel, c
 import { buildToolboxNavItems } from '~/constants/toolbox-items.js'
 import { openInfiniteCanvasHard } from '~/utils/open-infinite-canvas.js'
 import { clearDramaPickerCaches } from '~/utils/drama-picker-cache.js'
+import { dedicatedChannelPath, dedicatedChannelSlogan, isDedicatedChannelHost } from '~/utils/channel-host.js'
 
 const route = useRoute()
+const channelHost = computed(() => isDedicatedChannelHost())
+const channelHome = computed(() => dedicatedChannelPath())
+const channelSlogan = computed(() => dedicatedChannelSlogan())
 const showBrandImage = ref(true)
-const { user, isAdmin, canUseReview, studioOnly, canAccessCampCourse, init, logout } = useAuth()
+const {
+  user,
+  isAdmin,
+  canUseReview,
+  studioOnly,
+  canAccessCampCourse,
+  isImpersonating,
+  impersonator,
+  init,
+  logout,
+  exitImpersonation,
+} = useAuth()
+const exitingImpersonation = ref(false)
+
+async function onExitImpersonation() {
+  if (exitingImpersonation.value) return
+  exitingImpersonation.value = true
+  try {
+    await exitImpersonation()
+    await navigateTo('/settings?tab=users')
+  } catch (e) {
+    console.error(e)
+  } finally {
+    exitingImpersonation.value = false
+  }
+}
 const { teams, activeTeamId, selectTeam, canManageTeam, loadActiveTeamMembers } = useTeam()
 const { rechargeEnabled } = useRechargeAccess()
 
@@ -664,6 +729,33 @@ onUnmounted(() => {
   background: var(--bg-base);
 }
 
+.impersonation-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 8px 24px;
+  background: #7a2e0e;
+  color: #fff7ed;
+  font-size: 13px;
+  line-height: 1.4;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  z-index: 60;
+}
+.impersonation-banner strong {
+  font-weight: 700;
+}
+.impersonation-banner .btn {
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff7ed;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.impersonation-banner .btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 /* === Header === */
 .header {
   display: flex; align-items: center;
@@ -675,6 +767,28 @@ onUnmounted(() => {
   position: relative;
   z-index: 50;
   overflow: visible;
+}
+.channel-slogan {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  text-align: center;
+  font-family: "KaiTi", "STKaiti", "Songti SC", "Noto Serif SC", serif;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  line-height: 1.15;
+  color: var(--text-0, #1c140c);
+  text-shadow: 0 1px 0 rgba(255, 236, 200, 0.45);
+}
+.channel-slogan::after {
+  content: "";
+  display: block;
+  width: 4.5em;
+  height: 2px;
+  margin: 5px auto 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #b8860b, transparent);
 }
 
 .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -762,13 +876,13 @@ onUnmounted(() => {
 }
 .nav-link {
   display: flex; align-items: center; gap: 6px;
-  padding: 8px 11px; border-radius: var(--radius);
+  padding: 8px 12px; border-radius: 8px;
   font-size: 14px; font-weight: 600;
-  color: var(--text-2); text-decoration: none;
+  color: var(--text-1); text-decoration: none;
   background: none;
   border: none;
   box-shadow: none;
-  transition: all 0.18s var(--ease-out);
+  transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -777,44 +891,44 @@ button.nav-link {
   -webkit-appearance: none;
   font: inherit;
   cursor: pointer;
-  color: var(--text-2);
+  color: var(--text-1);
   background: none;
   border: none;
-}
-button.nav-link:hover {
-  background: var(--bg-hover);
-  color: var(--text-0);
-}
-button.nav-link.active,
-button.nav-link.active:hover,
-.nav-dropdown.open .nav-dropdown-trigger,
-.nav-dropdown.open .nav-dropdown-trigger:hover,
-.nav-dropdown.active .nav-dropdown-trigger,
-.nav-dropdown.active .nav-dropdown-trigger:hover {
-  background: var(--accent-bg);
-  color: var(--accent-text);
 }
 button.nav-link:focus,
 button.nav-link:focus-visible {
   outline: none;
 }
-.nav-link:hover {
-  background: var(--bg-hover); color: var(--text-0);
+.nav-link:hover,
+button.nav-link:hover {
+  background: var(--bg-hover);
+  color: var(--text-0);
 }
 .nav-link.active,
-.nav-dropdown.open .nav-link,
-.nav-dropdown.active .nav-link {
-  background: var(--accent-bg);
-  color: var(--accent-text);
-  font-weight: 600;
+.nav-link.router-link-active,
+button.nav-link.active,
+button.nav-link.active:hover,
+.nav-dropdown.active > .nav-link,
+.nav-dropdown.active .nav-dropdown-trigger,
+.nav-dropdown.active .nav-dropdown-trigger:hover {
+  background: var(--bg-3);
+  color: var(--text-0);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.nav-dropdown.open:not(.active) .nav-dropdown-trigger,
+.nav-dropdown.open:not(.active) .nav-dropdown-trigger:hover {
+  background: var(--bg-hover);
+  color: var(--text-0);
 }
 .header-nav .nav-link.nav-projects,
 .header-nav .nav-link.nav-projects.router-link-active,
 .header-nav .nav-link.nav-projects.router-link-exact-active,
 .header-nav .nav-link.nav-projects.active {
   background: none;
-  color: var(--text-2);
+  color: var(--text-1);
   font-weight: 600;
+  box-shadow: none;
 }
 .header-nav .nav-link.nav-projects:hover {
   background: var(--bg-hover);
@@ -869,8 +983,8 @@ button.nav-link:focus-visible {
   background: var(--bg-hover);
 }
 .nav-dropdown-item.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+  background: var(--bg-3);
+  color: var(--text-0);
 }
 .nav-dropdown-item-label {
   font-size: 14px;
@@ -886,11 +1000,25 @@ button.nav-link:focus-visible {
 }
 
 .nav-dropdown-item.active .nav-dropdown-item-ref {
-  color: var(--accent-text);
-  opacity: 0.75;
+  color: var(--text-1);
+  opacity: 0.8;
 }
 
 .header-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.channel-login {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--text-0, #1c140c);
+  color: var(--bg-1, #fff);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.channel-login:hover { opacity: 0.88; }
 .team-select {
   min-width: 120px;
   max-width: 180px;
@@ -1173,9 +1301,9 @@ button.nav-link:focus-visible {
   width: 100%;
   padding: 11px 12px;
   border: none;
-  border-radius: var(--radius);
+  border-radius: 8px;
   background: none;
-  color: var(--text-0);
+  color: var(--text-1);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
@@ -1185,10 +1313,14 @@ button.nav-link:focus-visible {
 }
 .mobile-nav-link:hover {
   background: var(--bg-hover);
+  color: var(--text-0);
 }
-.mobile-nav-link.active {
-  background: var(--accent-bg);
-  color: var(--accent-text);
+.mobile-nav-link.active,
+.mobile-nav-link.router-link-active {
+  background: var(--bg-3);
+  color: var(--text-0);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 @media (max-width: 900px) {
@@ -1207,6 +1339,13 @@ button.nav-link:focus-visible {
   }
   .brand-name {
     font-size: 14px;
+  }
+  .channel-slogan {
+    font-size: 15px;
+    letter-spacing: 0.06em;
+  }
+  .channel-slogan::after {
+    display: none;
   }
   .credits-label {
     display: none;

@@ -544,6 +544,10 @@ function hideUpstreamModel(text) {
     .replace(/\bminimax-hailuo-0?2\b/gi, 'H3')
     .replace(/Hailuo[\s_-]*3/gi, 'H3')
     .replace(/MiniMax/gi, '')
+    .replace(/[（(]\s*按条[，,]\s*上游\s*[×xX*]\s*2\s*[）)]/g, '')
+    .replace(/按条[，,]\s*上游\s*[×xX*]\s*2/g, '按条')
+    .replace(/上游\s*[×xX*]\s*2/g, '')
+    .replace(/上游单价\s*[×xX*]\s*2/g, '')
     .replace(/[（(]\s*[）)]/g, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/^[·\s，。；:：/-]+|[·\s，。；:：/-]+$/g, '')
@@ -578,17 +582,11 @@ function fmtTime(s) {
 }
 
 function listParams() {
-
-  const params = { limit: 100 }
-
+  const params = { limit: 50 }
   if (filterUserId.value) params.user_id = filterUserId.value
-
   if (isAdmin.value && showAll.value) params.all = true
-
   else if (showTeam.value) params.team = true
-
   return params
-
 }
 
 async function loadTeamMembers() {
@@ -737,13 +735,13 @@ function dailyBarHeight(count) {
 async function reload() {
   loading.value = true
   try {
-    await Promise.all([
-      loadBalance(),
-      loadActivity(),
-      loadCredits(),
-      loadStats(),
-      loadGenerationsQuiet(),
-    ])
+    // 只拉当前 Tab 需要的数据；生成记录 Tab 已隐藏，勿再全量请求拖慢积分明细
+    const tasks = [loadBalance()]
+    if (tab.value === 'activity') tasks.push(loadActivity())
+    else if (tab.value === 'credits') tasks.push(loadCredits())
+    else if (tab.value === 'stats') tasks.push(loadStats())
+    else tasks.push(loadCredits())
+    await Promise.all(tasks)
   } catch {
     activityItems.value = []
     creditItems.value = []
@@ -788,9 +786,14 @@ function onScopeChange() {
 }
 
 watch(tab, (value) => {
-  if (value === 'stats') loadStats()
   // 生成记录 Tab 已隐藏（列表过重卡顿）；旧链接落到积分明细
-  if (value === 'generations') tab.value = 'credits'
+  if (value === 'generations') {
+    tab.value = 'credits'
+    return
+  }
+  if (value === 'stats') void loadStats()
+  else if (value === 'credits') void loadCredits()
+  else if (value === 'activity') void loadActivity()
 })
 
 onMounted(async () => {

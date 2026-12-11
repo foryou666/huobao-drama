@@ -8,6 +8,7 @@ import { MiniMaxTTSAdapter } from './minimax-tts'
 import { IndexTTS2Adapter } from './indextts2'
 import { OpenAIImageAdapter } from './openai-image'
 import { ApimartImageAdapter } from './apimart-image'
+import { LingluImageAdapter } from './linglu-image'
 import { GeminiImageAdapter } from './gemini-image'
 import { VolcEngineImageAdapter } from './volcengine-image'
 import { VolcEngineVideoAdapter } from './volcengine-video'
@@ -24,6 +25,7 @@ import { XingyuemengWebVideoAdapter } from './xingyuemeng-web-video'
 import { AistarslabVideoAdapter } from './aistarslab-video'
 import { AigcccVideoAdapter } from './aigccc-video'
 import { SparkHubVideoAdapter } from './spark-hub-video'
+import { LingluVideoAdapter } from './linglu-video'
 import { BlobdrawVideoAdapter } from './blobdraw-video'
 import type { ImageProviderAdapter, VideoProviderAdapter, TTSProviderAdapter } from './types'
 
@@ -39,6 +41,7 @@ export const imageAdapters: Record<string, ImageProviderAdapter> = {
   geeknow: new OpenAIImageAdapter(),
   qilingze: new OpenAIImageAdapter(),
   apimart: new ApimartImageAdapter(),
+  linglu: new LingluImageAdapter(),
 }
 
 // 视频 Adapter 注册表
@@ -60,6 +63,7 @@ export const videoAdapters: Record<string, VideoProviderAdapter> = {
   aistarslab: new AistarslabVideoAdapter(),
   aigccc: new AigcccVideoAdapter(),
   spark_hub: new SparkHubVideoAdapter(),
+  linglu: new LingluVideoAdapter(),
   blobdraw: new BlobdrawVideoAdapter(),
 }
 

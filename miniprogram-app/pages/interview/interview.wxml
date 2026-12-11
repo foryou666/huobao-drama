@@ -1,0 +1,42 @@
+<view class="container">
+  <view class="mode-note">{{mode === 'parent' ? '正在替爸妈收集回忆，回答时把他们当作说话的人。' : '接下来像聊天一样答几个问题就好，想不起来可以跳过。'}}</view>
+
+  <view class="progress-track">
+    <view class="progress-fill" style="width: {{progress}}%;"></view>
+  </view>
+  <view class="step-row">
+    <text class="muted">第 {{index + 1}} / {{questions.length}} 题</text>
+    <text class="muted">约 3 分钟</text>
+  </view>
+
+  <view wx:if="{{current}}" class="card question-card">
+    <text class="card-title">{{current.title}}</text>
+    <text class="muted">{{current.hint}}</text>
+
+    <view wx:if="{{current.options}}" class="options">
+      <button
+        wx:for="{{current.options}}"
+        wx:key="*this"
+        class="tag {{answers[current.id] === item ? 'tag-active' : ''}}"
+        bindtap="onOption"
+        data-value="{{item}}">{{item}}</button>
+    </view>
+
+    <textarea
+      class="input"
+      value="{{inputValue}}"
+      placeholder="{{current.placeholder || '也可以用自己的话说一句'}}"
+      bindinput="onInput"
+      maxlength="-1" />
+
+    <button class="btn-secondary voice-btn" bindtouchstart="onVoiceStart" bindtouchend="onVoiceEnd">{{recording ? '松开结束…' : '按住说话'}}</button>
+    <view class="muted voice-tip">说不方便，就打字或跳过这一题。</view>
+  </view>
+
+  <view class="actions">
+    <button class="btn-secondary half" bindtap="onPrev" wx:if="{{index > 0}}">上一题</button>
+    <button class="btn-primary {{index > 0 ? 'half' : ''}}" bindtap="onNext">{{isLast ? '生成我的脚本' : '下一题'}}</button>
+  </view>
+
+  <button class="btn-ghost skip-btn" bindtap="onSkip" wx:if="{{!isLast}}">跳过这题</button>
+</view>

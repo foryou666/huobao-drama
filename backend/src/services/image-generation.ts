@@ -11,6 +11,7 @@ import { logTaskError, logTaskPayload, logTaskProgress, logTaskStart, logTaskSuc
 import { resolveGenerationImageSize } from '../utils/image-size.js'
 import { appendCharacterImageVariant, appendCharacterOutfitVariant, upsertCharacterOutfit } from '../utils/character-image-variants.js'
 import { syncCharacterAsset, syncSceneAsset } from './asset-library.js'
+import { recordAssetImageOwner } from './asset-image-owner.js'
 import { upsertSceneAngleImage } from '../utils/scene-image-variants.js'
 import { formatProviderError } from '../utils/format-provider-error.js'
 import { failImageGeneration } from '../utils/generation-failure.js'
@@ -21,8 +22,9 @@ import {
   trySyncSceneImageAfterGeneration,
   trySyncStoryboardImageAfterGeneration,
 } from '../utils/oss-entity-sync.js'
-import { isJimengDream50ProModel } from '../constants/jimeng-web-image.js'
+import { isJimengStudioImageModel } from '../constants/jimeng-web-image.js'
 import { buildComfyQwenVirtualConfig, isComfyQwenProvider } from '../constants/comfy-qwen.js'
+import { buildComfyMinimaxVirtualConfig, isComfyMinimaxProvider } from '../constants/comfy-minimax.js'
 
 function resolveOutfitLabel(record: typeof schema.imageGenerations.$inferSelect): string {
   if (record.propId) {
@@ -41,11 +43,22 @@ function shouldUpdateSceneHeroImage(record: typeof schema.imageGenerations.$infe
   return true
 }
 
+function rememberLibraryImageOwner(record: typeof schema.imageGenerations.$inferSelect, localPath: string) {
+  const txId = Number(record.creditTransactionId)
+  if (!Number.isFinite(txId) || txId <= 0) return
+  const [tx] = db.select({ userId: schema.creditTransactions.userId })
+    .from(schema.creditTransactions)
+    .where(eq(schema.creditTransactions.id, txId))
+    .all()
+  recordAssetImageOwner(localPath, tx?.userId)
+}
+
 function applySceneImageCompletion(record: typeof schema.imageGenerations.$inferSelect, localPath: string) {
   if (!record.sceneId) return
   if ((record.imageType === 'scene_angle' || record.imageType === 'scene_angle_sheet') && record.frameType) {
     upsertSceneAngleImage(record.sceneId, record.frameType, localPath)
     syncSceneAsset(record.sceneId)
+    rememberLibraryImageOwner(record, localPath)
     return
   }
   if (!shouldUpdateSceneHeroImage(record)) return
@@ -54,6 +67,7 @@ function applySceneImageCompletion(record: typeof schema.imageGenerations.$infer
     .where(eq(schema.scenes.id, record.sceneId))
     .run()
   syncSceneAsset(record.sceneId)
+  rememberLibraryImageOwner(record, localPath)
 }
 
 function applyCharacterImageCompletion(record: typeof schema.imageGenerations.$inferSelect, localPath: string) {
@@ -74,6 +88,7 @@ function applyCharacterImageCompletion(record: typeof schema.imageGenerations.$i
     db.update(schema.characters).set({ imageUrl: localPath, updatedAt: now() }).where(eq(schema.characters.id, record.characterId)).run()
   }
   syncCharacterAsset(record.characterId)
+  rememberLibraryImageOwner(record, localPath)
 }
 
 interface GenerateImageParams {
@@ -95,25 +110,30 @@ interface GenerateImageParams {
   creditTransactionId?: number
   /** 通道14 局域网 Qwen 队列；调用方须已校验 canUseComfyQwen */
   comfyQwen?: boolean
+  /** 通道15 局域网 MiniMax H3-Image；调用方须已校验 canUseComfyMinimax */
+  comfyMinimax?: boolean
   negativePrompt?: string
   seed?: number
-  /** 显式宽高（仅 comfyQwen 使用，优先于比例） */
+  /** 显式宽高（局域网 Comfy 图片通道使用，优先于比例） */
   width?: number
   height?: number
 }
 
 export async function generateImage(params: GenerateImageParams): Promise<number> {
   const ts = now()
-  const config = params.comfyQwen
-    ? buildComfyQwenVirtualConfig() as AIConfig
-    : resolveImageGenerationConfig({
-      configId: params.configId,
-      model: params.model,
-    })
+  const config = params.comfyMinimax
+    ? buildComfyMinimaxVirtualConfig() as AIConfig
+    : params.comfyQwen
+      ? buildComfyQwenVirtualConfig() as AIConfig
+      : resolveImageGenerationConfig({
+        configId: params.configId,
+        model: params.model,
+      })
 
-  const dreamModel = isJimengDream50ProModel(params.model || config.model)
-  // 即梦 / Qwen 原生尺寸含非 16 对齐值（如 4K 3:4=3520x4693、Qwen 4:3=1472x1140），不可走通用 normalize
-  const size = (dreamModel || params.comfyQwen) && params.size
+  const jimengImageModel = isJimengStudioImageModel(params.model || config.model)
+  const comfyLocalImage = !!(params.comfyQwen || params.comfyMinimax)
+  // 即梦 / 局域网 Comfy 原生尺寸含非 16 对齐值，不可走通用 normalize
+  const size = (jimengImageModel || comfyLocalImage) && params.size
     ? String(params.size).trim()
     : await resolveGenerationImageSize({
       explicitSize: params.size,
@@ -199,6 +219,11 @@ async function processImageGeneration(id: number, config: AIConfig) {
     if (isComfyQwenProvider(config.provider)) {
       const { enqueueComfyQwenImageGeneration } = await import('./comfy-qwen-queue.js')
       enqueueComfyQwenImageGeneration(id)
+      return
+    }
+    if (isComfyMinimaxProvider(config.provider)) {
+      const { enqueueComfyMinimaxImageGeneration } = await import('./comfy-minimax-queue.js')
+      enqueueComfyMinimaxImageGeneration(id)
       return
     }
 
@@ -507,7 +532,7 @@ export function resumeProcessingImageTasks() {
 
   for (const row of rows) {
     // 局域网队列任务由 worker 拉取，不轮询上游
-    if (isComfyQwenProvider(row.provider)) continue
+    if (isComfyQwenProvider(row.provider) || isComfyMinimaxProvider(row.provider)) continue
     if (!row.taskId) {
       logTaskWarn('ImageTask', 'resume-skipped', {
         id: row.id,

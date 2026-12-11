@@ -2232,7 +2232,7 @@ app.get('/blobdraw-balance', async (c) => {
     const estimated = row.upstreamEstimatedCostYuan != null && Number.isFinite(Number(row.upstreamEstimatedCostYuan))
       ? Number(row.upstreamEstimatedCostYuan)
       : (String(row.status || '') === 'completed'
-        ? resolveBlobdrawUpstreamYuan(row.model, row.duration)
+        ? resolveBlobdrawUpstreamYuan(row.model, row.duration, row.resolution)
         : null)
     const actual = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
       ? Number(row.upstreamActualCostYuan)

@@ -16,12 +16,13 @@ import {
   hydratePropImagesFromLinkedAssets,
 } from '../services/asset-library.js'
 import { deleteAssetLibraryImage } from '../services/asset-image-delete.js'
+import { annotateAssetImageDeleteFlags, ensureAssetCreatorsBackfilled, recordAssetImageOwner, userOwnsAssetImage, userOwnsWholeAsset } from '../services/asset-image-owner.js'
 import { isSystemVoiceAsset, listEnrichedAssets } from '../services/asset-list.js'
 import { listAssetShowcase } from '../services/platform-showcase.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncCharacterPrimaryImage, syncProjectAsset, syncScenePrimaryImage } from '../utils/oss-entity-sync.js'
 import { isOssConfigured } from '../utils/oss-upload.js'
-import { denyUnlessAdmin, getAuthUser } from '../middleware/auth.js'
+import { getAuthUser } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { assertDramaAccess, resolveActiveTeamId } from '../services/team-access.js'
 import { listActiveTeamVisibleDramaIds } from '../services/drama-shares.js'
@@ -80,12 +81,15 @@ app.get('/', async (c) => {
     dramaIds = [...listActiveTeamVisibleDramaIds(user, activeTeamId)]
   }
 
+  ensureAssetCreatorsBackfilled()
   const { items, counts } = listEnrichedAssets({
     dramaId: Number.isFinite(dramaId) && dramaId! > 0 ? dramaId : undefined,
     dramaIds,
     type: type && isAssetCategory(type) ? type : undefined,
     q: q || undefined,
+    createdByUserId: user.role === 'admin' ? undefined : user.id,
   })
+  annotateAssetImageDeleteFlags(items, user)
 
   return success(c, {
     items: toSnakeCaseArray(items),
@@ -117,6 +121,7 @@ app.post('/', async (c) => {
     url: body.url || null,
     localPath: body.local_path || body.url || null,
     sourceType: 'manual',
+    createdBy: user.id,
   })
 
   if (type === 'scene' && body.drama_id) {
@@ -189,6 +194,7 @@ app.post('/upload', async (c) => {
 
   const buffer = await file.arrayBuffer()
   const path = await saveUploadedFile(buffer, 'assets', file.name)
+  if (type !== 'voice') recordAssetImageOwner(path, getAuthUser(c).id)
 
   if (type === 'voice') {
     const duration = await getAudioDurationSeconds(path)
@@ -210,6 +216,7 @@ app.post('/upload', async (c) => {
       mimeType: mime || 'audio/mpeg',
       duration: Math.round(duration),
       fileSize: buffer.byteLength,
+      createdBy: getAuthUser(c).id,
     })
     if (dramaId && isOssConfigured()) {
       await syncProjectAsset(dramaId, path).catch(() => {})
@@ -227,6 +234,7 @@ app.post('/upload', async (c) => {
     url: path,
     localPath: path,
     sourceType: 'manual',
+    createdBy: getAuthUser(c).id,
   })
 
   if (type === 'scene' && dramaId) {
@@ -342,6 +350,7 @@ app.post('/:id/upload', async (c) => {
     if (!isUploadableImage(file)) return badRequest(c, '仅支持 JPG / PNG / WebP / GIF 等图片文件')
     const buffer = await file.arrayBuffer()
     const savedPath = await saveUploadedFile(buffer, 'assets', file.name)
+    recordAssetImageOwner(savedPath, user.id)
     db.update(schema.assets).set({
       url: savedPath,
       localPath: savedPath,
@@ -451,16 +460,19 @@ app.put('/:id', async (c) => {
 app.delete('/:id', async (c) => {
   const id = Number(c.req.param('id'))
   const user = getAuthUser(c)
+  ensureAssetCreatorsBackfilled()
   const [row] = db.select().from(schema.assets).where(eq(schema.assets.id, id)).all()
   if (!row || row.deletedAt) return success(c)
   if (isSystemVoiceAsset(row) && user.role !== 'admin') {
     return forbidden(c, '系统内置音色不可删除')
   }
-  if (row.dramaId) {
-    const { error } = assertDramaAccess(c, row.dramaId, user)
-    if (error) return error
-  } else if (user.role !== 'admin') {
-    return forbidden(c, '无权删除该资产')
+  if (user.role !== 'admin' && !userOwnsWholeAsset(user.id, row)) {
+    if (row.dramaId) {
+      const { error } = assertDramaAccess(c, row.dramaId, user)
+      if (error) return error
+    } else {
+      return forbidden(c, '只能删除自己添加的资产')
+    }
   }
   db.update(schema.assets)
     .set({ deletedAt: now(), updatedAt: now() })
@@ -469,15 +481,24 @@ app.delete('/:id', async (c) => {
   return success(c)
 })
 
-/** 管理员：删除资产库中的单张图片（角色造型/场景视角/道具图等） */
+/** 删除资产库中的单张图片。管理员可删任意图；添加这张图的人可以删自己的。 */
 app.delete('/:id/images', async (c) => {
-  const denied = denyUnlessAdmin(c)
-  if (denied) return denied
-
+  const user = getAuthUser(c)
   const id = Number(c.req.param('id'))
+  const [asset] = db.select().from(schema.assets).where(eq(schema.assets.id, id)).all()
+  if (!asset || asset.deletedAt) return badRequest(c, '资产不存在')
+  if (asset.type === 'voice') return badRequest(c, '音色资产请使用编辑功能替换')
+
   const body = await c.req.json().catch(() => ({}))
   const url = String(body.url || body.image_url || body.imageUrl || '').trim()
   if (!url) return badRequest(c, 'url is required')
+  if (user.role !== 'admin') {
+    if (!userOwnsAssetImage(user.id, url)) return forbidden(c, '只能删除自己添加的图片')
+    if (asset.dramaId) {
+      const { error } = assertDramaAccess(c, asset.dramaId, user)
+      if (error) return error
+    }
+  }
 
   try {
     const result = deleteAssetLibraryImage(id, url)

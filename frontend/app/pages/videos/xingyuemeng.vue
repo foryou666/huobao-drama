@@ -235,7 +235,7 @@ import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
 import { videoAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
@@ -373,9 +373,14 @@ const selectedCreditCostPerSecond = computed(() => {
 })
 
 function modelLabel(modelId) {
-  return displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^xingyuemeng-video-/, '').replace(/-/g, ' ')
-    || 'S 2.0 Pro'
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  if (fromApi) return fromApi
+  const id = String(modelId || '')
+  if (/^xingyuemeng-video-/i.test(id)) {
+    const legacy = id.replace(/^xingyuemeng-video-/i, '').replace(/-/g, ' ').trim()
+    if (legacy && !/^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(legacy) && !/doubao_/i.test(legacy)) return legacy
+  }
+  return 'S 2.0 Pro'
 }
 
 function statsForTab(id) {
@@ -414,7 +419,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

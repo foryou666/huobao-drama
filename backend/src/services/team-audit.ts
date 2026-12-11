@@ -1,5 +1,5 @@
 import type { Context } from 'hono'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { forbidden } from '../utils/response.js'
 import type { AuthUser, AuthVariables } from '../middleware/auth.js'
@@ -11,6 +11,18 @@ export function getTeamMemberUserIds(teamId: number): number[] {
     .where(eq(schema.teamMembers.teamId, teamId))
     .all()
     .map(m => m.userId)
+}
+
+/** 团队成员里排除平台管理员（role=admin），用于「查看全部」不暴露管理员成片 */
+export function getTeamMemberUserIdsExcludingPlatformAdmins(teamId: number): number[] {
+  const ids = getTeamMemberUserIds(teamId)
+  if (!ids.length) return []
+  const adminRows = db.select({ id: schema.users.id }).from(schema.users)
+    .where(and(inArray(schema.users.id, ids), eq(schema.users.role, 'admin')))
+    .all()
+  if (!adminRows.length) return ids
+  const adminSet = new Set(adminRows.map(row => row.id))
+  return ids.filter(id => !adminSet.has(id))
 }
 
 export function canViewTeamAudit(user: AuthUser, teamId: number): boolean {

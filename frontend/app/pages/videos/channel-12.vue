@@ -260,13 +260,13 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioVideoDetailModal from '~/components/StudioVideoDetailModal.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE, canUseBlobdrawChannel } from '~/constants/video-channels.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   buildVideoLedgerCacheKey,
@@ -436,12 +436,10 @@ function modelLabel(model) {
               : (/mj-2\.5-900/i.test(key)
                 ? 'mj-2.5-900（已下线）'
                 : (/pp-2\.5-900/i.test(key) ? 'PP-2.5-900（已下线）' : '')))))))
-  const label = fromApi?.label
-    || legacy
-    || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(
+    key,
+    fromApi?.label || legacy || AIGCCC_MODEL_LABELS[key] || '',
+  )
 }
 
 function modelTagLabel(item) {
@@ -507,7 +505,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -1017,7 +1015,7 @@ async function loadBlobdrawOptions() {
     blobdrawConfigId.value = res?.config_id ?? null
     blobdrawModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,

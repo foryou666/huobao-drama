@@ -16,7 +16,7 @@
       </button>
       <div v-if="!starredItems.length" class="mt-side-item" style="cursor:default;opacity:.5">暂无星标</div>
 
-      <div class="mt-side-group">团队内项目</div>
+      <div class="mt-side-group">我可访问的项目</div>
       <button
         v-for="item in filteredItems"
         :key="item.id"

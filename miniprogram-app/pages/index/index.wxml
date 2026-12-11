@@ -1,0 +1,35 @@
+<view class="container">
+  <view class="hero">
+    <text class="hero-title">每个人的一生，都值得被拍成一幕电影。</text>
+    <text class="hero-sub">人生短片 · 一问一答 · 25 秒成片</text>
+  </view>
+
+  <view class="notice">每次只做一条。您看过、确认以后，才会扣一张出片券。</view>
+
+  <button class="btn-primary entry-btn" bindtap="onSelf">给自己做一部</button>
+  <button class="btn-secondary entry-btn" bindtap="onParent">给爸妈做一部</button>
+
+  <view class="card stats-card">
+    <view class="row between">
+      <view>
+        <text class="card-title">{{vouchers}} 张出片券</text>
+        <text class="muted">一张券 = 一条 25 秒成片</text>
+      </view>
+      <button class="btn-ghost" bindtap="onVouchers">去券包 ›</button>
+    </view>
+  </view>
+
+  <text class="section-title">最近的作品</text>
+  <view wx:if="{{works.length === 0}}" class="card muted">还没有作品，从上面选一个开始吧。</view>
+  <view wx:for="{{works}}" wx:key="id" class="card work-card" bindtap="onWork" data-id="{{item.id}}">
+    <view class="row between">
+      <view>
+        <text class="card-title">{{item.title}}</text>
+        <text class="muted">{{item.subtitle}} · {{item.duration}} 秒</text>
+      </view>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
+  <view class="footnote">人生传记 · 把没说出口的话，留给家人</view>
+</view>

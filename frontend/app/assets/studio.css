@@ -21,21 +21,24 @@
 
   --border:        rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
-  --border-focus:  #4c9dff;
+  --border-focus:  #09caf5;
 
   --text-0: #f7f7f7;
   --text-1: #e8e8e8;
   --text-2: #a8a8a8;
-  --text-3: #737373;
+  --text-3: #8a8a8a;
+  /* LibTV 次级字：白 62%，避免控件标签和深底糊在一起 */
+  --text-dim: rgba(255, 255, 255, 0.62);
 
-  --accent:        #4c9dff;
-  --accent-dark:   #3b82f6;
-  --accent-bg:     rgba(76, 157, 255, 0.14);
-  --accent-text:   #8ec7ff;
-  --accent-glow:   rgba(76, 157, 255, 0.28);
-  --accent-gradient: linear-gradient(135deg, #7ec8ff 0%, #4c9dff 48%, #3b7eff 100%);
-  --accent-shadow: 0 8px 22px rgba(76, 157, 255, 0.28);
-  --accent-shadow-hover: 0 12px 28px rgba(76, 157, 255, 0.36);
+  /* 深色辅色对齐 LibTV 品牌青 --color-primary #09caf5 */
+  --accent:        #09caf5;
+  --accent-dark:   #05a3c5;
+  --accent-bg:     rgba(9, 202, 245, 0.14);
+  --accent-text:   #5ddcff;
+  --accent-glow:   rgba(9, 202, 245, 0.28);
+  --accent-gradient: linear-gradient(135deg, #5ddcff 0%, #09caf5 48%, #05a3c5 100%);
+  --accent-shadow: 0 8px 22px rgba(9, 202, 245, 0.28);
+  --accent-shadow-hover: 0 12px 28px rgba(9, 202, 245, 0.36);
   --primary: var(--accent);
 
   --panel-bg: rgba(17, 17, 17, 0.92);
@@ -46,8 +49,8 @@
   --success-bg: rgba(94, 176, 255, 0.14);
   --error:     #ff6b81;
   --error-bg:  rgba(255, 107, 129, 0.14);
-  --info:      #4c9dff;
-  --info-bg:   rgba(76, 157, 255, 0.14);
+  --info:      #09caf5;
+  --info-bg:   rgba(9, 202, 245, 0.14);
   --warning:   #e8b44a;
   --warning-bg: rgba(232, 180, 74, 0.14);
 
@@ -105,21 +108,22 @@ html[data-theme="light"] {
 
   --border:        #dbe4f0;
   --border-strong: #bcc9d9;
-  --border-focus:  #3f6fd9;
+  --border-focus:  #05a3c5;
 
   --text-0: #0a0a0a;
   --text-1: #121212;
   --text-2: #1a1a1a;
-  --text-3: #2e2e2e;
+  --text-3: #3a3a3a;
+  --text-dim: rgba(10, 10, 10, 0.58);
 
-  --accent:        #4c7dff;
-  --accent-dark:   #355fce;
-  --accent-bg:     rgba(76,125,255,0.12);
-  --accent-text:   #1e3f8a;
-  --accent-glow:   rgba(76,125,255,0.2);
-  --accent-gradient: linear-gradient(135deg, #7aa7ff 0%, #4c7dff 46%, #355fce 100%);
-  --accent-shadow: 0 8px 20px rgba(53,95,206,0.22), 0 2px 6px rgba(37,72,166,0.18);
-  --accent-shadow-hover: 0 12px 24px rgba(53,95,206,0.28), 0 4px 10px rgba(37,72,166,0.2);
+  --accent:        #05a3c5;
+  --accent-dark:   #037a94;
+  --accent-bg:     rgba(5, 163, 197, 0.12);
+  --accent-text:   #037a94;
+  --accent-glow:   rgba(5, 163, 197, 0.2);
+  --accent-gradient: linear-gradient(135deg, #5ddcff 0%, #09caf5 46%, #05a3c5 100%);
+  --accent-shadow: 0 8px 20px rgba(5,163,197,0.22), 0 2px 6px rgba(3,122,148,0.18);
+  --accent-shadow-hover: 0 12px 24px rgba(5,163,197,0.28), 0 4px 10px rgba(3,122,148,0.2);
   --primary: var(--accent);
 
   --panel-bg: rgba(255,255,255,0.88);
@@ -127,11 +131,11 @@ html[data-theme="light"] {
   --shadow-panel: 0 18px 48px rgba(73, 95, 131, 0.12), 0 4px 14px rgba(73, 95, 131, 0.08);
 
   --success:   #2548a6;
-  --success-bg: rgba(76,125,255,0.14);
+  --success-bg: rgba(5,163,197,0.14);
   --error:     #d24f66;
   --error-bg:  rgba(210,79,102,0.1);
-  --info:      #3a73cc;
-  --info-bg:   rgba(58,115,204,0.1);
+  --info:      #05a3c5;
+  --info-bg:   rgba(5,163,197,0.1);
   --warning:   #a67b2d;
   --warning-bg: rgba(166,123,45,0.1);
 

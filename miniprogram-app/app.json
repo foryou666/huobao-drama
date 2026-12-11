@@ -1,0 +1,29 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/interview/interview",
+    "pages/script/script",
+    "pages/result/result",
+    "pages/works/works",
+    "pages/vouchers/vouchers"
+  ],
+  "window": {
+    "navigationBarTitleText": "人生传记",
+    "navigationBarBackgroundColor": "#4A3728",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#FAF6F0",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#8B7A6B",
+    "selectedColor": "#8B5E3C",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/works/works", "text": "作品" },
+      { "pagePath": "pages/vouchers/vouchers", "text": "券包" }
+    ]
+  },
+  "style": "v2"
+}

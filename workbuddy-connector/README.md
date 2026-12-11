@@ -11,14 +11,14 @@
 
 ```text
 workbuddy-connector/
-├── connector-meta.json   # 无 auth_mode → 走 MCP OAuth
+├── connector-meta.json   # auth_mode=server-side + server_auth.mcp_oauth
 ├── mcp.json              # streamableHttp，无硬编码 Token
 ├── icon.svg
 ├── README.md
 └── skills/yingguang-video/SKILL.md
 ```
 
-> 已移除 `token-schema.json`（OAuth 与 Token 模式若并存须拆成两个 source；市场版走 OAuth）。
+> 市场版走 OAuth 动态注册，必须声明 `auth_mode: "server-side"` 与 `server_auth`。已移除 `token-schema.json`（OAuth 与 Token 模式若并存须拆成两个 source）。
 
 ## 服务端端点
 

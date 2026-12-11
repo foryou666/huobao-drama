@@ -210,7 +210,7 @@ import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
 import { videoAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
@@ -301,8 +301,11 @@ const grokConfigId = computed(() => {
 })
 
 function modelLabel(modelId) {
-  return displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^grok-video-/, 'Grok ').replace(/-/g, ' ')
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  if (fromApi) return fromApi
+  const id = String(modelId || '')
+  if (/^grok-video-/i.test(id)) return id.replace(/^grok-video-/i, 'Grok ').replace(/-/g, ' ')
+  return '视频模型'
 }
 
 function statsForTab(id) {
@@ -341,7 +344,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

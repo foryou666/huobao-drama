@@ -7,8 +7,10 @@ import {
   heartbeatComfyH3Job,
   readComfyH3WorkerId,
 } from '../services/comfy-h3-queue.js'
+import { comfyWorkerAuthMiddleware } from '../services/comfy-worker-auth.js'
 
 const app = new Hono()
+app.use('*', comfyWorkerAuthMiddleware)
 
 app.get('/health', (c) => {
   return success(c, { ok: true, channel: 12 })
@@ -44,7 +46,7 @@ app.post('/jobs/:id/complete', async (c) => {
     buf = await file.arrayBuffer()
     filename = file.name || filename
   } else if (Buffer.isBuffer(file)) {
-    buf = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
+    buf = new Uint8Array(file).slice().buffer
   } else {
     return badRequest(c, '缺少 video 文件')
   }

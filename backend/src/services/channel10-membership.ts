@@ -4,6 +4,7 @@
  */
 import { getAppMeta, setAppMeta } from '../db/index.js'
 import { now } from '../utils/response.js'
+import { MEMBERSHIP_MONTHLY_GRANT_INTERVAL_DAYS } from '../constants/credit-validity.js'
 import {
   CHANNEL10_MEMBER_DEFAULT_MULTIPLIER,
   CHANNEL10_MEMBER_TIER_LABELS,
@@ -16,6 +17,8 @@ import {
   type Channel10MemberTier,
   type Channel10MembershipPackage,
 } from '../constants/channel10-membership.js'
+import { grantMembershipMonthlyCredits } from './credits.js'
+import { logTaskProgress, logTaskWarn } from '../utils/task-logger.js'
 
 export const CHANNEL10_MEMBERSHIP_USERS_META_KEY = 'channel10_membership_users_v1'
 export const CHANNEL10_MEMBERSHIP_PROMO_META_KEY = 'channel10_membership_promo_v1'
@@ -30,6 +33,8 @@ export type Channel10MembershipRecord = {
   order_no?: string | null
   paid_yuan?: number | null
   granted_by?: number | null
+  /** 最近一次会员月赠发放时间（ISO） */
+  last_monthly_grant_at?: string | null
   updated_at: string
 }
 
@@ -76,7 +81,7 @@ function defaultPromo(): Channel10MembershipPromoConfig {
     multiplier: CHANNEL10_PROMO_DEFAULT_MULTIPLIER,
     starts_at: null,
     ends_at: null,
-    note: '限时消耗折扣仅会员生效；非会员与特价通道价格不变。活动须标注起止时间。',
+    note: '限时消耗折扣仅会员生效；非会员与活动通道价格不变。活动须标注起止时间。',
     updated_at: now(),
   }
 }
@@ -236,6 +241,7 @@ export function activateChannel10Membership(params: {
       order_no: params.orderNo ?? prev.order_no ?? null,
       paid_yuan: params.paidYuan ?? prev.paid_yuan ?? null,
       granted_by: params.grantedBy ?? prev.granted_by ?? null,
+      last_monthly_grant_at: prev.last_monthly_grant_at ?? null,
       updated_at: ts,
     }
     store[String(uid)] = next
@@ -253,6 +259,7 @@ export function activateChannel10Membership(params: {
     order_no: params.orderNo ?? null,
     paid_yuan: params.paidYuan ?? null,
     granted_by: params.grantedBy ?? null,
+    last_monthly_grant_at: prev?.last_monthly_grant_at ?? null,
     updated_at: ts,
   }
   store[String(uid)] = next
@@ -301,13 +308,128 @@ export function adminGrantChannel10Membership(params: {
     ? Math.floor(Number(params.days))
     : pkg.days
   const effective: Channel10MembershipPackage = { ...pkg, days }
-  return activateChannel10Membership({
+  const record = activateChannel10Membership({
     userId: params.userId,
     pkg: effective,
     source: 'admin',
     grantedBy: params.grantedBy,
     extendFromActive: true,
   })
+  try {
+    grantChannel10MembershipMonthlyIfDue(params.userId, { reason: 'admin_grant' })
+  } catch (err: any) {
+    logTaskWarn('Channel10Membership', 'admin-monthly-grant-failed', {
+      userId: params.userId,
+      error: err?.message || String(err),
+    })
+  }
+  return getChannel10MembershipRecord(params.userId) || record
+}
+
+/**
+ * 会员仍有效且到发放间隔时，发放当月订阅积分（30 天有效）。
+ * force=true 时忽略间隔（仍走 periodKey 幂等）。
+ */
+export function grantChannel10MembershipMonthlyIfDue(
+  userId: number,
+  opts: { reason?: string; force?: boolean } = {},
+): { granted: boolean; amount: number; balance?: number; message?: string } {
+  const uid = Math.floor(Number(userId))
+  if (!Number.isFinite(uid) || uid <= 0) {
+    return { granted: false, amount: 0, message: '无效用户' }
+  }
+  const mem = getActiveChannel10Membership(uid)
+  if (!mem) return { granted: false, amount: 0, message: '非有效会员' }
+
+  const pkg = mem.package_id
+    ? findChannel10MembershipPackage(mem.package_id)
+    : listChannel10MembershipPackages().find((p) => p.tier === mem.tier) || null
+  const amount = Math.max(0, Math.floor(pkg?.monthlyCredits || 0))
+  if (amount <= 0) return { granted: false, amount: 0, message: '套餐月赠为 0' }
+
+  const ts = now()
+  const last = mem.last_monthly_grant_at ? Date.parse(mem.last_monthly_grant_at) : NaN
+  if (!opts.force && Number.isFinite(last)) {
+    const elapsedMs = Date.parse(ts) - last
+    const needMs = MEMBERSHIP_MONTHLY_GRANT_INTERVAL_DAYS * 86_400_000
+    if (elapsedMs < needMs) {
+      return { granted: false, amount, message: '未到下一次月赠' }
+    }
+  }
+
+  const periodKey = `${uid}:${mem.package_id || mem.tier}:${Number.isFinite(last) ? mem.last_monthly_grant_at : 'first'}:${ts.slice(0, 10)}`
+  const result = grantMembershipMonthlyCredits(uid, amount, {
+    periodKey,
+    packageId: mem.package_id,
+    tier: mem.tier,
+    reason: opts.reason || 'monthly',
+  })
+  if (!result.ok) {
+    return { granted: false, amount, message: result.message || '发放失败' }
+  }
+
+  const store = readUserStore()
+  const cur = store[String(uid)]
+  if (cur) {
+    store[String(uid)] = {
+      ...cur,
+      last_monthly_grant_at: ts,
+      updated_at: ts,
+    }
+    writeUserStore(store)
+  }
+  return { granted: true, amount, balance: result.balance }
+}
+
+/** 扫描全部有效会员，到点发放月赠 */
+export function runChannel10MembershipMonthlyGrants(limit = 500): { checked: number; granted: number; credits: number } {
+  const store = readUserStore()
+  const entries = Object.entries(store)
+  let checked = 0
+  let granted = 0
+  let credits = 0
+  for (const [uidStr, row] of entries) {
+    if (checked >= limit) break
+    const uid = Math.floor(Number(uidStr))
+    if (!Number.isFinite(uid) || uid <= 0) continue
+    if (!row || isExpired(row.expires_at)) continue
+    checked += 1
+    try {
+      const res = grantChannel10MembershipMonthlyIfDue(uid, { reason: 'cron' })
+      if (res.granted) {
+        granted += 1
+        credits += res.amount
+      }
+    } catch (err: any) {
+      logTaskWarn('Channel10Membership', 'monthly-grant-failed', {
+        userId: uid,
+        error: err?.message || String(err),
+      })
+    }
+  }
+  if (granted > 0) {
+    logTaskProgress('Channel10Membership', 'monthly-grants', { checked, granted, credits })
+  }
+  return { checked, granted, credits }
+}
+
+let monthlyGrantTimer: ReturnType<typeof setInterval> | null = null
+
+export function startChannel10MembershipMonthlyGrantWorker() {
+  if (monthlyGrantTimer) return
+  const tick = () => {
+    try {
+      runChannel10MembershipMonthlyGrants(800)
+    } catch (err: any) {
+      logTaskWarn('Channel10Membership', 'monthly-grant-tick-failed', {
+        error: err?.message || String(err),
+      })
+    }
+  }
+  tick()
+  monthlyGrantTimer = setInterval(tick, 60 * 60 * 1000)
+  monthlyGrantTimer.unref?.()
+  logTaskProgress('Channel10Membership', 'monthly-grant-worker-started', { interval_ms: 60 * 60 * 1000 })
 }
 
 export function clearChannel10Membership(userId: number): void {

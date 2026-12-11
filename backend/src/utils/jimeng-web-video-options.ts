@@ -8,6 +8,7 @@ import {
   jimengVideoModelLabel,
   resolveJimengCreditsPerSecond,
   resolveJimengSeedance25CreditsPerSecond,
+  resolveJimengSeedance25FlashCreditsPerSecond,
   isJimengSeedance20VipModel,
   JIMENG_SEEDANCE_2_0_WITH_REF_VIDEO_CREDIT_COST,
   JIMENG_SEEDANCE_2_0_REF_VIDEO_MULTIPLIER,
@@ -15,8 +16,12 @@ import {
   JIMENG_SEEDANCE_2_0_FAST_DISCOUNT_MULTIPLIER,
   isJimengSeedance20FastModel,
   isJimengSeedance25Model,
+  isJimengSeedance25FlashModel,
+  isJimengSeedance25BillingModel,
   JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION,
   JIMENG_SEEDANCE_2_5_RESOLUTIONS,
+  JIMENG_SEEDANCE_2_5_FLASH_DEFAULT_RESOLUTION,
+  JIMENG_SEEDANCE_2_5_FLASH_RESOLUTIONS,
   normalizeJimengVideoResolution,
   resolveJimengVideoCreditAction,
   resolveJimengSubmitModel,
@@ -46,8 +51,13 @@ export function formatJimengSessionStyle(sessionId: string): string {
 export function parseJimengSessionIdFromStyle(style?: string | null): string | null {
   const raw = String(style || '').trim()
   if (!raw.startsWith(JIMENG_SESSION_STYLE_PREFIX)) return null
-  const id = raw.slice(JIMENG_SESSION_STYLE_PREFIX.length).trim()
+  const id = raw.slice(JIMENG_SESSION_STYLE_PREFIX.length).split('|')[0]?.trim()
   return id || null
+}
+
+export function isJimengSessionLocked(style?: string | null): boolean {
+  const raw = String(style || '').trim()
+  return raw.startsWith(JIMENG_SESSION_STYLE_PREFIX) && raw.includes('|lock')
 }
 
 /** 从生成记录 style 解析管理员可见的即梦账号摘要（不含完整 sessionid） */
@@ -69,11 +79,13 @@ export function resolveJimengAccountFromStyle(style?: string | null) {
 }
 
 export function resolveJimengSessionForStyle(style?: string | null) {
-  // 全局强制 Session 优先：避免历史 style 仍指向已耗尽账号导致「余额不足」
-  const forceId = resolveLiveJimengForceSessionId()
-  if (forceId) {
-    const forced = getJimengWebSession(forceId)
-    if (forced) return forced
+  // 企业微短剧 / 婚礼微电影锁在提交时的当前号上，不跟全局强制号，也不改分
+  if (!isJimengSessionLocked(style)) {
+    const forceId = resolveLiveJimengForceSessionId()
+    if (forceId) {
+      const forced = getJimengWebSession(forceId)
+      if (forced) return forced
+    }
   }
   const id = parseJimengSessionIdFromStyle(style)
   return getJimengWebSession(id || undefined)
@@ -150,7 +162,12 @@ export function listJimengVideoModelOptions() {
       duration_options: bounds.options,
       credit_action: creditAction,
       credit_cost_per_second: resolveJimengCreditsPerSecond(id),
-      credit_costs_by_resolution: isJimengSeedance25Model(id)
+      credit_costs_by_resolution: isJimengSeedance25FlashModel(id)
+        ? {
+            '480p': resolveJimengSeedance25FlashCreditsPerSecond('480p'),
+            '720p': resolveJimengSeedance25FlashCreditsPerSecond('720p'),
+          }
+        : isJimengSeedance25Model(id)
         ? {
             '480p': resolveJimengSeedance25CreditsPerSecond('480p'),
             '720p': resolveJimengSeedance25CreditsPerSecond('720p'),
@@ -177,7 +194,12 @@ export function listJimengVideoModelOptions() {
       },
       ref_limits_hint: formatJimengRefLimitsHint(id),
       config_id: null,
-      ...(isJimengSeedance25Model(id)
+      ...(isJimengSeedance25FlashModel(id)
+        ? {
+            resolutions: [...JIMENG_SEEDANCE_2_5_FLASH_RESOLUTIONS],
+            default_resolution: JIMENG_SEEDANCE_2_5_FLASH_DEFAULT_RESOLUTION,
+          }
+        : isJimengSeedance25Model(id)
         ? {
             resolutions: [...JIMENG_SEEDANCE_2_5_RESOLUTIONS],
             default_resolution: JIMENG_SEEDANCE_2_5_DEFAULT_RESOLUTION,
@@ -188,7 +210,7 @@ export function listJimengVideoModelOptions() {
 }
 
 export function normalizeJimengSubmitResolution(body: Record<string, unknown>, model: string) {
-  if (!isJimengSeedance25Model(model)) {
+  if (!isJimengSeedance25BillingModel(model)) {
     delete body.resolution
     return
   }

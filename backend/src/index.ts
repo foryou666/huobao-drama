@@ -22,10 +22,16 @@ import scriptMaster from './routes/script-master.js'
 import xingyuemeng from './routes/xingyuemeng.js'
 import doubaoTraining from './routes/doubao-training.js'
 import comfyH3 from './routes/comfy-h3.js'
+import ffmpegLan from './routes/ffmpeg-lan.js'
 import comfyQwen from './routes/comfy-qwen.js'
+import comfyMinimax from './routes/comfy-minimax.js'
+import comfyWorkersAdmin from './routes/comfy-workers-admin.js'
 import upload from './routes/upload.js'
 import aiConfigs, { aiProviders } from './routes/aiConfigs.js'
 import upstreamErrorMaps from './routes/upstreamErrorMaps.js'
+import homeCampaigns from './routes/home-campaigns.js'
+import douyinDownload from './routes/douyin-download.js'
+import adminNotify from './routes/admin-notify.js'
 import agentConfigs from './routes/agentConfigs.js'
 import agent from './routes/agent.js'
 import compose from './routes/compose.js'
@@ -69,6 +75,9 @@ import subtitleErase from './routes/subtitle-erase.js'
 import videoUpscale from './routes/video-upscale.js'
 import viralRemake from './routes/viral-remake.js'
 import weddingFilm from './routes/wedding-film.js'
+import weddingFilmAdmin from './routes/wedding-film-admin.js'
+import dramaRankings from './routes/drama-rankings.js'
+import dramaRankingsIngest from './routes/drama-rankings-ingest.js'
 import { resumeWeddingFilmOrders } from './services/wedding-film.js'
 import canvas from './routes/canvas.js'
 import directorDesk from './routes/director-desk.js'
@@ -76,10 +85,16 @@ import ipLibrary from './routes/ip-library.js'
 import comicCourse from './routes/comic-course.js'
 import distribution from './routes/distribution.js'
 import orderHall from './routes/order-hall.js'
-import { ensureDemoCourseEnrollment, syncCourseEnrollmentStartDates } from './services/comic-course.js'
+import enterprisePromoCases from './routes/enterprise-promo-cases.js'
+import enterprisePromoAdmin from './routes/enterprise-promo-admin.js'
+import creators, { creatorAdmin } from './routes/creators.js'
+import agents, { agentAdmin } from './routes/agents.js'
+import { ensureDemoCourseEnrollment, migrateCourseSubmissionDaysForMonth1WrapInsert, migrateCourseSubmissionDaysForOtsInsert, migrateCourseSubmissionDaysForSpecialsInsert, syncCourseEnrollmentStartDates, syncCourseEnrollmentTracks } from './services/comic-course.js'
 import { ensureSparkHubVideoConfigFromEnv } from './services/spark-hub-migrate.js'
+import { ensureLingluVideoConfig } from './services/linglu-keys.js'
+import { ensureMediaCountExceededUpstreamErrorMaps } from './services/upstream-error-map.js'
 import { ensureBlobdrawVideoConfigFromEnv } from './services/blobdraw-migrate.js'
-import { applyCreditPricingDefaultsIfNeeded, clampVideoCreditPricingToMinimum, applyXyqCreditPricingMigration, applyCozeCreditPricingMigration, applyFunshionCreditPricingMigration, applyFunshionSeedance25CreditPricingMigration, applyXingyuemengCreditPricingMigration, applyAigcccCreditPricingMigration, applySparkHubCreditPricingMigration, applySparkHubJimengOfficialSync20261012Pricing, applySpecialOfferCreditPricingMigration, applyBlobdrawCreditPricingMigration, applyBlobdrawPp25CreditPricingMigration, applyBlobdrawMw25CreditPricingMigration, applyBlobdrawStable3CreditPricingMigration, applyBlobdrawMm25CreditPricingMigration, applyBlobdrawHssCreditPricingMigration, applyBlobdrawDd25CreditPricingMigration, applyBlobdrawDd25_980CreditPricingMigration, applyBlobdrawMinimaxH3CreditPricingMigration, applyBlobdrawWan30CreditPricingMigration, applyBlobdrawWan30PublicLabelMigration, applyComfyH3CreditPricingMigration, applyComfyH3OneCreditPricingMigration, applyComfyH3OneCreditRestorePricingMigration, applyImage12CreditPricingMigration, applyNanoBanana2CreditPricingMigration, applyApimartImageCreditPricingMigration, applyApimartImageResolutionPricingMigration, applyImage015YuanCreditPricingMigration, migrateApimartPricingDisplayLabel, restoreVideoCreditPricingAfterFlat12, fixSeedancePerSecondUnitFloor, applyOfficialSeedanceFast50Pricing, applyOfficialSeedanceFast51Pricing, applyOfficialSeedanceFastHd61Pricing, applyOfficialSeedanceStandard80Pricing, applyOfficialSeedance25Pricing, applyOfficialChannel2AlignXingyuemengPricing, applyJimengVip80Min800Pricing, applyJimengVipRefVideo130Pricing, applyJimengFast80OffPricing, applyJimengOfficialSync20261012Pricing, applySunoMusic90Pricing, applyMinimaxMusic200Pricing, applyVideoUpscaleSeedvr26Pricing, applyVideoUpscaleFunshion2kPricing, applyVideoUpscaleVolcEnhance20Pricing, applySubtitleErase4Pricing, applyCreditScale1Yuan10CreditsMigration, applyCreditScaleRestore1Yuan100CreditsMigration } from './services/credits.js'
+import { applyCreditPricingDefaultsIfNeeded, clampVideoCreditPricingToMinimum, applyXyqCreditPricingMigration, applyCozeCreditPricingMigration, applyFunshionCreditPricingMigration, applyFunshionSeedance25CreditPricingMigration, applyFunshionSeedance25PuhuiCreditPricingMigration, applyFunshionSeedance25PlusLabelMigration, applyXingyuemengCreditPricingMigration, applyAigcccCreditPricingMigration, applySparkHubCreditPricingMigration, applySparkHubJimengOfficialSync20261012Pricing, applySpecialOfferCreditPricingMigration, applyBlobdrawCreditPricingMigration, applyBlobdrawPp25CreditPricingMigration, applyBlobdrawMw25CreditPricingMigration, applyBlobdrawStable3CreditPricingMigration, applyBlobdrawMm25CreditPricingMigration, applyBlobdrawHssCreditPricingMigration, applyBlobdrawDd25CreditPricingMigration, applyBlobdrawDd25_980CreditPricingMigration, applyBlobdrawMinimaxH3CreditPricingMigration, applyBlobdrawWan30CreditPricingMigration, applyBlobdrawWan30PublicLabelMigration, applyBlobdrawSd25BoACreditPricingMigration, applyBlobdrawSd25ApACreditPricingMigration, applyBlobdrawSd25TwACreditPricingMigration, applyBlobdrawSd25TjaACreditPricingMigration, applyBlobdrawHappyHorseVt450CreditPricingMigration, applyBlobdrawHappyHorseOfflineCreditPricingMigration, applyRemakeWeddingCreditCopyMigration, applyComfyH3CreditPricingMigration, applyComfyH3OneCreditPricingMigration, applyComfyH3OneCreditRestorePricingMigration, applyImage12CreditPricingMigration, applyNanoBanana2CreditPricingMigration, applyApimartImageCreditPricingMigration, applyApimartImageResolutionPricingMigration, applyLingluImage25CreditPricingMigration, applyLingluImage25ResolutionPricingMigration, applySeedream55CreditPricingMigration, applyImage015YuanCreditPricingMigration, migrateApimartPricingDisplayLabel, restoreVideoCreditPricingAfterFlat12, fixSeedancePerSecondUnitFloor, applyOfficialSeedanceFast50Pricing, applyOfficialSeedanceFast51Pricing, applyOfficialSeedanceFastHd61Pricing, applyOfficialSeedanceStandard80Pricing, applyOfficialSeedance25Pricing, applyOfficialChannel2AlignXingyuemengPricing, applyJimengVip80Min800Pricing, applyJimengVipRefVideo130Pricing, applyJimengFast80OffPricing, applyJimengOfficialSync20261012Pricing, applySunoMusic90Pricing, applyMinimaxMusic200Pricing, applyVideoUpscaleSeedvr26Pricing, applyVideoUpscaleFunshion2kPricing, applyVideoUpscaleVolcEnhance20Pricing, applySubtitleErase4Pricing, applyCreditScale1Yuan10CreditsMigration, applyCreditScaleRestore1Yuan100CreditsMigration } from './services/credits.js'
 import review from './routes/review.js'
 import reviewPublic from './routes/review-public.js'
 import { migrateDefaultTeamIfNeeded, ensureOpcTeam } from './services/teams.js'
@@ -89,6 +104,8 @@ import { migrateAistarslabChannel3PreferredEnableIfNeeded } from './utils/aistar
 import { resumeProcessingVideoTasks, resumeVideoSubmitGraceTasks } from './services/video-generation.js'
 import { startComfyH3QueueWorker } from './services/comfy-h3-queue.js'
 import { startComfyQwenQueueWorker } from './services/comfy-qwen-queue.js'
+import { startComfyMinimaxQueueWorker } from './services/comfy-minimax-queue.js'
+import { ensureComfyWorkerApiKey, isComfyWorkerAuthRequired, maskComfyWorkerApiKey } from './services/comfy-worker-auth.js'
 import { resumeProcessingImageTasks } from './services/image-generation.js'
 import { resumePendingMusicGenerations } from './services/apimart-flowmusic.js'
 import { resumePendingMusicGenerations as resumePendingApimartSunoGenerations } from './services/apimart-suno.js'
@@ -97,6 +114,10 @@ import { resumePendingVideoUpscaleJobs } from './services/video-upscale-seedvr2.
 import { resumePendingSubtitleEraseJobs } from './services/subtitle-erase-runninghub.js'
 import { syncOfficialVolcengineKeysFromEnv } from './services/official-volcengine-keys.js'
 import { startOfficialChannel2BillSyncWorker } from './services/official-channel2-bill-sync.js'
+import { startCreditExpireWorker } from './services/credit-batches.js'
+import { startChannel10MembershipMonthlyGrantWorker } from './services/channel10-membership.js'
+import { startLingluPriceMonitorWorker } from './services/linglu-price-monitor.js'
+import { startOpsNotifyWorker } from './services/ops-notify.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '../..')
@@ -117,13 +138,20 @@ function isAllowedOrigin(origin: string) {
 app.use('*', cors({
   origin: (origin) => (isAllowedOrigin(origin) ? origin : 'http://localhost:3013'),
   credentials: true,
-  allowHeaders: ['Content-Type', 'Authorization', 'X-Team-Id'],
+  allowHeaders: ['Content-Type', 'Authorization', 'X-Team-Id', 'X-Drama-Ranking-Key'],
 }))
 app.use('*', requestLogger)
 app.use('*', errorHandler)
 
 // Health check
-app.get('/api/v1/health', (c) => c.json({ status: 'ok', timestamp: new Date().toISOString() }))
+app.get('/api/v1/health', async (c) => {
+  const { getHeavyMediaQueueSnapshot } = await import('./utils/heavy-media-queue.js')
+  return c.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    heavy_media: getHeavyMediaQueueSnapshot(),
+  })
+})
 
 // API routes
 const api = new Hono<{ Variables: AuthVariables }>()
@@ -133,15 +161,20 @@ api.route('/auth', auth)
 api.route('/payments', payments)
 api.route('/review/public', reviewPublic)
 api.route('/channel-12', comfyH3)
+api.route('/ffmpeg-lan', ffmpegLan)
 api.route('/comfy-h3', comfyH3) // 旧路径兼容
 api.route('/comfy-qwen', comfyQwen)
 api.route('/channel-14', comfyQwen)
+api.route('/comfy-minimax', comfyMinimax)
+api.route('/channel-15', comfyMinimax)
 // 合作商 Agent API（Bearer pk_…，不走用户 JWT）
 api.route('/partner/v1', partnerApi)
 // WorkBuddy MCP（Bearer yg_/wo_）
 api.route('/mcp', mcp)
 // LibTV 对齐 Agent-IM OpenAPI
 api.route('/openapi', openapiAgent)
+// 数据榜单日更上传（Bearer drk_… / X-Drama-Ranking-Key）
+api.route('/drama-rankings/ingest', dramaRankingsIngest)
 
 // Protected
 api.use('/*', requireAuth)
@@ -158,6 +191,7 @@ api.route('/storyboards', storyboards)
 api.route('/scenes', scenes)
 api.route('/characters', characters)
 api.route('/credits', credits)
+api.route('/admin/comfy-workers', comfyWorkersAdmin)
 api.route('/assets', assets)
 api.route('/media', media)
 api.route('/images', images)
@@ -183,6 +217,8 @@ api.route('/subtitle-erase', subtitleErase)
 api.route('/video-upscale', videoUpscale)
 api.route('/viral-remake', viralRemake)
 api.route('/wedding-film', weddingFilm)
+api.route('/admin/wedding-film', weddingFilmAdmin)
+api.route('/drama-rankings', dramaRankings)
 api.route('/review', review)
 api.route('/canvas', canvas)
 api.route('/director-desk', directorDesk)
@@ -190,9 +226,19 @@ api.route('/ip-library', ipLibrary)
 api.route('/course', comicCourse)
 api.route('/distribution', distribution)
 api.route('/order-hall', orderHall)
+api.route('/enterprise-promo/cases', enterprisePromoCases)
+api.route('/enterprise-promo', enterprisePromoAdmin)
+api.route('/admin/enterprise-promo', enterprisePromoAdmin)
+api.route('/creators', creators)
+api.route('/admin/creators', creatorAdmin)
+api.route('/agents', agents)
+api.route('/admin/agents', agentAdmin)
 api.route('/upload', upload)
 api.route('/ai-configs', aiConfigs)
 api.route('/upstream-error-maps', upstreamErrorMaps)
+api.route('/home-campaigns', homeCampaigns)
+api.route('/douyin-download', douyinDownload)
+api.route('/admin/notify', adminNotify)
 api.route('/ai-providers', aiProviders)
 api.route('/agent-configs', agentConfigs)
 api.route('/agent', agent)
@@ -216,6 +262,8 @@ app.route('/webhooks', webhooks)
 
 // Serve static files (storage)
 app.use('/static/*', serveStatic({ root: path.join(projectRoot, 'data') }))
+// 课表教材图/示范片：落在 data/static/course，URL 为 /course/...（须在 SPA fallback 之前）
+app.use('/course/*', serveStatic({ root: path.join(projectRoot, 'data', 'static') }))
 
 // Serve frontend (production build)
 const distPath = path.join(projectRoot, 'frontend', 'dist')
@@ -246,6 +294,8 @@ applyXyqCreditPricingMigration()
 applyCozeCreditPricingMigration()
 applyFunshionCreditPricingMigration()
 applyFunshionSeedance25CreditPricingMigration()
+applyFunshionSeedance25PuhuiCreditPricingMigration()
+applyFunshionSeedance25PlusLabelMigration()
 applyXingyuemengCreditPricingMigration()
 applyAigcccCreditPricingMigration()
 applySparkHubCreditPricingMigration()
@@ -272,6 +322,8 @@ applySparkHubJimengOfficialSync20261012Pricing()
 applyCreditScaleRestore1Yuan100CreditsMigration()
 /** 特价通道 19 积分/秒：放在 1:100 恢复之后，避免被缩尺改写 */
 applySpecialOfferCreditPricingMigration()
+ensureLingluVideoConfig()
+ensureMediaCountExceededUpstreamErrorMaps()
 /** 通道12：在比例恢复之后压回 1 积分/条（避免被 ×10） */
 applyComfyH3OneCreditRestorePricingMigration()
 /** 通道11 hss 档：9.8 元起 / 满血 14.8 元，放在比例恢复之后 */
@@ -286,14 +338,41 @@ applyBlobdrawMinimaxH3CreditPricingMigration()
 applyBlobdrawWan30CreditPricingMigration()
 /** 积分明细不展示上游 wan3.0-video */
 applyBlobdrawWan30PublicLabelMigration()
+/** 通道11 Seedance2.5-BO渠道A：480p 980 / 720p 1200 */
+applyBlobdrawSd25BoACreditPricingMigration()
+/** 通道11 改挂 Seedance2.5-AP渠道A：仅 720p，本站 980 积分/条 */
+applyBlobdrawSd25ApACreditPricingMigration()
+/** 通道11 改挂 Seedance2.5-TW渠道A：480p 980 / 720p 1200 */
+applyBlobdrawSd25TwACreditPricingMigration()
+/** 通道11 改挂 Seedance2.5-TJA渠道A：仅 480p，本站 980 积分/条 */
+applyBlobdrawSd25TjaACreditPricingMigration()
+/** 通道11 Happy-horse-2.0-VT 720p 最低价 450 积分（4.5 元） */
+applyBlobdrawHappyHorseVt450CreditPricingMigration()
+/** 通道11 Happy-horse 两种随上游下架，只改展示名 */
+applyBlobdrawHappyHorseOfflineCreditPricingMigration()
+/** 视频复刻 / 婚礼微电影：流水统一对外文案，并改写历史 summary */
+applyRemakeWeddingCreditCopyMigration()
 /** 生图统一 0.15 元 = 15 积分/张（须在 1:100 恢复之后） */
 applyImage015YuanCreditPricingMigration()
+/** 灵鹿 Image 2.6 Sunburst 特价：1K=28 */
+applyLingluImage25CreditPricingMigration()
+/** 灵鹿 Image 2.6 Sunburst：1K=28 / 2K=38 / 4K=48 */
+applyLingluImage25ResolutionPricingMigration()
+/** 即梦通道4 Seedream 5.5：18 积分/张 */
+applySeedream55CreditPricingMigration()
 /** 火山画质增强大模型：10→20 积分/秒（毛利至少翻倍） */
 applyVideoUpscaleVolcEnhance20Pricing()
 migrateDefaultTeamIfNeeded()
 try {
-  const synced = syncCourseEnrollmentStartDates()
-  if (synced) console.log(`漫剧实战营开营日已同步：${synced} 条报名记录`)
+  syncCourseEnrollmentStartDates() // 随到随学：不再对齐全营开营日
+  const tracksSynced = syncCourseEnrollmentTracks()
+  if (tracksSynced) console.log(`漫剧实战营班次已归入1个月班：${tracksSynced} 条报名记录`)
+  const shifted = migrateCourseSubmissionDaysForOtsInsert()
+  if (shifted) console.log(`漫剧实战营课表后移：${shifted} 条作业 day+=4（原≥18）`)
+  const shiftedSpecials = migrateCourseSubmissionDaysForSpecialsInsert()
+  if (shiftedSpecials) console.log(`漫剧实战营专项插入后移：${shiftedSpecials} 条作业 day+=14（原≥23）`)
+  const shiftedWrap = migrateCourseSubmissionDaysForMonth1WrapInsert()
+  if (shiftedWrap) console.log(`漫剧实战营月末收官插入后移：${shiftedWrap} 条作业 day+=2（原≥29）`)
   const demoEnroll = ensureDemoCourseEnrollment()
   if (demoEnroll) console.log(`漫剧实战营示例学员已报名：enrollment #${demoEnroll.id}`)
 } catch (err: any) {
@@ -328,8 +407,21 @@ try {
   console.warn('通道2 火山 Key env 同步失败:', err?.message || err)
 }
 startOfficialChannel2BillSyncWorker()
+startCreditExpireWorker()
+startChannel10MembershipMonthlyGrantWorker()
+startLingluPriceMonitorWorker()
+startOpsNotifyWorker()
 startComfyH3QueueWorker()
 startComfyQwenQueueWorker()
+startComfyMinimaxQueueWorker()
+try {
+  const cwKey = ensureComfyWorkerApiKey()
+  console.log(
+    `Comfy worker 统一密钥已就绪（${maskComfyWorkerApiKey(cwKey)}），强制校验=${isComfyWorkerAuthRequired() ? '开' : '关'}`,
+  )
+} catch (err: any) {
+  console.warn('Comfy worker 密钥初始化失败:', err?.message || err)
+}
 
 function getLanAddresses() {
   const addrs: string[] = []

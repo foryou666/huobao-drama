@@ -1,7 +1,7 @@
 <template>
   <div class="login-page" :style="{ backgroundImage: `url(${heroPosterUrl})` }">
     <div class="login-veil" aria-hidden="true" />
-    <ThemePicker class="login-theme" />
+    <ThemePicker v-if="!isDedicatedChannelHost()" class="login-theme" />
     <div class="login-shell">
       <div class="login-card">
         <div class="login-brand">
@@ -54,6 +54,7 @@
 
 <script setup>
 import { toast } from 'vue-sonner'
+import { isDedicatedChannelHost } from '~/utils/channel-host.js'
 import { api } from '~/composables/useApi'
 import heroPosterUrl from '~/assets/login/hero.jpg'
 

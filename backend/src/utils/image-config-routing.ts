@@ -8,8 +8,10 @@ import {
 import { isNanoBanana2Model } from '../constants/credit-actions.js'
 import {
   buildJimengImageVirtualConfig,
-  isJimengDream50ProModel,
+  isJimengStudioImageModel,
 } from '../constants/jimeng-web-image.js'
+import { isLingluStudioImageModel } from '../constants/linglu-image.js'
+import { getLingluImageConfig } from '../services/linglu-keys.js'
 
 function inferModelForRouting(options: {
   model?: string | null
@@ -26,6 +28,7 @@ function inferModelForRouting(options: {
  * 按模型选择图片上游：
  * - nano-banana-2 → 启灵泽
  * - 即梦 Dream 5.0 Pro → 即梦 Web
+ * - Image 2.6 Sunburst（灵鹿 Sunburst 特价）→ 灵鹿
  * - 其余（含 gpt-image-2）→ 固定 APIMart，失败不切换其它图片通道
  */
 export function resolveImageGenerationConfig(options: {
@@ -42,8 +45,16 @@ export function resolveImageGenerationConfig(options: {
     return qilingze
   }
 
-  if (isJimengDream50ProModel(effectiveModel)) {
+  if (isJimengStudioImageModel(effectiveModel)) {
     return buildJimengImageVirtualConfig(effectiveModel) as AIConfig
+  }
+
+  if (isLingluStudioImageModel(effectiveModel)) {
+    const linglu = getLingluImageConfig(effectiveModel)
+    if (!linglu) {
+      throw new Error('Image 2.6 Sunburst 需配置灵鹿 API Key（设置 → 特价通道 / 灵鹿）')
+    }
+    return linglu
   }
 
   const apimart = getApimartImageConfig()

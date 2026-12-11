@@ -259,13 +259,14 @@ import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioVideoDetailModal from '~/components/StudioVideoDetailModal.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE } from '~/constants/video-channels.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
+import { videoStyleHiddenFromStudio } from '~/utils/video-studio-visibility.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   buildVideoLedgerCacheKey,
@@ -287,7 +288,7 @@ import { episodeNumberTag } from '~/utils/episode-badge'
 import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
 import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 
-const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-spark-hub-new-v1'
+const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-spark-hub-new-v2'
 
 const route = useRoute()
 const { user } = useAuth()
@@ -398,11 +399,7 @@ const sparkHubDefaultResolution = computed(() =>
 function modelLabel(model) {
   const key = String(model || '').trim()
   const fromApi = sparkHubModels.value.find(item => item.id === key)
-  const label = fromApi?.label
-    || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, fromApi?.label || AIGCCC_MODEL_LABELS[key] || '')
 }
 
 function modelTagLabel(item) {
@@ -468,7 +465,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -867,7 +864,9 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
   const feedEl = feedRef.value
   const prevScrollTop = feedEl ? feedEl.scrollTop : 0
   const res = await videoAPI.ledger(buildQuery(pageOffset, pageLimit))
-  const nextItems = (res?.items || []).map(normalizeItem)
+  const nextItems = (res?.items || [])
+    .filter((item) => !videoStyleHiddenFromStudio(item?.style, item?.image_url || item?.imageUrl))
+    .map(normalizeItem)
 
   if (refreshVisible) {
     const freshMap = new Map(nextItems.map(item => [item.id, item]))
@@ -984,7 +983,7 @@ async function loadSparkHubOptions() {
     sparkHubConfigId.value = res?.config_id ?? null
     sparkHubModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
@@ -1134,7 +1133,9 @@ function stopPolling() {
 onMounted(() => {
   const cached = restoreVideoLedgerCache(videoLedgerCacheKey())
   if (cached?.items?.length) {
-    items.value = cached.items.map(normalizeItem)
+    items.value = cached.items
+      .filter((item) => !videoStyleHiddenFromStudio(item?.style, item?.image_url || item?.imageUrl))
+      .map(normalizeItem)
     stats.value = cached.stats || stats.value
     pagination.value = cached.pagination || pagination.value
     finalizeVideoLedgerItems(items.value)

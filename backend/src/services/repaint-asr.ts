@@ -1,4 +1,4 @@
-import { getActiveConfig, type AIConfig } from './ai.js'
+import { getActiveConfigByProvider, type AIConfig } from './ai.js'
 import { logTaskProgress, logTaskStart, logTaskSuccess, logTaskError } from '../utils/task-logger.js'
 import { resolveMediaUrlForExternalApi } from '../utils/oss-upload.js'
 import { trySyncStaticToOss } from '../utils/oss-entity-sync.js'
@@ -12,10 +12,10 @@ export interface RepaintUtterance {
 }
 
 function resolveDashScopeConfig(): AIConfig {
-  const audio = getActiveConfig('audio')
-  if (audio?.provider.toLowerCase().includes('ali')) return audio
-  const text = getActiveConfig('text')
-  if (text?.provider.toLowerCase().includes('ali')) return text
+  // 不能用 getActiveConfig('text')：全局文本可能是 apimart，会把已启用的百炼 ali 挤掉
+  const ali = getActiveConfigByProvider(['audio', 'text'], /^ali(-|$)/i)
+    || getActiveConfigByProvider(['audio', 'text'], /ali|dashscope|百炼/i)
+  if (ali) return ali
   throw new Error('请在设置中配置百炼（ali）文本或音频 API，用于 ASR 转写')
 }
 

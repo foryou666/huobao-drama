@@ -6,6 +6,8 @@ import { resolveMediaFilePath } from '../utils/media-path.js'
 import { thumbPathForSource } from '../utils/thumbnail.js'
 import { trySyncUploadImageToOss } from '../utils/oss-entity-sync.js'
 import { createReferenceUploadAsset } from '../services/asset-library.js'
+import { recordAssetImageOwner } from '../services/asset-image-owner.js'
+import { getAuthUser } from '../middleware/auth.js'
 import { getAudioDurationSeconds, validateVoiceRefDuration } from '../utils/audio-duration.js'
 
 const app = new Hono()
@@ -26,6 +28,7 @@ app.post('/image', async (c) => {
 
   const buffer = await file.arrayBuffer()
   const path = await saveUploadedFile(buffer, 'uploads', file.name)
+  recordAssetImageOwner(path, getAuthUser(c).id)
 
   let ossUrl: string | null = null
   try {
@@ -41,6 +44,7 @@ app.post('/image', async (c) => {
       dramaId: Number.isFinite(dramaId) && dramaId! > 0 ? dramaId : null,
       localPath: path,
       originalName: file.name,
+      userId: getAuthUser(c).id,
     })
   } catch (err: any) {
     console.error('[upload/image] reference asset create failed:', err?.message || err)

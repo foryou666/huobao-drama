@@ -1,11 +1,15 @@
 import { Hono } from 'hono'
 import { eq, desc, inArray } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
-import { success, badRequest, created, now, notFound } from '../utils/response.js'
+import { success, badRequest, created, now, notFound, forbidden } from '../utils/response.js'
 import { hashPassword } from '../utils/password.js'
-import { requireAuth, requireAdmin, getAuthUser, type AuthVariables } from '../middleware/auth.js'
-import { logActivity } from '../services/activity.js'
+import { requireAuth, getAuthUser, signUserToken, type AuthVariables } from '../middleware/auth.js'
+import { canViewUserTrails } from '../utils/user-trail-access.js'
+import { listUserTrail, logActivity, type UserTrailKind } from '../services/activity.js'
 import { getUserBalance } from '../services/credits.js'
+import { getClientIp } from '../utils/client-ip.js'
+import { isMembershipExpired } from '../utils/membership-expiry.js'
+import { buildAuthUserPayload } from './auth.js'
 import { addUserToTeam, ensureUserPersonalTeam, userHasTeamAccess } from '../services/teams.js'
 import {
   deserializeAllowedIps,
@@ -36,10 +40,28 @@ import {
   membershipExpiryPublic,
   parseMembershipExpiresAt,
 } from '../utils/membership-expiry.js'
+import {
+  createUserLoginSession,
+  getUserAuthEpoch,
+  listUserLoginSessions,
+  revokeAllUserLoginSessions,
+  revokeUserLoginSession,
+  toPublicLoginSession,
+} from '../services/user-login-sessions.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
-app.use('*', requireAuth, requireAdmin)
+app.use('*', requireAuth, async (c, next) => {
+  const authUser = getAuthUser(c)
+  if (authUser.role === 'admin') return next()
+  if (canViewUserTrails(authUser) && c.req.method === 'GET') {
+    const path = c.req.path || ''
+    const listOk = /\/users\/?$/.test(path)
+    const trailOk = /\/users\/\d+\/trail\/?$/.test(path)
+    if (listOk || trailOk) return next()
+  }
+  return forbidden(c, '需要管理员权限')
+})
 
 /** 中国大陆身份证号：15 位或 18 位（末位可为 X） */
 const ID_CARD_RE = /^(\d{15}|\d{17}[\dXx])$/
@@ -81,12 +103,25 @@ function userItem(r: typeof schema.users.$inferSelect) {
   }
 }
 
+function userTrailListItem(r: typeof schema.users.$inferSelect) {
+  return {
+    id: r.id,
+    username: r.username,
+    display_name: r.displayName,
+    role: r.role,
+    is_active: Boolean(r.isActive),
+    last_login_at: r.lastLoginAt,
+  }
+}
+
 // GET /users
 app.get('/', async (c) => {
   const activeOnly = c.req.query('active_only') === '1' || c.req.query('active_only') === 'true'
   let rows = db.select().from(schema.users).orderBy(desc(schema.users.id)).all()
   if (activeOnly) rows = rows.filter(r => r.isActive)
-  return success(c, { items: rows.map(userItem) })
+  const authUser = getAuthUser(c)
+  const items = authUser.role === 'admin' ? rows.map(userItem) : rows.map(userTrailListItem)
+  return success(c, { items })
 })
 
 // POST /users
@@ -281,10 +316,12 @@ app.put('/:id', async (c) => {
     }
     updates.isActive = nextActive ? 1 : 0
   }
+  let passwordChanged = false
   if (body.password) {
     const pwd = String(body.password)
     if (pwd.length < 6) return badRequest(c, '密码至少 6 位')
     updates.passwordHash = hashPassword(pwd)
+    passwordChanged = true
   }
   if (body.allowed_ips !== undefined) {
     updates.allowedIps = serializeAllowedIps(parseAllowedIpsInput(body.allowed_ips))
@@ -330,6 +367,14 @@ app.put('/:id', async (c) => {
   const hasUserRowUpdates = Object.keys(updates).some(k => k !== 'updatedAt')
   if (hasUserRowUpdates) {
     db.update(schema.users).set(updates).where(eq(schema.users.id, id)).run()
+  }
+  // 改密或冻结：踢掉该用户全部登录设备
+  if (passwordChanged || freezeAction === 'user.freeze') {
+    revokeAllUserLoginSessions({
+      userId: id,
+      revokedBy: admin.id,
+      reason: passwordChanged ? 'password_changed' : 'user_frozen',
+    })
   }
   if (freezeAction) {
     logActivity(admin, {
@@ -483,6 +528,160 @@ app.put('/:id/channel10-membership', async (c) => {
   } catch (err: any) {
     return badRequest(c, err?.message || '开通失败')
   }
+})
+
+/** GET /users/:id/trail — 操作、扣费、充值轨迹 */
+app.get('/:id/trail', (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id)) return badRequest(c, '用户无效')
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+  const kindRaw = String(c.req.query('kind') || 'all')
+  const kind: UserTrailKind = kindRaw === 'ops' || kindRaw === 'spend' || kindRaw === 'recharge' ? kindRaw : 'all'
+  const limit = Number(c.req.query('limit') || 80)
+  const trail = listUserTrail(id, { limit, kind })
+  return success(c, {
+    user: {
+      id: row.id,
+      username: row.username,
+      display_name: row.displayName || row.username,
+      credits_balance: row.creditsBalance ?? 0,
+      last_login_at: row.lastLoginAt,
+      last_login_ip: row.lastLoginIp || null,
+    },
+    ...trail,
+  })
+})
+
+/** GET /users/:id/login-sessions — 查看登录设备 */
+app.get('/:id/login-sessions', async (c) => {
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+  const includeRevoked = ['1', 'true', 'yes'].includes(String(c.req.query('include_revoked') || '').toLowerCase())
+  const sessions = listUserLoginSessions(id, { includeRevoked })
+  const admin = getAuthUser(c)
+  return success(c, {
+    user_id: id,
+    username: row.username,
+    display_name: row.displayName || row.username,
+    items: sessions.map(item => toPublicLoginSession(item, {
+      currentSessionId: admin.id === id ? admin.sessionId : null,
+    })),
+  })
+})
+
+/** DELETE /users/:id/login-sessions/:sessionId — 强制退出某一设备 */
+app.delete('/:id/login-sessions/:sessionId', async (c) => {
+  const id = Number(c.req.param('id'))
+  const sessionId = String(c.req.param('sessionId') || '').trim()
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+  if (!sessionId) return badRequest(c, '缺少会话 id')
+
+  const admin = getAuthUser(c)
+  const revoked = revokeUserLoginSession({
+    sessionId,
+    userId: id,
+    revokedBy: admin.id,
+    reason: 'admin_force_logout',
+  })
+  if (!revoked) return notFound(c, '登录设备不存在')
+
+  logActivity(admin, {
+    action: 'user.force_logout_device',
+    summary: `强制退出用户 ${row.username} 的一台登录设备`,
+    resourceType: 'user',
+    resourceId: id,
+    metadata: { session_id: sessionId },
+  })
+  return success(c, {
+    user_id: id,
+    session: toPublicLoginSession(revoked),
+  })
+})
+
+/** POST /users/:id/impersonate — 管理员以该用户身份登录（便于排查功能） */
+app.post('/:id/impersonate', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id) || id <= 0) return badRequest(c, '无效用户')
+  const admin = getAuthUser(c)
+  if (admin.id === id) return badRequest(c, '已是当前登录账号')
+
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+  if (!row.isActive) return badRequest(c, '该账号已冻结，无法登录')
+  if (isMembershipExpired(row.membershipExpiresAt, row.role)) {
+    return badRequest(c, '该账号已到有效期，无法登录')
+  }
+
+  const clientIp = getClientIp(c)
+  const uaRaw = String(c.req.header('user-agent') || '').trim()
+  const ua = `admin-impersonate:${admin.username}${uaRaw ? ` | ${uaRaw}` : ''}`.slice(0, 512)
+  const session = createUserLoginSession({
+    userId: row.id,
+    ip: clientIp,
+    userAgent: ua,
+  })
+  const target = {
+    id: row.id,
+    username: row.username,
+    displayName: row.displayName || row.username,
+    role: (row.role === 'admin' ? 'admin' : row.role === 'partner' ? 'partner' : 'user') as 'admin' | 'user' | 'partner',
+  }
+  const token = await signUserToken(target, {
+    sessionId: session.id,
+    authEpoch: getUserAuthEpoch(row.id),
+  })
+
+  logActivity(admin, {
+    action: 'user.impersonate',
+    summary: `以用户 ${row.username} 身份登录`,
+    resourceType: 'user',
+    resourceId: id,
+    metadata: {
+      target_user_id: id,
+      target_username: row.username,
+      session_id: session.id,
+      ...(clientIp ? { client_ip: clientIp } : {}),
+    },
+  })
+
+  return success(c, {
+    token,
+    user: buildAuthUserPayload(row),
+    impersonated_by: {
+      id: admin.id,
+      username: admin.username,
+      display_name: admin.displayName,
+    },
+  })
+})
+
+/** POST /users/:id/login-sessions/revoke-all — 一键退出全部设备 */
+app.post('/:id/login-sessions/revoke-all', async (c) => {
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+
+  const admin = getAuthUser(c)
+  const result = revokeAllUserLoginSessions({
+    userId: id,
+    revokedBy: admin.id,
+    reason: 'admin_force_logout_all',
+  })
+  logActivity(admin, {
+    action: 'user.force_logout_all',
+    summary: `强制退出用户 ${row.username} 的全部登录设备（${result.revoked} 台）`,
+    resourceType: 'user',
+    resourceId: id,
+    metadata: { revoked: result.revoked, auth_epoch: result.authEpoch },
+  })
+  return success(c, {
+    user_id: id,
+    revoked: result.revoked,
+    auth_epoch: result.authEpoch,
+  })
 })
 
 export default app

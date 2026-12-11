@@ -7,6 +7,7 @@ import {
   BLOBDRAW_ENABLED_VIDEO_MODELS,
   BLOBDRAW_REF_LIMITS,
   BLOBDRAW_VIDEO_MODELS,
+  blobdrawAspectRatios,
   blobdrawDefaultResolution,
   blobdrawDurationSpec,
   blobdrawRefLimits,
@@ -86,20 +87,34 @@ export function listBlobdrawModelOptions() {
   return BLOBDRAW_ENABLED_VIDEO_MODELS.map((model) => {
     const limits = blobdrawRefLimits(model)
     const cost = resolveBlobdrawUserCreditCost(model)
+    const cost480 = resolveBlobdrawUserCreditCost(model, '480p')
+    const cost720 = resolveBlobdrawUserCreditCost(model, '720p')
+    const cost768 = resolveBlobdrawUserCreditCost(model, '768p')
+    const cost1080 = resolveBlobdrawUserCreditCost(model, '1080p')
     const spec = blobdrawDurationSpec(model)
     const resolutions = [...blobdrawResolutions(model)]
     const defaultRes = blobdrawDefaultResolution(model)
+    const priced = resolutions.map(res => ({
+      res,
+      cost: resolveBlobdrawUserCreditCost(model, res),
+    }))
+    const distinctPrices = new Set(priced.map(item => item.cost))
     const durationText = spec.options.length === 1
       ? `${spec.options[0]}s 固定`
       : `${spec.min}–${spec.max}s`
+    const priceText = distinctPrices.size > 1
+      ? `${priced.map(item => `${item.res} ${item.cost}`).join(' / ')} 积分/条`
+      : `${cost} 积分/条`
     return {
       id: model,
       label: blobdrawVideoModelLabel(model),
       credit_cost: cost,
-      credit_cost_480p: cost,
-      credit_cost_720p: cost,
-      credit_cost_768p: cost,
-      credit_cost_flat: cost,
+      credit_cost_480p: cost480,
+      credit_cost_720p: cost720,
+      credit_cost_768p: cost768,
+      credit_cost_1080p: cost1080,
+      credit_cost_flat: distinctPrices.size > 1 ? null : cost,
+      aspect_ratios: [...blobdrawAspectRatios(model)],
       credit_cost_matrix: buildBlobdrawCreditCostMatrix(model),
       duration_min: spec.min,
       duration_max: spec.max,
@@ -109,7 +124,7 @@ export function listBlobdrawModelOptions() {
       default_resolution: defaultRes,
       ref_limits: { ...limits },
       default_option: model === BLOBDRAW_DEFAULT_VIDEO_MODEL,
-      description: `${blobdrawVideoModelLabel(model)} · ${cost} 积分/条 · ${durationText} · ${defaultRes} · ${limits.images}图/${limits.videos}视频/${limits.audios}音频 · 原生过人脸`,
+      description: `${blobdrawVideoModelLabel(model)} · ${priceText} · ${durationText} · ${resolutions.join('/')} · ${limits.images}图/${limits.videos}视频/${limits.audios}音频 · 原生过人脸`,
     }
   })
 }

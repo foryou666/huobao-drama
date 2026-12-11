@@ -137,6 +137,33 @@
             </template>
           </p>
           <p v-if="prepared.mode_hint" class="dim remake-trim-hint">{{ prepared.mode_hint }}</p>
+          <div
+            v-if="preparedPipeline === 'mid_ref'"
+            class="remake-long-redirect remake-mid-hint"
+          >
+            <p>
+              原片约 {{ formatDuration(prepared.duration_sec) }} → 按
+              <strong>30 秒</strong>档位用 <strong>S 2.5 Flash</strong> 挂参直出
+              （可略加快语速、轻度压缩冗余；
+              <template v-if="Number(prepared.duration_sec) > 30">参考视频裁到前 30 秒；</template>
+              无需网页分段）。若要更完整分段拼片，可改用长视频复刻。
+            </p>
+            <button type="button" class="btn btn-sm" :disabled="busy" @click="switchToLongFromPrepared">
+              改用长视频复刻
+            </button>
+          </div>
+          <div
+            v-else-if="preparedPipeline === 'long_prompt'"
+            class="remake-long-redirect"
+          >
+            <p>
+              原片约 {{ formatDuration(prepared.duration_sec) }}，超过约 35 秒，挂参无法一次出完整片。
+              请改用「长视频复刻」（切镜分析 → 反推提示词 → 分段生成 → 拼接）。
+            </p>
+            <button type="button" class="btn btn-sm" :disabled="busy" @click="switchToLongFromPrepared">
+              改用长视频复刻出完整片
+            </button>
+          </div>
 
           <p class="remake-label">参考图 <span class="dim remake-label-hint">可多张：人物、产品、道具…</span></p>
           <div class="remake-chars">
@@ -171,6 +198,36 @@
             placeholder="例如：&#10;图1 替换视频里的女主&#10;图2 替换手中的产品&#10;台词改成：今天给大家介绍这款面霜…"
           />
 
+          <div class="remake-options">
+            <p class="remake-label">
+              出片确认
+              <span class="dim remake-label-hint">
+                跟随统一视频通道 ·
+                固定 S 2.5 Flash · 480p
+                · 480p
+              </span>
+            </p>
+            <p v-if="upstreamChannelLabel" class="dim remake-options-channel">当前通道：{{ upstreamChannelLabel }}</p>
+            <div class="remake-options-row">
+              <label class="remake-options-field">
+                <span>模型</span>
+                <select v-model="selectedModel" :disabled="busy || !modelOptions.length">
+                  <option v-for="m in modelOptions" :key="m.id" :value="m.id">
+                    {{ m.label }}{{ m.id === defaultModel ? '（默认）' : '' }}
+                  </option>
+                </select>
+              </label>
+              <label class="remake-options-field">
+                <span>分辨率</span>
+                <select v-model="selectedResolution" :disabled="busy || !resolutionOptions.length">
+                  <option v-for="r in resolutionOptions" :key="r" :value="r">
+                    {{ r }}{{ r === defaultResolution ? '（默认）' : '' }}
+                  </option>
+                </select>
+              </label>
+            </div>
+          </div>
+
           <div class="remake-actions">
             <button
               type="button"
@@ -178,7 +235,7 @@
               :disabled="!characterImages.length || busy"
               @click="onGenerate"
             >
-              {{ generating ? '生成中…' : '一键生成' }}
+              {{ generating ? '生成中…' : `确认生成 · ${selectedModelLabel} · ${selectedResolution}` }}
             </button>
             <button type="button" class="btn" :disabled="busy" @click="resetPrepared">重选视频</button>
           </div>
@@ -380,6 +437,48 @@ const longUploading = ref(false)
 const generating = ref(false)
 const generateError = ref('')
 const task = ref(null)
+const modelOptions = ref([])
+const resolutionsByModel = ref({})
+const defaultModel = ref('')
+const defaultResolution = ref('480p')
+const selectedModel = ref('')
+const selectedResolution = ref('480p')
+const upstreamChannelLabel = ref('')
+const resolutionOptions = computed(() => {
+  const map = resolutionsByModel.value || {}
+  const list = map[selectedModel.value] || map[defaultModel.value] || ['480p', '720p']
+  return Array.isArray(list) && list.length ? list : ['480p']
+})
+const selectedModelLabel = computed(() => {
+  const hit = modelOptions.value.find((m) => m.id === selectedModel.value)
+  return hit?.label || 'S 2.0 Fast'
+})
+const preparedPipeline = computed(() => {
+  const p = String(prepared.value?.pipeline || '').trim()
+  if (p === 'mid_ref' || p === 'long_prompt' || p === 'short_ref') return p
+  const dur = Number(prepared.value?.duration_sec) || 0
+  if (dur > 35.05) return 'long_prompt'
+  if (dur > 15.05) return 'mid_ref'
+  return 'mid_ref'
+})
+function pickDefaultModelForPipeline(pipeline) {
+  const list = modelOptions.value || []
+  if (pipeline === 'mid_ref') {
+    const flash = list.find((m) => /flash/i.test(m.label) || /flash/i.test(m.id))
+    if (flash) return flash.id
+    const v25 = list.find((m) => /2\.5/.test(m.label) || /2[_./]?5/.test(m.id))
+    if (v25) return v25.id
+  }
+  return defaultModel.value || list[0]?.id || ''
+}
+watch(selectedModel, () => {
+  const allowed = resolutionOptions.value
+  if (!allowed.includes(selectedResolution.value)) {
+    selectedResolution.value = allowed.includes(defaultResolution.value)
+      ? defaultResolution.value
+      : (allowed[0] || '480p')
+  }
+})
 const dragging = ref(false)
 const videoFileInput = ref(null)
 const feedScope = ref('all')
@@ -561,6 +660,19 @@ async function applyPrepared(data, opts = {}) {
   }
   prepared.value = data
   selectedSegmentIndex.value = 0
+  const pipeline = String(data?.pipeline || '').trim()
+    || (Number(data?.duration_sec) > 35.05 ? 'long_prompt'
+      : Number(data?.duration_sec) > 30.05 ? 'long_prompt' : 'mid_ref')
+  const midModel = pickDefaultModelForPipeline(pipeline)
+  if (midModel) {
+    selectedModel.value = midModel
+    const allowed = resolutionOptions.value
+    if (!allowed.includes(selectedResolution.value)) {
+      selectedResolution.value = allowed.includes(defaultResolution.value)
+        ? defaultResolution.value
+        : (allowed[0] || '480p')
+    }
+  }
   if (!opts.keepAssets) {
     characterImages.value = []
     userNote.value = ''
@@ -673,6 +785,30 @@ async function onLongPrepareLink() {
     await router.push(`/videos/repaint/${job.id}`)
   } catch (e) {
     prepareError.value = e?.message || '解析抖音链接失败'
+    toast.error(prepareError.value)
+  } finally {
+    longUploading.value = false
+  }
+}
+
+/** 一键复刻里已下载的长片 → 转长视频复刻，避免只出前 15 秒 */
+async function switchToLongFromPrepared() {
+  const src = String(prepared.value?.source_path || '').replace(/^\/+/, '')
+  if (!src.startsWith('static/')) {
+    toast.error('原片路径无效，请改用上方「长视频复刻」重新粘贴链接')
+    inputMode.value = 'long'
+    return
+  }
+  longUploading.value = true
+  prepareError.value = ''
+  try {
+    const job = await repaintAPI.createFromPath(src, prepared.value?.title || '长视频复刻')
+    const id = job?.id || job?.data?.id
+    if (!id) throw new Error('创建长视频任务失败')
+    toast.success('已转入长视频复刻，可出完整时长')
+    await router.push(`/videos/repaint/${id}`)
+  } catch (e) {
+    prepareError.value = e?.message || '转入长视频复刻失败'
     toast.error(prepareError.value)
   } finally {
     longUploading.value = false
@@ -799,12 +935,23 @@ async function onGenerate() {
   task.value = null
   generating.value = true
   try {
+    const sourceDur = Math.round(Number(prepared.value?.duration_sec) || 0)
+    const clipDur = Math.round(Number(seg.duration_sec) || 10)
+    const isFlashLike = /flash|2\.5|2_5/i.test(String(selectedModel.value || ''))
+    // Fast 裁到 15：需知情；Flash 裁到 30（略超原片）：后端 soft-trim，也可显式 allow
+    const needsTrimConfirm = sourceDur > clipDur + 0.5 && !(isFlashLike && clipDur >= 30 && sourceDur <= 35)
     const res = await viralRemakeAPI.generate({
       video_path: normalizePath(seg.path),
       image_paths: characterImages.value.map(img => normalizePath(img.path)),
       image_labels: characterImages.value.map(img => String(img.label || '').trim()),
       user_note: String(userNote.value || '').trim(),
-      duration_sec: Math.max(4, Math.min(30, Math.round(Number(seg.duration_sec) || 10))),
+      // 15s/30s 附近对齐档位；略长/略短都按档位出，靠语速与内容压缩适配
+      duration_sec: preparedPipeline.value === 'mid_ref'
+        ? 30
+        : Math.max(4, Math.min(15, Number(prepared.value?.duration_sec) >= 10 ? 15 : clipDur)),
+      model: selectedModel.value || defaultModel.value || undefined,
+      resolution: selectedResolution.value || defaultResolution.value || undefined,
+      allow_trim: needsTrimConfirm || undefined,
     })
     const data = res?.data || res
     if (!data?.id) throw new Error('提交失败')
@@ -849,7 +996,25 @@ async function copyPackDouyin() {
   }
 }
 
+async function loadUpstreamMeta() {
+  try {
+    const res = await viralRemakeAPI.meta()
+    const data = res?.data || res || {}
+    const upstream = data.upstream || {}
+    modelOptions.value = Array.isArray(upstream.models) ? upstream.models : []
+    resolutionsByModel.value = upstream.resolutions_by_model || {}
+    defaultModel.value = String(upstream.default_model || data.default_model || '')
+    defaultResolution.value = String(upstream.default_resolution || data.default_resolution || '480p')
+    selectedModel.value = defaultModel.value || modelOptions.value[0]?.id || ''
+    selectedResolution.value = defaultResolution.value || '480p'
+    upstreamChannelLabel.value = String(upstream.channel_label || '')
+  } catch {
+    /* 无 meta 时仍可用默认文案 */
+  }
+}
+
 onMounted(() => {
+  void loadUpstreamMeta()
   void loadFeed()
   const packId = String(route.query.pack || '').trim()
   if (packId) void loadCoursePack(packId)
@@ -1075,6 +1240,11 @@ html[data-theme="light"] .remake-tab.active {
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--accent);
+}
+.remake-mute-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .remake-compare {
   display: grid;
@@ -1395,6 +1565,59 @@ html[data-theme="light"] .remake-tab.active {
   padding: 10px 12px;
   font-size: 13px;
   line-height: 1.5;
+}
+.remake-long-redirect {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warning, #c47d0e) 35%, var(--border));
+  background: color-mix(in srgb, var(--warning, #c47d0e) 10%, var(--bg-1));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.remake-long-redirect p {
+  margin: 0;
+  flex: 1;
+  min-width: 200px;
+  font-size: 13px;
+  color: var(--text-1);
+  line-height: 1.45;
+}
+.remake-options {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-1);
+}
+.remake-options-channel {
+  margin: 0 0 10px;
+  font-size: 12px;
+}
+.remake-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.remake-options-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-1);
+}
+.remake-options-field select {
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-0);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
 }
 .remake-result { margin-top: 18px; }
 .remake-error {

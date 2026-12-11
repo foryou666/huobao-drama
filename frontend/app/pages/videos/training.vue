@@ -218,12 +218,12 @@ import { toast } from 'vue-sonner'
 import { copyText } from '~/utils/copy-text.js'
 import { videoAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { formatRefLimitsHint, TRAINING_REF_LIMITS } from '~/constants/video-channels.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import {
   buildVideoLedgerCacheKey,
   restoreVideoLedgerCache,
@@ -329,9 +329,13 @@ function sessionOptionLabel(session) {
 }
 
 function modelLabel(modelId) {
-  const label = displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^doubao-/, '豆包 ').replace(/-/g, ' ')
-  return toSeedanceDisplayLabel(label)
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  const legacy = fromApi
+    ? ''
+    : (/^doubao-/i.test(String(modelId || ''))
+      ? String(modelId).replace(/^doubao-/i, '豆包 ').replace(/-/g, ' ')
+      : '')
+  return publicVideoModelLabel(modelId, fromApi || legacy)
 }
 
 function statsForTab(id) {
@@ -370,7 +374,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

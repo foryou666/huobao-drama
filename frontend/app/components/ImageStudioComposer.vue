@@ -327,6 +327,7 @@ import {
   STUDIO_IMAGE_MODEL_OPTIONS,
   studioImageModelLabel,
   isDream50ProStudioModel,
+  isSeedream55StudioModel,
 } from '~/utils/studio-image-model-preference.js'
 import {
   aspectOptionsForModel,
@@ -386,6 +387,11 @@ function applyModelMeta(modelId) {
       label: item.label || String(item.id || '').toUpperCase(),
       credit_cost: item.credit_cost,
     }))
+  } else if (isSeedream55StudioModel(modelId)) {
+    resolutionOptions.value = [
+      { id: '1.5k', label: '标清 1.5K', credit_cost: 1 },
+      { id: '2k', label: '高清 2K', credit_cost: 1 },
+    ]
   } else if (isDream50ProStudioModel(modelId)) {
     resolutionOptions.value = ['1k', '2k', '4k'].map(id => ({
       id,
@@ -401,7 +407,7 @@ function applyModelMeta(modelId) {
   }
   const allowed = new Set(resolutionOptions.value.map(item => item.id))
   const preferred = meta?.default_resolution
-    || (isDream50ProStudioModel(modelId) ? '2k' : selectedResolution.value)
+    || (isSeedream55StudioModel(modelId) ? '1.5k' : (isDream50ProStudioModel(modelId) ? '2k' : selectedResolution.value))
   if (!allowed.has(selectedResolution.value)) {
     selectedResolution.value = allowed.has(preferred)
       ? preferred
@@ -410,7 +416,7 @@ function applyModelMeta(modelId) {
 
   const nextQuantities = Array.isArray(meta?.quantities) && meta.quantities.length
     ? meta.quantities.map(n => Number(n)).filter(n => n >= 1)
-    : (isDream50ProStudioModel(modelId) ? [1, 2, 3, 4] : [1])
+    : ((isDream50ProStudioModel(modelId) || isSeedream55StudioModel(modelId)) ? [1, 2, 3, 4] : [1])
   quantityOptions.value = nextQuantities
   if (!nextQuantities.includes(selectedQuantity.value)) {
     selectedQuantity.value = Number(meta?.default_quantity) || nextQuantities[0] || 1
@@ -450,7 +456,7 @@ function selectQuantity(n) {
 }
 
 function modelSupportsReference(model) {
-  return /gpt-image|chatgpt-image|^image-2|dream5\.0|qwen-image/i.test(String(model || ''))
+  return /gpt-image|chatgpt-image|^image-2|^image2\.[56]$|dream5\.0|seedream-5\.5|qwen-image|minimax-h3-image/i.test(String(model || ''))
 }
 
 function isModelDisabled(modelId) {
@@ -461,7 +467,8 @@ function isModelDisabled(modelId) {
 
 function modelDisabledHint(modelId) {
   if (!isModelDisabled(modelId)) return ''
-  if (isDream50ProStudioModel(modelId)) return '即梦通道4 Session 未配置'
+  if (isDream50ProStudioModel(modelId) || String(modelId || '') === 'seedream-5.5') return '即梦通道4 Session 未配置'
+  if (String(modelId || '') === 'image-2.6-sunburst' || String(modelId || '') === 'image2.5') return '灵鹿 API Key 未配置'
   return '当前不可用'
 }
 
@@ -1014,7 +1021,7 @@ function submit() {
     resolution: selectedResolution.value || STUDIO_IMAGE_RESOLUTION_DEFAULT,
     drama_id: dramaId.value ? Number(dramaId.value) : undefined,
   }
-  if (isDream50ProStudioModel(payload.model) && selectedQuantity.value > 1) {
+  if ((isDream50ProStudioModel(payload.model) || isSeedream55StudioModel(payload.model)) && selectedQuantity.value > 1) {
     payload.quantity = selectedQuantity.value
   }
   setLastStudioImageAspectRatio(aspectRatio.value)
@@ -1390,7 +1397,7 @@ defineExpose({
 }
 
 .composer-option { display: inline-flex; align-items: center; gap: 6px; }
-.composer-option-label { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.composer-option-label { font-size: 12px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
 .composer-select {
   min-width: 120px;
   padding: 5px 8px;

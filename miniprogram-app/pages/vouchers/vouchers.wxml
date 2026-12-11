@@ -1,0 +1,28 @@
+<view class="container">
+  <view class="hero small-hero">
+    <text class="hero-title">{{vouchers}} 张出片券</text>
+    <text class="hero-sub">一张券生成一条 25 秒回忆短片；生成失败自动退券</text>
+  </view>
+
+  <view class="notice">这是独立产品自己的用户和收费，不共用影光工场的积分。真机上线前需接入微信小程序支付。</view>
+
+  <text class="section-title">选择券包</text>
+  <view wx:for="{{packages}}" wx:key="id" class="card package-card {{item.id === 'single' ? 'first' : ''}}">
+    <view class="row between">
+      <view>
+        <text class="card-title">{{item.name}}</text>
+        <text class="muted">{{item.vouchers}} 张券 · {{item.note}}</text>
+      </view>
+      <view class="price">
+        <text class="price-unit">¥</text>
+        <text class="price-num">{{item.id === 'single' ? item.firstPrice : item.price}}</text>
+      </view>
+    </view>
+    <button class="btn-primary buy-btn" bindtap="onBuy" data-id="{{item.id}}">购买</button>
+  </view>
+
+  <view class="card">
+    <text class="card-title">给爸妈买，更合适</text>
+    <text class="muted">选「一部回忆录」12 张券，可以陪他们一段一段讲完。购买后可直接填爸妈的名字和口音。</text>
+  </view>
+</view>

@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, like, sql } from 'drizzle-orm'
 import sharp from 'sharp'
 import { db, schema } from '../db/index.js'
 import { getAuthUser, requireAdmin, type AuthVariables } from '../middleware/auth.js'
 import { badRequest, forbidden, notFound, now, success } from '../utils/response.js'
+import { isOssConfigured, signOssObjectKey } from '../utils/oss-upload.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { resolveDisplayMediaUrl } from '../utils/media-display-url.js'
 import { orderEarningsCents } from '../services/order-hall-ledger.js'
@@ -34,6 +35,11 @@ import {
 } from '../data/distribution-catalog.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
+
+app.use('*', async (c, next) => {
+  if (getAuthUser(c).role !== 'admin') return forbidden(c, '暂无权限，请联系对接商务开通。')
+  await next()
+})
 
 type CoverMap = { portrait_23?: string; portrait_710?: string; landscape_169?: string }
 type ProofMap = { edit: string[]; ai: string[]; script: string[]; license: string[] }
@@ -469,18 +475,37 @@ app.get('/titles', (c) => {
   return success(c, {
     items: rows.map((row) => {
       const full = presentTitle(row)
+      const episodes = full.episodes
+      const copyrightStatus = episodes.some((item) => item.copyright_status === 'issue')
+        ? 'issue'
+        : episodes.length && episodes.every((item) => item.copyright_status === 'clear')
+          ? 'clear'
+          : 'pending'
+      const filmStatus = !episodes.length
+        ? 'empty'
+        : episodes.some((item) => item.status === 'rejected')
+          ? 'rejected'
+          : episodes.every((item) => item.status === 'approved')
+            ? 'approved'
+            : 'uploaded'
       return {
         id: full.id,
         code: full.code,
         title: full.title,
+        audience: full.audience,
+        categories: full.categories,
         status: full.status,
         reject_reason: full.reject_reason,
         total_episodes: full.total_episodes,
         counts: full.counts,
         platforms: full.platforms,
         platform_status: full.platform_status,
+        film_status: filmStatus,
+        copyright_status: copyrightStatus,
+        terms_accepted_at: full.terms_accepted_at,
         updated_at: full.updated_at,
         submitted_at: full.submitted_at,
+        created_at: full.created_at,
         cover_url: full.covers.portrait_23.url || full.covers.landscape_169.url,
       }
     }),
@@ -979,5 +1004,541 @@ app.patch('/admin/withdrawals/:id', requireAdmin, async (c) => {
   }).where(eq(schema.distributionWithdrawals.id, id)).run()
   return success(c, { id, status })
 })
+
+const REVIEW_STATUSES = new Set(['submitted', 'reviewing', 'approved', 'rejected'])
+const IP_SOURCES = new Set(['番茄', '七猫', '知乎', '黑岩', '阅文', '其他'])
+const CHANNEL_ACCOUNT_PLATFORMS = new Set(['douyin', 'hongguo', 'channels', 'tiktok'])
+
+function clipText(raw: unknown, max: number) {
+  return String(raw || '').trim().slice(0, max)
+}
+
+function userBrief(userId: number) {
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  if (!row) return { id: userId, display_name: `用户${userId}` }
+  return { id: row.id, display_name: row.displayName || row.username }
+}
+
+function parseOwnerCode(raw: unknown) {
+  const matched = /^DR(\d+)$/i.exec(String(raw || '').trim())
+  if (!matched) return 0
+  return Number(matched[1])
+}
+
+app.get('/team', (c) => {
+  const user = getAuthUser(c)
+  const members = db.select().from(schema.distributionTeamMembers)
+    .where(eq(schema.distributionTeamMembers.ownerUserId, user.id))
+    .orderBy(desc(schema.distributionTeamMembers.id))
+    .all()
+  const joined = db.select().from(schema.distributionTeamMembers)
+    .where(eq(schema.distributionTeamMembers.memberUserId, user.id))
+    .orderBy(desc(schema.distributionTeamMembers.id))
+    .all()
+  return success(c, {
+    code: partnerCode(user.id),
+    members: members.map((row) => ({ ...userBrief(row.memberUserId), joined_at: row.createdAt })),
+    joined: joined.map((row) => ({ ...userBrief(row.ownerUserId), joined_at: row.createdAt })),
+  })
+})
+
+app.post('/team/join', async (c) => {
+  const user = getAuthUser(c)
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const ownerId = parseOwnerCode(body.code)
+  if (!ownerId) return badRequest(c, '团长编号不正确，格式是 DR 加数字')
+  if (ownerId === user.id) return badRequest(c, '不能加入自己的团')
+  const [owner] = db.select().from(schema.users).where(eq(schema.users.id, ownerId)).all()
+  if (!owner) return badRequest(c, '这个团长编号不存在')
+  const [existing] = db.select().from(schema.distributionTeamMembers).where(and(
+    eq(schema.distributionTeamMembers.ownerUserId, ownerId),
+    eq(schema.distributionTeamMembers.memberUserId, user.id),
+  )).all()
+  if (existing) return success(c, { joined: true })
+  db.insert(schema.distributionTeamMembers).values({
+    ownerUserId: ownerId,
+    memberUserId: user.id,
+    createdAt: now(),
+  }).run()
+  return success(c, { joined: true })
+})
+
+app.get('/channel-accounts', (c) => {
+  const user = getAuthUser(c)
+  const rows = db.select().from(schema.distributionChannelAccounts)
+    .where(eq(schema.distributionChannelAccounts.userId, user.id))
+    .orderBy(desc(schema.distributionChannelAccounts.id))
+    .all()
+  return success(c, {
+    items: rows.map((row) => ({
+      id: row.id,
+      platform: row.platform,
+      account_name: row.accountName,
+      account_uid: row.accountUid,
+      created_at: row.createdAt,
+    })),
+  })
+})
+
+app.post('/channel-accounts', async (c) => {
+  const user = getAuthUser(c)
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const platform = String(body.platform || '')
+  if (!CHANNEL_ACCOUNT_PLATFORMS.has(platform)) return badRequest(c, '请选择抖音、红果、视频号或 TikTok')
+  const accountName = clipText(body.account_name, 40)
+  if (!accountName) return badRequest(c, '请填写账号名称')
+  const count = db.select().from(schema.distributionChannelAccounts)
+    .where(eq(schema.distributionChannelAccounts.userId, user.id)).all().length
+  if (count >= 20) return badRequest(c, '最多保存 20 个发布账号')
+  const inserted = db.insert(schema.distributionChannelAccounts).values({
+    userId: user.id,
+    platform,
+    accountName,
+    accountUid: clipText(body.account_uid, 64),
+    createdAt: now(),
+  }).run()
+  return success(c, { id: Number(inserted.lastInsertRowid) })
+})
+
+app.delete('/channel-accounts/:id', (c) => {
+  const user = getAuthUser(c)
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.distributionChannelAccounts)
+    .where(eq(schema.distributionChannelAccounts.id, id)).all()
+  if (!row || row.userId !== user.id) return notFound(c, '账号不存在')
+  db.delete(schema.distributionChannelAccounts).where(eq(schema.distributionChannelAccounts.id, id)).run()
+  return success(c, { deleted: true })
+})
+
+app.get('/activities', (c) => {
+  const user = getAuthUser(c)
+  const rows = db.select().from(schema.distributionActivities)
+    .orderBy(desc(schema.distributionActivities.id)).all()
+  const mine = db.select().from(schema.distributionActivitySignups)
+    .where(eq(schema.distributionActivitySignups.userId, user.id)).all()
+  const signed = new Set(mine.map((row) => row.activityId))
+  const visible = user.role === 'admin' ? rows : rows.filter((row) => row.status === 'open' || signed.has(row.id))
+  return success(c, {
+    items: visible.map((row) => ({
+      id: row.id,
+      title: row.title,
+      summary: row.summary,
+      starts_on: row.startsOn || '',
+      ends_on: row.endsOn || '',
+      status: row.status,
+      signed: signed.has(row.id),
+    })),
+  })
+})
+
+app.post('/admin/activities', requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const title = clipText(body.title, 40)
+  if (!title) return badRequest(c, '请填写活动名称')
+  const inserted = db.insert(schema.distributionActivities).values({
+    title,
+    summary: clipText(body.summary, 300),
+    startsOn: clipText(body.starts_on, 10),
+    endsOn: clipText(body.ends_on, 10),
+    status: body.status === 'closed' ? 'closed' : 'open',
+    createdAt: now(),
+  }).run()
+  return success(c, { id: Number(inserted.lastInsertRowid) })
+})
+
+app.post('/activities/:id/signup', async (c) => {
+  const user = getAuthUser(c)
+  const activityId = Number(c.req.param('id'))
+  const [activity] = db.select().from(schema.distributionActivities)
+    .where(eq(schema.distributionActivities.id, activityId)).all()
+  if (!activity || activity.status !== 'open') return badRequest(c, '这个活动现在不开放报名')
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const titleId = Number(body.title_id || 0)
+  if (titleId) {
+    const title = loadTitle(titleId)
+    if (!title || title.userId !== user.id) return badRequest(c, '请选择自己的剧目')
+  }
+  const [existing] = db.select().from(schema.distributionActivitySignups).where(and(
+    eq(schema.distributionActivitySignups.activityId, activityId),
+    eq(schema.distributionActivitySignups.userId, user.id),
+  )).all()
+  if (existing) return success(c, { signed: true })
+  db.insert(schema.distributionActivitySignups).values({
+    activityId,
+    userId: user.id,
+    titleId: titleId || null,
+    note: clipText(body.note, 200),
+    status: 'submitted',
+    createdAt: now(),
+  }).run()
+  return success(c, { signed: true })
+})
+
+function monthStamp(monthsAgo: number) {
+  const date = new Date()
+  date.setDate(1)
+  date.setMonth(date.getMonth() - monthsAgo)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+function boundPair(raw: string) {
+  const [left = '', right = ''] = String(raw || '').split('_')
+  const lo = left ? Number(left) : undefined
+  const hi = right ? Number(right) : undefined
+  return {
+    lo: lo != null && Number.isFinite(lo) ? lo : undefined,
+    hi: hi != null && Number.isFinite(hi) ? hi : undefined,
+  }
+}
+
+function coverUrl(objectKey: string) {
+  const key = String(objectKey || '').trim()
+  if (!key || !isOssConfigured()) return ''
+  try { return signOssObjectKey(key) } catch { return '' }
+}
+
+function safeChapterHtml(raw: string) {
+  return String(raw || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+}
+
+function presentCatalogItem(row: typeof schema.distributionIpCatalog.$inferSelect) {
+  return {
+    ip_id: row.ipId,
+    ip_book_id: row.ipBookId,
+    ip_name: row.ipName,
+    author_name: row.authorName,
+    book_desc: row.bookDesc,
+    book_score: row.bookScore,
+    category_list: row.categoryList,
+    categories: row.categoryList.split(',').map((item) => item.trim()).filter(Boolean),
+    creation_status: row.creationStatus,
+    gender: row.gender,
+    ip_source: row.ipSource,
+    ip_tier_level: row.ipTierLevel,
+    word_num: row.wordNum,
+    read_count: row.readCount,
+    selected_count: row.selectedCount,
+    shelved_count: row.shelvedCount,
+    young_rate: row.youngRate,
+    middle_rate: row.middleRate,
+    old_rate: row.oldRate,
+    novel_source: row.novelSource,
+    thumb_url: coverUrl(row.coverOssKey),
+    first_online_month: row.firstOnlineMonth,
+    has_chapters: row.chaptersJson && row.chaptersJson !== '[]',
+  }
+}
+
+app.get('/admin/ip-catalog', requireAdmin, (c) => {
+  const q = c.req.query()
+  const page = Math.max(1, Math.floor(Number(q.page || 1)) || 1)
+  const pageSize = Math.min(50, Math.max(1, Math.floor(Number(q.page_size || 12)) || 12))
+  const filters = []
+  const keyword = String(q.q || '').trim().slice(0, 80).replace(/[%_]/g, '')
+  const field = String(q.field || 'book_name')
+  if (keyword && field === 'author_name') filters.push(like(schema.distributionIpCatalog.authorName, `%${keyword}%`))
+  else if (keyword && field === 'book_id') filters.push(eq(schema.distributionIpCatalog.ipBookId, keyword))
+  else if (keyword) filters.push(like(schema.distributionIpCatalog.ipName, `%${keyword}%`))
+
+  const ipSource = String(q.ip_source || '')
+  if (/^[1-9]$/.test(ipSource)) filters.push(eq(schema.distributionIpCatalog.ipSource, Number(ipSource)))
+  const gender = String(q.gender || '')
+  if (/^[012]$/.test(gender)) filters.push(eq(schema.distributionIpCatalog.gender, Number(gender)))
+  const creation = String(q.creation_status || '')
+  if (creation === '0' || creation === '1') filters.push(eq(schema.distributionIpCatalog.creationStatus, Number(creation)))
+  const category = String(q.category || '').trim().slice(0, 40).replace(/[%_,]/g, '')
+  if (category) {
+    filters.push(sql`(',' || ${schema.distributionIpCatalog.categoryList} || ',') LIKE ${`%,${category},%`}`)
+  }
+
+  const shelf = String(q.shelf || '')
+  if (shelf === '1m') filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} > ${monthStamp(1)}`)
+  else if (shelf === '1-3m') {
+    filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} > ${monthStamp(3)}`)
+    filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} < ${monthStamp(1)}`)
+  } else if (shelf === '3-6m') {
+    filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} > ${monthStamp(6)}`)
+    filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} < ${monthStamp(3)}`)
+  } else if (shelf === '6m+') filters.push(sql`${schema.distributionIpCatalog.firstOnlineMonth} < ${monthStamp(6)}`)
+
+  const shelved = String(q.shelved || '')
+  if (shelved === '0') filters.push(sql`${schema.distributionIpCatalog.shelvedCount} < 1`)
+  else if (shelved === '1-2') {
+    filters.push(sql`${schema.distributionIpCatalog.shelvedCount} > 0`)
+    filters.push(sql`${schema.distributionIpCatalog.shelvedCount} < 3`)
+  } else if (shelved === '3-5') {
+    filters.push(sql`${schema.distributionIpCatalog.shelvedCount} > 2`)
+    filters.push(sql`${schema.distributionIpCatalog.shelvedCount} < 6`)
+  } else if (shelved === '5+') filters.push(sql`${schema.distributionIpCatalog.shelvedCount} > 5`)
+
+  const words = boundPair(String(q.words || ''))
+  if (words.lo != null) filters.push(sql`${schema.distributionIpCatalog.wordNum} > ${words.lo - 1}`)
+  if (words.hi != null) filters.push(sql`${schema.distributionIpCatalog.wordNum} < ${words.hi}`)
+  const score = boundPair(String(q.score || ''))
+  if (score.lo != null) filters.push(sql`CAST(${schema.distributionIpCatalog.bookScore} AS REAL) > ${score.lo - 0.0001}`)
+  if (score.hi != null) filters.push(sql`CAST(${schema.distributionIpCatalog.bookScore} AS REAL) < ${score.hi}`)
+  const readers = boundPair(String(q.readers || ''))
+  if (readers.lo != null) filters.push(sql`${schema.distributionIpCatalog.readCount} > ${readers.lo - 1}`)
+  if (readers.hi != null) filters.push(sql`${schema.distributionIpCatalog.readCount} < ${readers.hi}`)
+
+  const where = filters.length ? and(...filters) : undefined
+  const [countRow] = db.select({ n: sql<number>`count(*)` }).from(schema.distributionIpCatalog).where(where).all()
+  const [coverReady] = db.select({ n: sql<number>`count(*)` }).from(schema.distributionIpCatalog)
+    .where(sql`${schema.distributionIpCatalog.coverOssKey} != ''`).all()
+  const [chapterReady] = db.select({ n: sql<number>`count(distinct ip_id)` }).from(schema.distributionIpChapters).all()
+  const rows = db.select().from(schema.distributionIpCatalog)
+    .where(where)
+    .orderBy(asc(schema.distributionIpCatalog.sortIndex))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize)
+    .all()
+  const metaRows = db.select().from(schema.distributionIpCatalogMeta).all()
+  const meta = Object.fromEntries(metaRows.map((row) => [row.key, row.value]))
+  let categories: Array<{ category_id: number; name: string }> = []
+  try { categories = JSON.parse(meta.categories || '[]') } catch { categories = [] }
+  const hiddenCategories = new Set(['双男主', '动漫衍生', '双女主', '女频衍生', '男频衍生'])
+  categories = categories.filter((item) => item?.name && !hiddenCategories.has(String(item.name).trim()))
+  return success(c, {
+    items: rows.map(presentCatalogItem),
+    total: Number(countRow?.n || 0),
+    page,
+    page_size: pageSize,
+    synced_at: meta.synced_at || '',
+    categories,
+    cover_ready: Number(coverReady?.n || 0),
+    chapter_ready: Number(chapterReady?.n || 0),
+  })
+})
+
+app.get('/admin/ip-catalog/:ipId', requireAdmin, (c) => {
+  const ipId = String(c.req.param('ipId') || '').trim()
+  const [row] = db.select().from(schema.distributionIpCatalog)
+    .where(eq(schema.distributionIpCatalog.ipId, ipId)).all()
+  if (!row) return notFound(c, '这本书不在本地库里')
+  const chapters = db.select().from(schema.distributionIpChapters)
+    .where(eq(schema.distributionIpChapters.ipId, ipId)).all()
+  return success(c, {
+    ...presentCatalogItem(row),
+    chapters: chapters.map((chapter) => ({
+      id: chapter.chapterId,
+      title: chapter.title,
+      content: safeChapterHtml(chapter.content),
+    })),
+  })
+})
+
+app.get('/ip-applies', (c) => {
+  const user = getAuthUser(c)
+  const rows = db.select().from(schema.distributionIpApplies)
+    .where(eq(schema.distributionIpApplies.userId, user.id))
+    .orderBy(desc(schema.distributionIpApplies.id)).all()
+  return success(c, { items: rows.map(presentIpApply) })
+})
+
+app.post('/ip-applies', async (c) => {
+  const user = getAuthUser(c)
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const bookName = clipText(body.book_name, 40)
+  const source = clipText(body.source, 10)
+  if (!bookName) return badRequest(c, '请填写书名')
+  if (!IP_SOURCES.has(source)) return badRequest(c, '请选择版权来源')
+  const ts = now()
+  const inserted = db.insert(schema.distributionIpApplies).values({
+    userId: user.id,
+    bookName,
+    source,
+    note: clipText(body.note, 300),
+    status: 'submitted',
+    reviewNote: '',
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  return success(c, { id: Number(inserted.lastInsertRowid) })
+})
+
+app.get('/admin/ip-applies', requireAdmin, (c) => {
+  const rows = db.select().from(schema.distributionIpApplies)
+    .orderBy(desc(schema.distributionIpApplies.id)).all()
+  return success(c, {
+    items: rows.map((row) => ({ ...presentIpApply(row), user: userBrief(row.userId) })),
+  })
+})
+
+app.patch('/admin/ip-applies/:id', requireAdmin, async (c) => {
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.distributionIpApplies).where(eq(schema.distributionIpApplies.id, id)).all()
+  if (!row) return notFound(c, '申请不存在')
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const status = String(body.status || '')
+  if (!REVIEW_STATUSES.has(status)) return badRequest(c, '状态不正确')
+  db.update(schema.distributionIpApplies).set({
+    status,
+    reviewNote: clipText(body.review_note, 200),
+    updatedAt: now(),
+  }).where(eq(schema.distributionIpApplies.id, id)).run()
+  return success(c, { id, status })
+})
+
+app.get('/collects', (c) => {
+  const user = getAuthUser(c)
+  const rows = db.select().from(schema.distributionCollects)
+    .where(eq(schema.distributionCollects.userId, user.id))
+    .orderBy(desc(schema.distributionCollects.id)).all()
+  return success(c, { items: rows.map(presentCollect) })
+})
+
+app.post('/collects', async (c) => {
+  const user = getAuthUser(c)
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const title = clipText(body.title, 40)
+  if (!title) return badRequest(c, '请填写剧名')
+  const episodes = Math.floor(Number(body.episodes || 1))
+  if (!Number.isFinite(episodes) || episodes < 1 || episodes > 200) return badRequest(c, '集数要在 1 到 200 之间')
+  const ts = now()
+  const inserted = db.insert(schema.distributionCollects).values({
+    userId: user.id,
+    title,
+    language: clipText(body.language, 20),
+    episodes,
+    link: clipText(body.link, 300),
+    note: clipText(body.note, 300),
+    status: 'submitted',
+    reviewNote: '',
+    createdAt: ts,
+    updatedAt: ts,
+  }).run()
+  return success(c, { id: Number(inserted.lastInsertRowid) })
+})
+
+app.get('/admin/collects', requireAdmin, (c) => {
+  const rows = db.select().from(schema.distributionCollects)
+    .orderBy(desc(schema.distributionCollects.id)).all()
+  return success(c, {
+    items: rows.map((row) => ({ ...presentCollect(row), user: userBrief(row.userId) })),
+  })
+})
+
+app.patch('/admin/collects/:id', requireAdmin, async (c) => {
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.distributionCollects).where(eq(schema.distributionCollects.id, id)).all()
+  if (!row) return notFound(c, '收集记录不存在')
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const status = String(body.status || '')
+  if (!REVIEW_STATUSES.has(status)) return badRequest(c, '状态不正确')
+  db.update(schema.distributionCollects).set({
+    status,
+    reviewNote: clipText(body.review_note, 200),
+    updatedAt: now(),
+  }).where(eq(schema.distributionCollects.id, id)).run()
+  return success(c, { id, status })
+})
+
+app.get('/stats', (c) => {
+  const user = getAuthUser(c)
+  const platformId = String(c.req.query('platform_id') || '')
+  const rows = db.select().from(schema.distributionPlayStats)
+    .where(eq(schema.distributionPlayStats.userId, user.id))
+    .orderBy(desc(schema.distributionPlayStats.statDate), desc(schema.distributionPlayStats.id))
+    .all()
+    .filter((row) => !platformId || row.platformId === platformId)
+  return success(c, { items: rows.map(presentStat) })
+})
+
+app.get('/admin/stats', requireAdmin, (c) => {
+  const platformId = String(c.req.query('platform_id') || '')
+  const rows = db.select().from(schema.distributionPlayStats)
+    .orderBy(desc(schema.distributionPlayStats.statDate), desc(schema.distributionPlayStats.id))
+    .all()
+    .filter((row) => !platformId || row.platformId === platformId)
+  return success(c, {
+    items: rows.map((row) => ({ ...presentStat(row), user: userBrief(row.userId) })),
+  })
+})
+
+app.post('/admin/stats', requireAdmin, async (c) => {
+  const body = await c.req.json().catch(() => ({})) as Record<string, unknown>
+  const title = loadTitle(Number(body.title_id))
+  if (!title) return badRequest(c, '剧目不存在')
+  const platformId = String(body.platform_id || '')
+  if (!platformById(platformId)) return badRequest(c, '平台不正确')
+  const statDate = clipText(body.stat_date, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(statDate)) return badRequest(c, '日期格式用 YYYY-MM-DD')
+  const playCount = Math.max(0, Math.floor(Number(body.play_count || 0)))
+  const revenueCents = Math.max(0, Math.round(Number(body.revenue_yuan || 0) * 100))
+  const inserted = db.insert(schema.distributionPlayStats).values({
+    userId: title.userId,
+    titleId: title.id,
+    platformId,
+    statDate,
+    playCount,
+    revenueCents,
+    note: clipText(body.note, 200),
+    createdAt: now(),
+  }).run()
+  return success(c, { id: Number(inserted.lastInsertRowid) })
+})
+
+app.get('/notices', (c) => {
+  const user = getAuthUser(c)
+  const rows = db.select().from(schema.distributionRevenues)
+    .where(eq(schema.distributionRevenues.userId, user.id))
+    .orderBy(desc(schema.distributionRevenues.month)).all()
+  const months = new Map<string, { month: string; gross_cents: number; creator_cents: number; count: number }>()
+  for (const row of rows) {
+    const current = months.get(row.month) || { month: row.month, gross_cents: 0, creator_cents: 0, count: 0 }
+    current.gross_cents += row.grossCents
+    current.creator_cents += row.creatorCents
+    current.count += 1
+    months.set(row.month, current)
+  }
+  return success(c, { items: [...months.values()] })
+})
+
+function presentIpApply(row: typeof schema.distributionIpApplies.$inferSelect) {
+  return {
+    id: row.id,
+    book_name: row.bookName,
+    source: row.source,
+    note: row.note || '',
+    status: row.status,
+    review_note: row.reviewNote || '',
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+function presentCollect(row: typeof schema.distributionCollects.$inferSelect) {
+  return {
+    id: row.id,
+    title: row.title,
+    language: row.language,
+    episodes: row.episodes,
+    link: row.link || '',
+    note: row.note || '',
+    status: row.status,
+    review_note: row.reviewNote || '',
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  }
+}
+
+function presentStat(row: typeof schema.distributionPlayStats.$inferSelect) {
+  const title = loadTitle(row.titleId)
+  const platform = platformById(row.platformId)
+  return {
+    id: row.id,
+    title_id: row.titleId,
+    title_name: title?.title || `剧目${row.titleId}`,
+    platform_id: row.platformId,
+    platform_name: platform?.name || row.platformId,
+    stat_date: row.statDate,
+    play_count: row.playCount,
+    revenue_cents: row.revenueCents,
+    note: row.note || '',
+  }
+}
 
 export default app

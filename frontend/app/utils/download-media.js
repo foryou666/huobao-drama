@@ -37,7 +37,23 @@ function resolveDownloadStaticPath(raw) {
   return ''
 }
 
-/** 与播放器相同的可播放地址（常为 OSS，已缓存则秒下） */
+function isTrustedDownloadRemoteUrl(url) {
+  if (!/^https?:\/\//i.test(url)) return false
+  try {
+    const u = new URL(url)
+    if (u.searchParams.has('OSSAccessKeyId')) return true
+    const host = String(u.hostname || '').toLowerCase()
+    if (typeof location !== 'undefined' && host === String(location.hostname || '').toLowerCase()) return true
+    if (/aliyuncs\.com$/i.test(host)) return true
+    if (/oss-cn-/i.test(host)) return true
+    if (/maihuamei\.com$/i.test(host)) return true
+    return false
+  } catch {
+    return false
+  }
+}
+
+/** 与播放器相同的可播放地址（常为 OSS，已缓存则秒下）；禁止上游临时链 */
 export function mediaItemPlayableUrl(item, rawUrl) {
   const local = normalizeMediaPath(item?.local_path || item?.localPath || '')
   const candidates = [
@@ -47,13 +63,16 @@ export function mediaItemPlayableUrl(item, rawUrl) {
     item?.displayUrl,
     rawUrl,
     // 本地成品优先于上游临时链（后者常过期，三点菜单用的是本地/OSS）
-    local ? `/${local}` : '',
+    local.startsWith('static/') ? `/${local}` : '',
     item?.video_url,
     item?.videoUrl,
   ]
   for (const raw of candidates) {
     const url = String(raw || '').trim()
-    if (/^https?:\/\//i.test(url)) return url
+    if (/^https?:\/\//i.test(url)) {
+      if (isTrustedDownloadRemoteUrl(url)) return url
+      continue
+    }
     if (url.startsWith('/static/')) return url
   }
   return ''

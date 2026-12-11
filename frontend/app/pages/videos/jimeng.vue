@@ -377,7 +377,7 @@ import { videoAPI, videoUpscaleAPI } from '~/composables/useApi'
 import StudioVideoCardMedia from '~/components/StudioVideoCardMedia.vue'
 import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
@@ -399,7 +399,7 @@ import { studioChannelLabel } from '~/utils/studio-channel-label.js'
 import StudioEpisodePicker from '~/components/StudioEpisodePicker.vue'
 import StudioAllChannelsToggle from '~/components/StudioAllChannelsToggle.vue'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
 import { confirmJimengSubmitIfActiveTasks } from '~/utils/jimeng-submit-confirm.js'
 import { buildLedgerRetryContentRefs } from '~/utils/studio-video-refs.js'
 
@@ -407,6 +407,7 @@ const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-jimeng-v1'
 
 const JIMENG_MODEL_IDS = [
   'jimeng-video-seedance-2.5',
+  'jimeng-video-seedance-2.5-flash',
   'jimeng-video-seedance-2.0-fast',
   'jimeng-video-seedance-2.0',
 ]
@@ -414,14 +415,18 @@ const JIMENG_MODEL_IDS = [
 const DEFAULT_JIMENG_MODEL = 'jimeng-video-seedance-2.5'
 
 const JIMENG_SEEDANCE_25_REF_LIMITS = { images: 30, audios: 10, videos: 10, max_total: 50 }
+const JIMENG_SEEDANCE_25_FLASH_REF_LIMITS = { images: 10, audios: 5, videos: 5, max_total: 20 }
 
 function refLimitsForModel(modelId) {
-  if (String(modelId || '').includes('seedance-2.5')) return JIMENG_SEEDANCE_25_REF_LIMITS
+  const id = String(modelId || '')
+  if (id.includes('seedance-2.5-flash')) return JIMENG_SEEDANCE_25_FLASH_REF_LIMITS
+  if (id.includes('seedance-2.5')) return JIMENG_SEEDANCE_25_REF_LIMITS
   return JIMENG_REF_LIMITS
 }
 
 const DEFAULT_JIMENG_MODELS = [
   { id: 'jimeng-video-seedance-2.5', label: 'S 2.5', credit_cost_per_second: 200, credit_costs_by_resolution: { '480p': 120, '720p': 200, '1080p': 640 }, resolutions: ['480p', '720p', '1080p'], duration_min: 4, duration_max: 30, duration_default: 10, ref_limits: { images: 30, audios: 10, videos: 10, max_total: 50 } },
+  { id: 'jimeng-video-seedance-2.5-flash', label: 'S 2.5 Flash', credit_cost_per_second: 160, credit_costs_by_resolution: { '480p': 96, '720p': 160 }, resolutions: ['480p', '720p'], duration_min: 4, duration_max: 30, duration_default: 10, ref_limits: { images: 10, audios: 5, videos: 5, max_total: 20 } },
   { id: 'jimeng-video-seedance-2.0-fast', label: 'Seedance 2.0 Fast VIP', credit_cost_per_second: 60, credit_cost_per_second_list: 110, discount_multiplier: 0.55, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
   { id: 'jimeng-video-seedance-2.0', label: 'Seedance 2.0 VIP', credit_cost_per_second: 140, credit_cost_per_second_with_ref_video: 230, reference_video_multiplier: 1.625, duration_min: 4, duration_max: 15, duration_default: 5, ref_limits: { images: 9, audios: 3, videos: 3, max_total: 12 } },
 ]
@@ -554,9 +559,13 @@ const effectiveReferenceVideoMultiplier = computed(() => {
 })
 
 function modelLabel(modelId) {
-  const label = displayModels.value.find(item => item.id === modelId)?.label
-    || String(modelId || '').replace(/^jimeng-video-/, '即梦 ').replace(/-/g, ' ')
-  return toSeedanceDisplayLabel(label)
+  const fromApi = displayModels.value.find(item => item.id === modelId)?.label || ''
+  const legacy = fromApi
+    ? ''
+    : (/^jimeng-video-/i.test(String(modelId || ''))
+      ? String(modelId).replace(/^jimeng-video-/i, '即梦 ').replace(/-/g, ' ')
+      : '')
+  return publicVideoModelLabel(modelId, fromApi || legacy)
 }
 
 function modelTagLabel(item) {
@@ -605,7 +614,7 @@ function normalizeItem(row) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {

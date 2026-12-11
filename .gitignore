@@ -121,6 +121,24 @@ deploy/*.json
 !deploy/package.json
 !deploy/package-lock.json
 
+# One-off OTS / 批量分发目录与打包产物（体积大，勿入库）
+deploy/ots-*
+deploy/d17-*
+deploy/user-ots-*
+deploy/zaizai-*
+deploy/yasao-*
+deploy/run-*
+deploy/upload-*
+deploy/sync-*
+deploy/watch-*
+deploy/start-*
+deploy/*.txt
+*.tgz
+
+# 重构 / 拆分过程中的临时备份
+*.bak
+*.bak-*
+
 # Backend one-off probes / audits
 backend/scripts/probe-*
 backend/scripts/audit-*

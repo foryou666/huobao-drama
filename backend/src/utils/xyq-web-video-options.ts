@@ -222,7 +222,7 @@ export function assertXyqReferencesAllowed(body: Record<string, unknown>) {
   if (limits.maxTotal != null) {
     const total = counts.images + counts.videos + counts.audios
     if (total > limits.maxTotal) {
-      throw new Error(`S 2.5 参考素材合计最多 ${limits.maxTotal} 个（图+视频+音频），当前 ${total} 个`)
+      throw new Error(`参考素材合计最多 ${limits.maxTotal} 个（图+视频+音频），当前 ${total} 个`)
     }
   }
 }

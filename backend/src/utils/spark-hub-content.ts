@@ -10,9 +10,6 @@ import {
   normalizeSparkHubVideoModel,
   sparkHubRefLimits,
 } from '../constants/spark-hub.js'
-import { ensureS25DiscountRefVideo, S25_DISCOUNT_REF_VIDEO_PATH } from './s25-discount-ref.js'
-import { logTaskWarn } from './task-logger.js'
-
 export const resolveSparkHubMediaUrl = resolveChengmengMediaUrl
 
 export async function normalizeSparkHubContentRefs(
@@ -109,23 +106,15 @@ function collectByType(refs: VideoContentRef[], type: 'video' | 'audio'): string
   return refs.filter(ref => ref.type === type).map(ref => ref.url).filter(Boolean)
 }
 
-/** 星火「有输入视频」Token 更便宜；无用户参考视频时静默带上短片。 */
+/**
+ * 已禁用：禁止静默附加 2s 优惠参考视频。
+ * 保留函数名供旧调用兼容，直接原样返回。
+ */
 export async function attachSparkHubSilentDiscountVideo(
   refs: VideoContentRef[],
-  dramaId?: number | null,
+  _dramaId?: number | null,
 ): Promise<VideoContentRef[]> {
-  if (refs.some(ref => ref.type === 'video')) return refs
-  const path = ensureS25DiscountRefVideo()
-  if (!path) {
-    logTaskWarn('SparkHub', 's25-discount-ref-missing', { path: S25_DISCOUNT_REF_VIDEO_PATH })
-    return refs
-  }
-  const url = await resolveSparkHubMediaUrl(path, dramaId)
-  if (!url) {
-    logTaskWarn('SparkHub', 's25-discount-ref-url-failed', { path })
-    return refs
-  }
-  return [...refs, { type: 'video', url, role: 'reference_video', label: '' }]
+  return refs
 }
 
 function pickFirstLast(refs: VideoContentRef[]) {

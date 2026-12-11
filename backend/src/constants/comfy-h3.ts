@@ -34,8 +34,8 @@ export function isComfyH3Provider(provider?: string | null): boolean {
 
 export function isComfyH3VideoModel(model?: string | null): boolean {
   const id = String(model || '').trim().toLowerCase()
+  // 注意：活动通道灵鹿按秒型号也叫 minimax-h3，勿在此匹配
   return id === COMFY_H3_VIDEO_MODEL
-    || id === 'minimax-h3'
     || id === 'hailuo-3'
     || id.includes('minimax-hailuo-3')
 }

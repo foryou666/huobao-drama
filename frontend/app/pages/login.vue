@@ -16,18 +16,18 @@
       @ended="advanceHero"
     />
     <div class="login-veil" aria-hidden="true" />
-    <ThemePicker class="login-theme" />
+    <ThemePicker v-if="!isDedicatedChannelHost()" class="login-theme" />
     <div class="login-shell">
       <div class="login-card">
         <div class="login-brand">
           <div class="login-mark">影</div>
           <div>
             <h1 class="login-title">影光工场</h1>
-            <p class="login-desc">登录后继续制作</p>
+            <p class="login-desc">{{ mode === 'register' ? '手机号注册后即可制作' : '登录后继续制作' }}</p>
           </div>
         </div>
 
-        <form class="login-form" @submit.prevent="submitLogin">
+        <form v-if="mode === 'login'" class="login-form" @submit.prevent="submitLogin">
           <label class="field">
             <span class="field-label">手机号 / 用户名</span>
             <input v-model="username" class="login-input" autocomplete="username" required autofocus />
@@ -40,6 +40,40 @@
           <button type="submit" class="btn btn-primary login-btn" :disabled="loading">
             {{ loading ? '登录中…' : '登录' }}
           </button>
+          <button type="button" class="login-switch" @click="mode = 'register'">没有账号？注册</button>
+        </form>
+
+        <form v-else class="login-form" @submit.prevent="submitRegister">
+          <label class="field">
+            <span class="field-label">手机号</span>
+            <input v-model="phone" class="login-input" inputmode="numeric" autocomplete="tel" maxlength="11" required />
+          </label>
+          <label class="field">
+            <span class="field-label">昵称</span>
+            <input v-model="displayName" class="login-input" maxlength="32" required />
+          </label>
+          <label class="field">
+            <span class="field-label">验证码</span>
+            <span class="code-row">
+              <input v-model="smsCode" class="login-input" inputmode="numeric" maxlength="8" required />
+              <button type="button" class="code-btn" :disabled="sending || cooldown > 0" @click="sendCode">
+                {{ cooldown > 0 ? `${cooldown}s` : '获取验证码' }}
+              </button>
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">密码</span>
+            <input v-model="password" class="login-input" type="password" autocomplete="new-password" minlength="6" required />
+          </label>
+          <label class="agree-row">
+            <input v-model="agreed" type="checkbox" />
+            <span>我已阅读并同意 <NuxtLink to="/user-agreement" target="_blank">用户协议</NuxtLink></span>
+          </label>
+          <p v-if="loginError" class="login-error">{{ loginError }}</p>
+          <button type="submit" class="btn btn-primary login-btn" :disabled="loading">
+            {{ loading ? '注册中…' : '注册' }}
+          </button>
+          <button type="button" class="login-switch" @click="mode = 'login'">已有账号？登录</button>
         </form>
       </div>
     </div>
@@ -54,14 +88,24 @@ import hero2 from '~/assets/login/hero-2.mp4'
 import hero3 from '~/assets/login/hero-3.mp4'
 import hero4 from '~/assets/login/hero-4.mp4'
 import hero5 from '~/assets/login/hero-5.mp4'
+import { api } from '~/composables/useApi'
+import { dedicatedChannelPath, isDedicatedChannelHost } from '~/utils/channel-host.js'
 
 definePageMeta({ layout: false })
 
-const { login } = useAuth()
+const { login, register } = useAuth()
+const mode = ref('login')
 const username = ref('')
+const phone = ref('')
+const displayName = ref('')
+const smsCode = ref('')
 const password = ref('')
 const loading = ref(false)
+const sending = ref(false)
+const cooldown = ref(0)
+const agreed = ref(false)
 const loginError = ref('')
+let cooldownTimer = 0
 const heroRef = ref(null)
 const heroClips = [hero1, hero2, hero3, hero4, hero5]
 const heroIndex = ref(0)
@@ -107,7 +151,60 @@ onUnmounted(() => {
     v.load()
   }
   preloadVideos.length = 0
+  if (cooldownTimer) window.clearInterval(cooldownTimer)
 })
+
+function startCooldown(seconds) {
+  cooldown.value = seconds
+  if (cooldownTimer) window.clearInterval(cooldownTimer)
+  cooldownTimer = window.setInterval(() => {
+    cooldown.value -= 1
+    if (cooldown.value <= 0) {
+      cooldown.value = 0
+      window.clearInterval(cooldownTimer)
+      cooldownTimer = 0
+    }
+  }, 1000)
+}
+
+async function sendCode() {
+  loginError.value = ''
+  if (!/^1[3-9]\d{9}$/.test(phone.value.trim())) {
+    loginError.value = '请输入有效的手机号'
+    return
+  }
+  sending.value = true
+  try {
+    const res = await api.post('/auth/sms/send', { phone: phone.value.trim(), purpose: 'register' })
+    startCooldown(Number(res?.cooldown_seconds) || 60)
+    toast.success('验证码已发送')
+  } catch (e) {
+    loginError.value = e?.message || '验证码发送失败'
+  } finally {
+    sending.value = false
+  }
+}
+
+async function submitRegister() {
+  loginError.value = ''
+  if (!agreed.value) {
+    loginError.value = '请先阅读并同意用户协议'
+    return
+  }
+  loading.value = true
+  try {
+    await register(phone.value.trim(), password.value, displayName.value.trim(), {
+      phone: phone.value.trim(),
+      sms_code: smsCode.value.trim(),
+    })
+    toast.success('注册成功')
+    navigateTo(dedicatedChannelPath())
+  } catch (e) {
+    loginError.value = e?.message || '注册失败'
+  } finally {
+    loading.value = false
+  }
+}
 
 async function submitLogin() {
   loading.value = true
@@ -115,7 +212,7 @@ async function submitLogin() {
   try {
     await login(username.value.trim(), password.value)
     toast.success('登录成功')
-    navigateTo('/')
+    navigateTo(dedicatedChannelPath())
   } catch (e) {
     const msg = e.message || '登录失败'
     loginError.value = msg
@@ -272,6 +369,23 @@ async function submitLogin() {
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--radius);
+  cursor: pointer;
+}
+.agree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(244, 246, 251, 0.78);
+  font-size: 13px;
+}
+.agree-row a { color: #fff; }
+.login-switch {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 246, 251, 0.72);
+  font-size: 13px;
   cursor: pointer;
 }
 .code-btn:disabled {

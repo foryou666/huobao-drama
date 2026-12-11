@@ -1,0 +1,50 @@
+.line-row,
+.shot-row {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 16rpx;
+}
+
+.line-no {
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #F3E8DC;
+  color: #8B5E3C;
+  font-size: 26rpx;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+}
+
+.line-text,
+.shot-text {
+  flex: 1;
+  font-size: 32rpx;
+}
+
+.shot-row .muted {
+  width: 44rpx;
+  flex-shrink: 0;
+}
+
+.edit-area {
+  min-height: 320rpx;
+  margin-bottom: 20rpx;
+}
+
+.edit-btn {
+  margin-top: 12rpx;
+}
+
+.voucher-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 24rpx;
+}
+
+.submit-btn {
+  margin-top: 24rpx;
+}

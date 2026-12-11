@@ -1,6 +1,6 @@
-import { spawn } from 'child_process'
-import { ensureFfmpegConfigured, resolveFfmpegExecutable } from './ffmpeg-path.js'
-import { resolveMediaFilePath } from './media-path.js'
+import { enqueueFfmpegOp, waitFfmpegLanJob } from '../services/ffmpeg-lan-queue.js'
+import { logTaskError } from './task-logger.js'
+import { ensureLocalMediaPath } from './media-path.js'
 
 export interface DetectedShot {
   id: string
@@ -15,16 +15,6 @@ const DEFAULT_THRESHOLD = 0.32
 
 function roundSec(value: number) {
   return Math.round(value * 100) / 100
-}
-
-function parseShowinfoTimes(stderr: string): number[] {
-  const times = new Set<number>()
-  const re = /pts_time:([0-9.]+)/g
-  for (const match of stderr.matchAll(re)) {
-    const t = Number(match[1])
-    if (Number.isFinite(t) && t > 0.05) times.add(roundSec(t))
-  }
-  return [...times].sort((a, b) => a - b)
 }
 
 function buildShotsFromCutPoints(cutPoints: number[], totalDuration: number): DetectedShot[] {
@@ -80,45 +70,26 @@ function prevTooShort(shot: DetectedShot) {
   return shot.duration_sec < 1.5
 }
 
-function runFfmpegSceneDetect(filePath: string, threshold: number): Promise<string> {
-  ensureFfmpegConfigured()
-  const ffmpegPath = resolveFfmpegExecutable()
-  return new Promise((resolve, reject) => {
-    const args = [
-      '-hide_banner',
-      '-i', filePath,
-      '-filter:v', `select=gt(scene\\,${threshold}),showinfo`,
-      '-f', 'null',
-      '-',
-    ]
-    const proc = spawn(ffmpegPath, args, { windowsHide: true })
-    let stderr = ''
-    proc.stderr.on('data', (chunk) => { stderr += String(chunk) })
-    proc.on('error', reject)
-    proc.on('close', (code) => {
-      if (code !== 0 && !stderr.includes('pts_time')) {
-        reject(new Error(stderr.slice(-400) || `ffmpeg scene detect exited ${code}`))
-        return
-      }
-      resolve(stderr)
-    })
-  })
-}
-
 export async function detectVideoShots(
   relativeVideoPath: string,
   totalDuration: number,
   threshold = DEFAULT_THRESHOLD,
 ): Promise<DetectedShot[]> {
-  const filePath = resolveMediaFilePath(relativeVideoPath)
+  const filePath = await ensureLocalMediaPath(relativeVideoPath)
   if (!filePath) throw new Error('无法定位视频文件')
+  const source = String(relativeVideoPath || '').replace(/^\/+/, '')
 
   try {
-    const stderr = await runFfmpegSceneDetect(filePath, threshold)
-    const cutPoints = parseShowinfoTimes(stderr)
-    return buildShotsFromCutPoints(cutPoints, totalDuration)
-  } catch {
-    // 降级：整段为一个镜头
+    const id = enqueueFfmpegOp({
+      title: '切镜',
+      spec: { op: 'scene-detect', sources: [source], threshold },
+    })
+    const raw = await waitFfmpegLanJob(id, 12 * 60 * 1000)
+    const parsed = JSON.parse(raw)
+    const times = Array.isArray(parsed?.times) ? parsed.times.map(Number).filter((n: number) => Number.isFinite(n)) : []
+    return buildShotsFromCutPoints(times, totalDuration)
+  } catch (err: any) {
+    logTaskError('ShotDetect', 'fallback-single', { error: err?.message || String(err) })
     return [{
       id: 's1',
       start_sec: 0,

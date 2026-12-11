@@ -2,7 +2,10 @@
  * 文件存储工具 — 下载远程文件到本地
  */
 import fs from 'fs'
+import { createWriteStream } from 'fs'
 import path from 'path'
+import { pipeline } from 'stream/promises'
+import { Readable } from 'stream'
 import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 import { v4 as uuid } from 'uuid'
@@ -27,8 +30,44 @@ async function maybeSyncToOss(relative: string, opts?: StaticFileSaveOptions) {
   }
 }
 
+function isFlakyUpstreamMediaUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return /linglulink\.com$/i.test(host) || /tos-cn-.*\.volces\.com$/i.test(host)
+  } catch {
+    return false
+  }
+}
+
+async function downloadToPartWithCurl(url: string, tmpPath: string): Promise<void> {
+  const { spawn } = await import('child_process')
+  // 灵鹿等链路上 HTTP/2 常 INTERNAL_ERROR / 中断，强制 HTTP/1.1 更稳
+  const args = [
+    '-L',
+    '--fail',
+    '--http1.1',
+    '--retry', '5',
+    '--retry-all-errors',
+    '--retry-delay', '2',
+    '--connect-timeout', '30',
+    '--max-time', '900',
+    '-o', tmpPath,
+    url,
+  ]
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn('curl', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    let err = ''
+    child.stderr?.on('data', (d) => { err += String(d) })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      if (code === 0 && fs.existsSync(tmpPath) && fs.statSync(tmpPath).size > 0) resolve()
+      else reject(new Error(`curl download failed code=${code}: ${err.slice(-300)}`))
+    })
+  })
+}
+
 /**
- * 下载远程文件到本地存储
+ * 下载远程文件到本地存储（流式写入，避免大视频 arrayBuffer terminated / ECONNRESET）
  */
 export async function downloadFile(
   url: string,
@@ -38,15 +77,69 @@ export async function downloadFile(
   const dir = path.join(STORAGE_ROOT, subDir)
   fs.mkdirSync(dir, { recursive: true })
 
-  const resp = await fetch(url)
-  if (!resp.ok) throw new Error(`Download failed: ${resp.status}`)
+  const tmpExt = getExtFromUrl(url) || (subDir === 'videos' ? '.mp4' : subDir === 'audio' ? '.bin' : '.bin')
+  const tmpName = `${uuid()}${tmpExt}`
+  const tmpPath = path.join(dir, `${tmpName}.part`)
+  let resp: Response | null = null
+  const preferCurl = subDir === 'videos' || isFlakyUpstreamMediaUrl(url)
+  const errors: string[] = []
 
-  const buffer = Buffer.from(await resp.arrayBuffer())
-  const ext = resolveDownloadExt(url, resp, buffer, subDir)
+  const tryCurl = async () => {
+    try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
+    await downloadToPartWithCurl(url, tmpPath)
+  }
+
+  const tryFetch = async () => {
+    try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
+    resp = await fetch(url, { redirect: 'follow' })
+    if (!resp.ok) throw new Error(`Download failed: ${resp.status}`)
+    if (!resp.body) throw new Error('Download failed: empty body')
+    await pipeline(Readable.fromWeb(resp.body as import('stream/web').ReadableStream), createWriteStream(tmpPath))
+  }
+
+  if (preferCurl) {
+    try {
+      await tryCurl()
+    } catch (curlErr: any) {
+      errors.push(`curl: ${curlErr?.message || curlErr}`)
+      try {
+        await tryFetch()
+      } catch (fetchErr: any) {
+        errors.push(`fetch: ${fetchErr?.message || fetchErr}`)
+        try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
+        throw new Error(errors.join(' | '))
+      }
+    }
+  } else {
+    try {
+      await tryFetch()
+    } catch (err: any) {
+      errors.push(`fetch: ${err?.message || err}`)
+      try {
+        await tryCurl()
+      } catch (curlErr: any) {
+        errors.push(`curl: ${curlErr?.message || curlErr}`)
+        try { fs.unlinkSync(tmpPath) } catch { /* ignore */ }
+        throw new Error(errors.join(' | '))
+      }
+    }
+  }
+
+  const bufferHead = Buffer.alloc(0)
+  let head = Buffer.alloc(0)
+  try {
+    const fd = fs.openSync(tmpPath, 'r')
+    head = Buffer.alloc(64)
+    const read = fs.readSync(fd, head, 0, 64, 0)
+    fs.closeSync(fd)
+    head = head.subarray(0, read)
+  } catch {
+    head = bufferHead
+  }
+  const ext = resolveDownloadExt(url, resp, head, subDir) || tmpExt
   const filename = `${uuid()}${ext}`
   const filePath = path.join(dir, filename)
-
-  fs.writeFileSync(filePath, buffer)
+  fs.renameSync(tmpPath, filePath)
 
   const relative = `static/${subDir}/${filename}`
   if (isImageStaticPath(relative)) {
@@ -132,11 +225,11 @@ function defaultExtForSubDir(subDir: string): string {
   return '.bin'
 }
 
-function resolveDownloadExt(url: string, resp: Response, buffer: Buffer, subDir: string): string {
+function resolveDownloadExt(url: string, resp: Response | null, buffer: Buffer, subDir: string): string {
   const fromUrl = getExtFromUrl(url)
   if (fromUrl) return fromUrl
 
-  const fromMime = extFromContentType(resp.headers.get('content-type') || '')
+  const fromMime = extFromContentType(resp?.headers?.get('content-type') || '')
   if (fromMime) return fromMime
 
   const fromMagic = extFromMagic(buffer, subDir)

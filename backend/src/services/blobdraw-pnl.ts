@@ -71,7 +71,7 @@ export async function computeBlobdrawChannel11Pnl(query: BlobdrawPnlQuery = {}) 
     const site = siteCreditForTransaction(row.creditTransactionId, siteByTx)
     const revenueYuan = yuanFromCredits(site.site_credits_net ?? site.site_credits)
     const tableCost = isCompletedStatus(row.status)
-      ? resolveBlobdrawUpstreamYuan(row.model, row.duration)
+      ? resolveBlobdrawUpstreamYuan(row.model, row.duration, row.resolution)
       : null
     const storedActual = row.upstreamActualCostYuan != null && Number.isFinite(Number(row.upstreamActualCostYuan))
       ? roundMoney(Number(row.upstreamActualCostYuan))

@@ -1,16 +1,27 @@
-import { clearAuthSession, getAuthToken, getStoredUser, setAuthSession, type StoredUser } from '~/utils/auth-token'
-import { api } from '~/composables/useApi'
+import {
+  clearAuthSession,
+  clearImpersonatorSession,
+  getAuthToken,
+  getImpersonatorSession,
+  getStoredUser,
+  setAuthSession,
+  setImpersonatorSession,
+  type StoredUser,
+} from '~/utils/auth-token'
+import { api, authAPI, usersAPI } from '~/composables/useApi'
 import { useTeam } from '~/composables/useTeam'
 import { refreshActiveUpstreamErrorMaps, setActiveUpstreamErrorMaps } from '~/utils/upstream-error-map'
 
 const user = ref<StoredUser | null>(null)
 const ready = ref(false)
+const impersonator = ref<ReturnType<typeof getImpersonatorSession>>(null)
 
 export function useAuth() {
-  const { teams, syncFromUserPayload, resetTeams } = useTeam()
+  const { teams, syncFromUserPayload, resetTeams, activeTeamId } = useTeam()
   const isAdmin = computed(() => user.value?.role === 'admin')
   const canUseReview = computed(() => !!user.value?.can_use_review || isAdmin.value)
   const isLoggedIn = computed(() => Boolean(user.value))
+  const isImpersonating = computed(() => Boolean(impersonator.value))
   const studioOnly = computed(() => {
     if (isAdmin.value) return false
     const custom = user.value?.enabled_video_channels
@@ -47,7 +58,19 @@ export function useAuth() {
     }
   }
 
+  function applySession(
+    token: string,
+    payload: StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null },
+  ) {
+    const next = toStoredUser(payload)
+    setAuthSession(token, next)
+    user.value = next
+    syncFromUserPayload(payload)
+    void refreshActiveUpstreamErrorMaps()
+  }
+
   async function init() {
+    impersonator.value = getImpersonatorSession()
     const cached = getStoredUser()
     if (!cached) {
       user.value = null
@@ -63,6 +86,7 @@ export function useAuth() {
       void refreshActiveUpstreamErrorMaps()
     } catch {
       clearAuthSession()
+      impersonator.value = null
       resetTeams()
       setActiveUpstreamErrorMaps([])
       user.value = null
@@ -73,11 +97,9 @@ export function useAuth() {
 
   async function login(username: string, password: string) {
     const res = await api.post<{ token: string; user: StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null } }>('/auth/login', { username, password })
-    const next = toStoredUser(res.user)
-    setAuthSession(res.token, next)
-    user.value = next
-    syncFromUserPayload(res.user)
-    void refreshActiveUpstreamErrorMaps()
+    clearImpersonatorSession()
+    impersonator.value = null
+    applySession(res.token, res.user)
   }
 
   async function register(
@@ -99,17 +121,59 @@ export function useAuth() {
       invite_code: extra?.invite_code,
       display_name: displayName || undefined,
     })
-    const next = toStoredUser(res.user)
-    setAuthSession(res.token, next)
-    user.value = next
-    syncFromUserPayload(res.user)
-    void refreshActiveUpstreamErrorMaps()
+    clearImpersonatorSession()
+    impersonator.value = null
+    applySession(res.token, res.user)
     return { welcomeCredits: res.welcome_credits ?? null }
   }
 
-  function logout() {
+  async function impersonateUser(userId: number) {
+    if (!user.value || user.value.role !== 'admin') {
+      throw new Error('仅管理员可登录其他用户')
+    }
+    if (impersonator.value) {
+      throw new Error('当前已在代登状态，请先返回管理员账号')
+    }
+    const adminToken = getAuthToken()
+    if (!adminToken) throw new Error('当前登录已失效')
+    const adminUser = toStoredUser(user.value)
+    const res = await usersAPI.impersonate(userId)
+    setImpersonatorSession({
+      token: adminToken,
+      user: adminUser,
+      active_team_id: activeTeamId.value ?? null,
+    })
+    impersonator.value = getImpersonatorSession()
+    applySession(res.token, res.user)
+    return res.user
+  }
+
+  async function exitImpersonation() {
+    const stash = getImpersonatorSession()
+    if (!stash) {
+      impersonator.value = null
+      return
+    }
+    clearImpersonatorSession()
+    impersonator.value = null
+    applySession(stash.token, stash.user)
+    try {
+      const me = await api.get<StoredUser & { teams?: import('~/composables/useTeam').TeamSummary[]; active_team_id?: number | null }>('/auth/me')
+      applySession(stash.token, me)
+    } catch {
+      /* 本地已切回；/me 失败时保留缓存身份 */
+    }
+  }
+
+  async function logout() {
+    try {
+      await authAPI.logout()
+    } catch {
+      /* 本地仍清理会话 */
+    }
     setActiveUpstreamErrorMaps([])
     clearAuthSession()
+    impersonator.value = null
     resetTeams()
     user.value = null
     navigateTo('/login')
@@ -131,5 +195,22 @@ export function useAuth() {
     return teams.value.some((t) => /^(实战营|实训营|训练营)$/i.test(String(t.name || '').trim()))
   })
 
-  return { user, ready, isAdmin, canUseReview, isLoggedIn, studioOnly, canAccessCampCourse, init, login, register, logout, refreshBalance }
+  return {
+    user,
+    ready,
+    isAdmin,
+    canUseReview,
+    isLoggedIn,
+    studioOnly,
+    canAccessCampCourse,
+    isImpersonating,
+    impersonator,
+    init,
+    login,
+    register,
+    logout,
+    refreshBalance,
+    impersonateUser,
+    exitImpersonation,
+  }
 }

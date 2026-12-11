@@ -1,0 +1,32 @@
+<view class="container">
+  <view class="card">
+    <text class="card-title">{{title}}</text>
+    <text class="muted">25 秒 · 480p · 9:16 · 通道 5 Seedance 2.5 Flash</text>
+  </view>
+
+  <view class="card">
+    <view class="row between">
+      <text class="status-text">{{statusText}}</text>
+      <text class="muted">{{progress}}%</text>
+    </view>
+    <view class="progress-track progress-gap">
+      <view class="progress-fill" style="width: {{progress}}%;"></view>
+    </view>
+    <view wx:for="{{steps}}" wx:key="label" class="step-row-item">
+      <text class="step-dot {{item.done ? 'done' : ''}}"></text>
+      <text class="{{item.done ? 'step-done-text' : 'muted'}}">{{item.label}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{status === 'completed'}}" class="card">
+    <text class="card-title">成片已生成</text>
+    <video wx:if="{{videoUrl}}" class="video" src="{{videoUrl}}" controls show-fullscreen-btn></video>
+    <view wx:else class="video-placeholder">成片已生成，可在手机微信中打开播放</view>
+    <button class="btn-primary share-btn" open-type="share">发给家人</button>
+  </view>
+
+  <view wx:if="{{status === 'processing'}}" class="notice">生成通常需要几分钟。提交后可以先离开小程序，完成后会有订阅消息提醒。</view>
+
+  <button class="btn-secondary" bindtap="onNext">再讲一条</button>
+  <button class="btn-ghost" bindtap="onHome">回到首页</button>
+</view>

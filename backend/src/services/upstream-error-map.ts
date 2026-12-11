@@ -48,6 +48,51 @@ export function invalidateUpstreamErrorMapCache() {
   cache = null
 }
 
+/** 活动通道等：参考图/视频/音频超限文案对用户可见 */
+export function ensureMediaCountExceededUpstreamErrorMaps() {
+  const defaults: Array<{
+    matchMode: UpstreamErrorMatchMode
+    matchText: string
+    errorCode: string
+    userMessage: string
+    note: string
+  }> = [
+    {
+      matchMode: 'contains',
+      matchText: '参考图片数量超过当前模型规格上限',
+      errorCode: '',
+      userMessage: '参考图片数量超过当前模型规格上限，请减少图片。',
+      note: '灵鹿 media_image_count_exceeded',
+    },
+    {
+      matchMode: 'contains',
+      matchText: 'media_image_count_exceeded',
+      errorCode: '',
+      userMessage: '参考图片数量超过当前模型规格上限，请减少图片。',
+      note: '灵鹿 media_image_count_exceeded（按错误码）',
+    },
+  ]
+  const existing = db.select().from(schema.upstreamErrorMaps).all()
+  const has = (needle: string) => existing.some(row => String(row.matchText || '').includes(needle))
+  const ts = now()
+  let sort = nextSortOrder()
+  for (const item of defaults) {
+    if (has(item.matchText)) continue
+    db.insert(schema.upstreamErrorMaps).values({
+      matchMode: item.matchMode,
+      matchText: item.matchText,
+      errorCode: item.errorCode,
+      userMessage: item.userMessage,
+      note: item.note,
+      enabled: true,
+      sortOrder: sort++,
+      createdAt: ts,
+      updatedAt: ts,
+    }).run()
+  }
+  invalidateUpstreamErrorMapCache()
+}
+
 export function listUpstreamErrorMaps(): UpstreamErrorMapRow[] {
   const rows = db.select().from(schema.upstreamErrorMaps)
     .orderBy(asc(schema.upstreamErrorMaps.sortOrder), asc(schema.upstreamErrorMaps.id))

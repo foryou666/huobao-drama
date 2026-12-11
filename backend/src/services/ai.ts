@@ -108,6 +108,31 @@ export function getActiveConfig(serviceType: ServiceType): AIConfig | null {
   return rowToAIConfig(active)
 }
 
+/** 按 provider 精确找启用配置（不受「同类型最高优先级」挤掉，如 ASR 需要百炼 ali） */
+export function getActiveConfigByProvider(
+  serviceTypes: ServiceType | ServiceType[],
+  providerMatch: string | RegExp,
+): AIConfig | null {
+  const types = Array.isArray(serviceTypes) ? serviceTypes : [serviceTypes]
+  const match = typeof providerMatch === 'string'
+    ? new RegExp(providerMatch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    : providerMatch
+  const rows = db.select().from(schema.aiServiceConfigs).all()
+    .filter((r) => r.isActive
+      && types.includes(r.serviceType as ServiceType)
+      && match.test(String(r.provider || '')))
+    .sort((a, b) => (b.priority || 0) - (a.priority || 0))
+  const active = rows[0]
+  if (!active) return null
+  logTaskProgress('AIConfig', 'active-config-by-provider', {
+    serviceType: active.serviceType,
+    configId: active.id,
+    provider: active.provider,
+    priority: active.priority,
+  })
+  return rowToAIConfig(active)
+}
+
 export function getTextConfig(): AIConfig {
   const config = getActiveConfig('text')
   if (!config) throw new Error('No active text AI config')

@@ -3,10 +3,15 @@ import { and, desc, eq } from 'drizzle-orm'
 import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound } from '../utils/response.js'
 import { requireAuth, requireAdmin, getAuthUser, type AuthVariables } from '../middleware/auth.js'
-import { RECHARGE_ALIPAY_VISIBLE } from '../constants/recharge.js'
+import { DOUBLE11_PROMO, RECHARGE_ALIPAY_VISIBLE } from '../constants/recharge.js'
+import { STANDARD_RECHARGE_CREDIT_VALID_DAYS } from '../constants/credit-validity.js'
 import { CREDITS_PER_YUAN } from '../constants/credit-actions.js'
 import { listChannel10MembershipPackages } from '../constants/channel10-membership.js'
-import { listVisibleRechargePackages } from '../services/recharge-access.js'
+import {
+  listPurchasedDouble11PackageIds,
+  listVisibleRechargePackages,
+  userCanPurchaseDouble11,
+} from '../services/recharge-access.js'
 import { userIsSpecialInviteMember } from '../services/special-offer-access.js'
 import {
   formatChannel10MembershipPackagePublic,
@@ -140,24 +145,68 @@ app.get('/config', (c) => {
   })
 })
 
-// GET /payments/packages — 充值档位（200 元仅实战营可见，其余用户从 980 起）
+// GET /payments/packages — 充值档位（200 元仅实战营可见，其余用户从 980 起；含双11专区）
 app.get('/packages', (c) => {
   const user = getAuthUser(c)
   const items = listVisibleRechargePackages(user.id, user.role)
   const invite = userIsSpecialInviteMember(user.id)
+  const purchasedD11 = new Set(listPurchasedDouble11PackageIds(user.id))
+  const canBuyD11 = userCanPurchaseDouble11(user.id, user.role)
+  const mapItem = (item: (typeof items)[number]) => {
+    const minTier = item.zone === 'double11'
+      ? (item.memberMinTier || DOUBLE11_PROMO.memberMinTier)
+      : null
+    const canBuyThis = item.zone === 'double11'
+      ? userCanPurchaseDouble11(user.id, user.role, minTier || DOUBLE11_PROMO.memberMinTier)
+      : true
+    return {
+      id: item.id,
+      label: item.label,
+      title: item.title || null,
+      yuan: item.yuan,
+      list_yuan: item.listYuan ?? null,
+      credits: item.credits,
+      bonus_label: item.bonusLabel || null,
+      off_label: item.offLabel || null,
+      save_yuan: item.saveYuan != null ? item.saveYuan : (
+        item.listYuan != null && item.listYuan > item.yuan
+          ? Math.round(item.listYuan - item.yuan)
+          : null
+      ),
+      member_exclusive: item.zone === 'double11' ? !!item.memberExclusive : false,
+      member_exclusive_label: item.zone === 'double11'
+        ? (item.memberExclusiveLabel || DOUBLE11_PROMO.memberExclusiveLabel)
+        : null,
+      member_min_tier: minTier,
+      credit_valid_days: item.zone === 'double11'
+        ? (item.creditValidDays || DOUBLE11_PROMO.creditValidDays)
+        : (item.creditValidDays || STANDARD_RECHARGE_CREDIT_VALID_DAYS),
+      camp_only: !!item.campOnly,
+      zone: item.zone === 'double11' ? 'double11' : 'standard',
+      purchased: item.zone === 'double11' ? purchasedD11.has(item.id) : false,
+      locked: item.zone === 'double11' ? !canBuyThis : false,
+      kind: 'recharge' as const,
+    }
+  }
   return success(c, {
     credits_per_yuan: CREDITS_PER_YUAN,
     recharge_tier: invite ? 'special_invite' : 'standard',
     camp_starter_visible: items.some(item => item.campOnly),
-    items: items.map(item => ({
-      id: item.id,
-      label: item.label,
-      yuan: item.yuan,
-      credits: item.credits,
-      bonus_label: item.bonusLabel || null,
-      camp_only: !!item.campOnly,
-      kind: 'recharge',
-    })),
+    double11: {
+      enabled: items.some(item => item.zone === 'double11'),
+      title: DOUBLE11_PROMO.title,
+      subtitle: DOUBLE11_PROMO.subtitle,
+      headline: DOUBLE11_PROMO.headline,
+      tagline: DOUBLE11_PROMO.tagline,
+      member_exclusive_label: DOUBLE11_PROMO.memberExclusiveLabel,
+      member_min_tier: DOUBLE11_PROMO.memberMinTier,
+      can_purchase: canBuyD11,
+      credit_valid_days: DOUBLE11_PROMO.creditValidDays,
+      once_per_package: true,
+      ends_at: items.some(item => item.zone === 'double11') ? (DOUBLE11_PROMO.endsAt || null) : null,
+      purchased_package_ids: [...purchasedD11],
+    },
+    items: items.map(mapItem),
   })
 })
 
@@ -173,7 +222,7 @@ app.get('/channel10-membership', (c) => {
       channel: '10',
       non_member: '非会员刊例不变（Fast 60 / S2.0 140 / S2.5 200 积分/秒）',
       member: '会员常驻九折；限时消耗折仅活动窗内生效，须看清起止时间',
-      special_offer: '特价通道不参与会员折扣',
+      special_offer: '活动通道不参与会员折扣',
     },
   })
 })

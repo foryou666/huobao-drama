@@ -88,30 +88,26 @@ export function formatChannelRefHint(path) {
 /** 临时：顶部导航对完整权限用户只保留 生成视频(新) / 4新 / 5 / 8新 / 9 / 10 / 10新 / 11。公开新用户另见 STUDIO_ONLY。 */
 export const VIDEO_NAV_LIMITED = true
 
-/** 特价通道 / 特价通道2：仅专用注册链接注册的账号、管理员，或后台单独勾选了该通道的账号可见 */
+/** 活动通道：管理员默认可看。其他人只有在用户权限里单独勾选后才可看。 */
 export const SPECIAL_OFFER_INVITE_PATH = '/join/9f3c7a2e6b14d805'
 
 export function canSeeSpecialOfferChannel(user) {
   if (!user) return false
   if (user.role === 'admin') return true
+  if (user.studio_only) return false
   const custom = normalizeEnabledVideoChannels(user.enabled_video_channels)
-  if (custom != null) return custom.includes('special')
-  return user.can_use_special_offer === true
+  if (custom == null) return false
+  return custom.includes('special')
 }
 
-export function canSeeSpecialOffer2Channel(user) {
-  if (!user) return false
-  if (user.role === 'admin') return true
-  const custom = normalizeEnabledVideoChannels(user.enabled_video_channels)
-  if (custom != null) return custom.includes('special2')
-  return user.can_use_special_offer_2 === true
+export function canSeeSpecialOffer2Channel(_user) {
+  return false
 }
 
 /** 后台可勾选通道（与 backend user-enabled-video-channels 对齐） */
 export const VIDEO_CHANNEL_ACCESS_OPTIONS = [
   { id: 'studio', path: '/videos/studio', label: '生成视频(新)' },
-  { id: 'special', path: '/videos/special', label: '特价通道' },
-  { id: 'special2', path: '/videos/special-2', label: '特价通道2' },
+  { id: 'special', path: '/videos/special', label: '活动通道' },
   { id: 'jimeng-new', path: '/videos/jimeng-new', label: '通道4新' },
   { id: 'xyq', path: '/videos/xyq', label: '通道5' },
   { id: 'funshion-new', path: '/videos/funshion-new', label: '通道8新' },
@@ -122,8 +118,10 @@ export const VIDEO_CHANNEL_ACCESS_OPTIONS = [
   { id: 'comfy-h3', path: '/videos/channel-12', label: '通道12' },
 ]
 
-export const VIDEO_CHANNEL_ACCESS_FULL_IDS = VIDEO_CHANNEL_ACCESS_OPTIONS.map((o) => o.id)
-export const VIDEO_CHANNEL_ACCESS_PUBLIC_IDS = ['studio', 'special', 'special2']
+export const VIDEO_CHANNEL_ACCESS_FULL_IDS = VIDEO_CHANNEL_ACCESS_OPTIONS
+  .map((o) => o.id)
+  .filter((id) => id !== 'special')
+export const VIDEO_CHANNEL_ACCESS_PUBLIC_IDS = ['studio']
 
 const VIDEO_CHANNEL_PATH_BY_ID = Object.fromEntries(
   VIDEO_CHANNEL_ACCESS_OPTIONS.map((o) => [o.id, o.path]),
@@ -170,17 +168,14 @@ export function isVideoPathInEnabledChannels(path, enabledIds) {
   return paths.some((p) => clean === p || clean.startsWith(`${p}/`))
 }
 
-/** 专用链接注册的公开用户：生成视频(新)，并在账号有特价资格时加上两个特价通道 */
+/** 仅生成视频(新)：导航只留这一条，不含活动通道 */
 export const VIDEO_NAV_STUDIO_ONLY_PATHS = new Set([
   '/videos/studio',
-  '/videos/special',
-  '/videos/special-2',
 ])
 
 /** 完整权限用户（管理员/存量）的导航收口列表 */
 const VIDEO_NAV_LIMITED_PATHS = new Set([
   '/videos/special',
-  '/videos/special-2',
   '/videos/studio',
   '/videos/jimeng-new',
   '/videos/xyq',
@@ -216,15 +211,14 @@ export function buildVideoNavItems(opts = {}) {
   const includeComfyH3 = opts.includeComfyH3 != null ? !!opts.includeComfyH3 : includeBlobdraw
   const isAdmin = !!opts.isAdmin
   const studioOnly = !!opts.studioOnly && !isAdmin
-  const includeSpecial = opts.includeSpecial !== false && canSeeSpecialOfferChannel(opts.user)
+  const includeSpecial = !studioOnly && opts.includeSpecial !== false && canSeeSpecialOfferChannel(opts.user)
   const includeSpecial2 = opts.includeSpecial2 !== false && canSeeSpecialOffer2Channel(opts.user)
   const customEnabled = !isAdmin
     ? normalizeEnabledVideoChannels(opts.enabledVideoChannels ?? opts.user?.enabled_video_channels)
     : null
 
   const items = [
-    { to: '/videos/special', label: '特价通道' },
-    { to: '/videos/special-2', label: '特价通道2' },
+    { to: '/videos/special', label: '活动通道' },
     { to: '/videos/studio', label: '生成视频(新)' },
     { to: '/videos', label: 'S通道1' },
     { to: '/videos/official', label: 'S通道2' },
@@ -350,9 +344,9 @@ export const VIDEO_CHANNEL_ADMIN_GUIDE = [
     path: '/videos/funshion',
     internalName: '橙星梦工厂（mgc.funshion.com）',
     upstream: 'Bearer Token（视频页 Network / localStorage.token）',
-    features: 'Seedance 2.0 Fast / 2.0（9图3音3视频，4–15s）/ 2.5（30图10视频10音频，4–30s）',
+    features: 'Seedance 2.0 Fast / 2.0（9图3音3视频，4–15s）/ S 2.5 Plus（仅 480p，30图10视频10音频，4–30s）',
     pricingLabels: '左侧设置「通道8」按分辨率改积分/秒',
-    billing: 'Fast 60/128 · 2.0 80/174/349 · 2.5 90/193 积分/秒',
+    billing: 'Fast 60/128 · 2.0 80/174/349 · S 2.5 Plus 480p 72 积分/秒',
     adminOnly: false,
   },
   {
@@ -360,9 +354,9 @@ export const VIDEO_CHANNEL_ADMIN_GUIDE = [
     path: '/videos/funshion-new',
     internalName: '橙星梦工厂（mgc.funshion.com）· 新界面',
     upstream: 'Bearer Token（与通道8 相同）',
-    features: '与通道8 相同生成（含 S 2.5 30秒 / 30图10视频10音频）；去字幕/高清走橙星现有上游，左右分栏',
+    features: '与通道8 相同生成（含 S 2.5 Plus，仅 480p）；去字幕/高清走橙星现有上游，左右分栏',
     pricingLabels: '左侧设置「通道8」按分辨率改积分/秒',
-    billing: 'Fast 60/128 · 2.0 80/174/349 · 2.5 90/193 积分/秒',
+    billing: 'Fast 60/128 · 2.0 80/174/349 · S 2.5 Plus 480p 72 积分/秒',
     adminOnly: false,
   },
   {
@@ -376,23 +370,13 @@ export const VIDEO_CHANNEL_ADMIN_GUIDE = [
     adminOnly: false,
   },
   {
-    navLabel: '特价通道',
+    navLabel: '活动通道',
     path: '/videos/special',
-    internalName: '特价通道（复用通道10 上游）',
-    upstream: 'task-api · X-API-Key（与通道10 相同）',
-    features: 'S 2.0 Fast / S 2.5，统一低价。只有专用注册链接注册的账号能看到；每日条数与排队在后台「特价限量」配置，不展示给用户',
-    pricingLabels: '「特价通道（0.19元/秒）」',
-    billing: '统一 0.19 元/秒 = 19 积分/秒 × 时长。清晰度固定 480p，用户端不展示清晰度',
-    adminOnly: false,
-  },
-  {
-    navLabel: '特价通道2',
-    path: '/videos/special-2',
-    internalName: '特价通道2（复用通道11 上游）',
-    upstream: '与通道11 相同 · X-API-Key',
-    features: 'Seedance2.5-DD / MiniMax-H3，不限每日条数',
-    pricingLabels: '「特价通道2（成本加价）」',
-    billing: '上游成本 ×（1 + 后台加价%，默认 10%）',
+    internalName: '活动通道（灵鹿按条）',
+    upstream: 'linglulink.com · Bearer Key',
+    features: '四个按条模型。默认只有管理员能看到；其他人要在用户权限里单独勾选活动通道。每日条数与排队在后台「活动通道」配置',
+    pricingLabels: '「活动通道」',
+    billing: '按条一口价，与时长无关',
     adminOnly: false,
   },
   {
@@ -410,9 +394,9 @@ export const VIDEO_CHANNEL_ADMIN_GUIDE = [
     path: '/videos/channel-11',
     internalName: '通道11',
     upstream: 'api/v1 · X-API-Key（管理员配置）',
-    features: 'Seedance2.5-DD / MiniMax-H3 / s2.5 ww 等',
-    pricingLabels: '「Seedance2.5-DD（通道11）」「MiniMax-H3（通道11）」「s2.5 ww（通道11）」',
-    billing: '按条一口价：9.8元起（980）',
+    features: 'Seedance2.5-TJA渠道A，文生 / 图生 / 多模态，时长 4–30 秒',
+    pricingLabels: '「Seedance2.5-TJA渠道A（通道11）」',
+    billing: '按条一口价：仅 480p 980 积分',
     adminOnly: false,
   },
   {

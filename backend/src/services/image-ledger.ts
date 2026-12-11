@@ -1,12 +1,14 @@
 import { db, schema, sqlite } from '../db/index.js'
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { toSnakeCase } from '../utils/transform.js'
-import { resolveDisplayMediaUrl } from '../utils/media-display-url.js'
+import { resolveDisplayMediaUrl, resolveDisplayMediaUrls } from '../utils/media-display-url.js'
 import { thumbPathForSource } from '../utils/thumbnail.js'
 import { listActiveTeamVisibleDramaIds, userCanAccessDrama } from './drama-shares.js'
 import type { AuthUser } from '../middleware/auth.js'
 import { sanitizeUserFacingProviderError } from '../utils/provider-error-sanitize.js'
+import { sanitizeUserFacingLocalPath, sanitizeUserFacingMediaUrl } from '../utils/user-facing-media-url.js'
 import { canViewAllImageStudio } from '../utils/image-studio-access.js'
+import { getTeamMemberUserIdsExcludingPlatformAdmins } from './team-audit.js'
 import { resolveJimengAccountFromStyle } from '../utils/jimeng-web-video-options.js'
 import {
   redactOthersGenerationMeta,
@@ -184,17 +186,6 @@ function buildAccessibleDramaIds(user: AuthUser, activeTeamId: number | null | u
   return listActiveTeamVisibleDramaIds(user, activeTeamId)
 }
 
-function resolveThumbFields(rawImage?: string | null) {
-  const thumbPath = rawImage ? thumbPathForSource(rawImage) : null
-  if (!thumbPath) {
-    return { thumb_path: null as string | null, display_thumbnail_url: null as string | null }
-  }
-  return {
-    thumb_path: thumbPath,
-    display_thumbnail_url: resolveDisplayMediaUrl(thumbPath),
-  }
-}
-
 function warmMissingThumbnails(rows: typeof schema.imageGenerations.$inferSelect[]) {
   void (async () => {
     const { ensureThumbnail } = await import('../utils/thumbnail.js')
@@ -209,23 +200,41 @@ function warmMissingThumbnails(rows: typeof schema.imageGenerations.$inferSelect
   })()
 }
 
-function buildImageOwnerFilterCondition(targetUserId: number): SQL {
-  return sql`(
-    exists (
-      select 1 from credit_transactions ct
-      where ct.id = ${schema.imageGenerations.creditTransactionId}
-        and ct.user_id = ${targetUserId}
-    )
-    or (
-      not exists (
-        select 1 from credit_transactions ct
-        where ct.id = ${schema.imageGenerations.creditTransactionId}
+function buildImageOwnerFilterCondition(userIds: number[]): SQL {
+  const ids = uniquePositiveIds(userIds)
+  if (!ids.length) return sql`0 = 1`
+  // 优先走 credit_transaction_id IN (...user txs)，可用索引；仅无扣费记录时才扫 activity_logs
+  if (ids.length === 1) {
+    const targetUserId = ids[0]
+    return sql`(
+      ${schema.imageGenerations.creditTransactionId} IN (
+        SELECT id FROM credit_transactions WHERE user_id = ${targetUserId}
       )
-      and ${schema.imageGenerations.id} in (
-        select CAST(json_extract(al.metadata, '$.generation_id') AS INTEGER)
-        from activity_logs al
-        where al.action in ('image.generate', 'image.generate.canvas')
-          and al.user_id = ${targetUserId}
+      OR (
+        ${schema.imageGenerations.creditTransactionId} IS NULL
+        AND ${schema.imageGenerations.id} IN (
+          SELECT CAST(json_extract(al.metadata, '$.generation_id') AS INTEGER)
+          FROM activity_logs al
+          WHERE al.action IN ('image.generate', 'image.generate.canvas')
+            AND al.user_id = ${targetUserId}
+            AND json_extract(al.metadata, '$.generation_id') IS NOT NULL
+        )
+      )
+    )`
+  }
+  const idList = sql.join(ids.map(id => sql`${id}`), sql`, `)
+  return sql`(
+    ${schema.imageGenerations.creditTransactionId} IN (
+      SELECT id FROM credit_transactions WHERE user_id IN (${idList})
+    )
+    OR (
+      ${schema.imageGenerations.creditTransactionId} IS NULL
+      AND ${schema.imageGenerations.id} IN (
+        SELECT CAST(json_extract(al.metadata, '$.generation_id') AS INTEGER)
+        FROM activity_logs al
+        WHERE al.action IN ('image.generate', 'image.generate.canvas')
+          AND al.user_id IN (${idList})
+          AND json_extract(al.metadata, '$.generation_id') IS NOT NULL
       )
     )
   )`
@@ -233,7 +242,6 @@ function buildImageOwnerFilterCondition(targetUserId: number): SQL {
 
 function buildImageLedgerSqlConditions(
   query: ImageLedgerQuery,
-  accessibleDramaIds: Set<number>,
   isAdminGlobalView: boolean,
 ): SQL[] {
   const conditions: SQL[] = []
@@ -244,25 +252,11 @@ function buildImageLedgerSqlConditions(
       eq(schema.imageGenerations.imageType, 'studio'),
     )!)
   }
+  // 显式选了项目才按 drama_id 过滤。
+  // 「查看全部」不要再用「可见剧本 ID」卡——工作室图大量 drama_id=null，
+  // 否则同队成员互相看不见对方图（与视频 ledger 对齐：按团队成员归属）。
   if (query.dramaId) {
     conditions.push(eq(schema.imageGenerations.dramaId, query.dramaId))
-  } else if (!isAdminGlobalView) {
-    const accessibleList = [...accessibleDramaIds]
-    const targetUserId = query.userId ?? (query.mineOnly ? query.user.id : null)
-    if (targetUserId) {
-      if (!accessibleList.length) {
-        conditions.push(isNull(schema.imageGenerations.dramaId))
-      } else {
-        conditions.push(or(
-          isNull(schema.imageGenerations.dramaId),
-          inArray(schema.imageGenerations.dramaId, accessibleList),
-        )!)
-      }
-    } else if (!accessibleList.length) {
-      conditions.push(sql`0 = 1`)
-    } else {
-      conditions.push(inArray(schema.imageGenerations.dramaId, accessibleList))
-    }
   }
   if (query.status && query.status !== 'all') {
     if (query.status === 'processing') {
@@ -290,9 +284,26 @@ function buildImageLedgerSqlConditions(
     }
   }
 
+  /**
+   * 归属范围（与视频「只看本人 / 查看全部 / 指定成员」对齐）：
+   * - 指定成员 / 只看本人：按积分归属
+   * - 查看全部 + 有活跃团队：本团队非平台管理员成员的图
+   * - 管理员全局查看：不限制操作者
+   * - 其余：回退本人
+   */
   const targetUserId = query.userId ?? (query.mineOnly ? query.user.id : null)
   if (targetUserId) {
-    conditions.push(buildImageOwnerFilterCondition(targetUserId))
+    conditions.push(buildImageOwnerFilterCondition([targetUserId]))
+  } else if (!isAdminGlobalView) {
+    if (query.activeTeamId != null) {
+      const memberIds = [...getTeamMemberUserIdsExcludingPlatformAdmins(query.activeTeamId)]
+      if (query.user.role === 'admin' && !memberIds.includes(query.user.id)) {
+        memberIds.push(query.user.id)
+      }
+      conditions.push(buildImageOwnerFilterCondition(memberIds))
+    } else {
+      conditions.push(buildImageOwnerFilterCondition([query.user.id]))
+    }
   }
 
   if (query.episodeId && Number.isFinite(query.episodeId)) {
@@ -324,37 +335,43 @@ export function listImageLedger(query: ImageLedgerQuery) {
     return emptyImageLedgerResult(limit, offset)
   }
 
-  const sqlConditions = buildImageLedgerSqlConditions(query, accessibleDramaIds, isAdminGlobalView)
+  const sqlConditions = buildImageLedgerSqlConditions(query, isAdminGlobalView)
   const where = sqlConditions.length ? and(...sqlConditions) : undefined
 
-  const statRows = db.select({
-    status: schema.imageGenerations.status,
-    n: sql<number>`count(*)`,
-  }).from(schema.imageGenerations)
-    .where(where)
-    .groupBy(schema.imageGenerations.status)
-    .all()
-
+  // 翻页（offset>0）跳过全表 GROUP BY 统计，用 limit+1 判断 has_more，显著加快「加载更多」
+  const needStats = offset === 0
   const stats = {
     total: 0,
     completed: 0,
     processing: 0,
     failed: 0,
   }
-  for (const row of statRows) {
-    const n = Number(row.n) || 0
-    stats.total += n
-    const status = String(row.status || '')
-    if (status === 'completed') stats.completed += n
-    else if (status === 'processing' || status === 'pending') stats.processing += n
-    else if (status === 'failed') stats.failed += n
+
+  if (needStats) {
+    const statRows = db.select({
+      status: schema.imageGenerations.status,
+      n: sql<number>`count(*)`,
+    }).from(schema.imageGenerations)
+      .where(where)
+      .groupBy(schema.imageGenerations.status)
+      .all()
+
+    for (const row of statRows) {
+      const n = Number(row.n) || 0
+      stats.total += n
+      const status = String(row.status || '')
+      if (status === 'completed') stats.completed += n
+      else if (status === 'processing' || status === 'pending') stats.processing += n
+      else if (status === 'failed') stats.failed += n
+    }
+
+    if (!stats.total) {
+      return emptyImageLedgerResult(limit, offset)
+    }
   }
 
-  if (!stats.total) {
-    return emptyImageLedgerResult(limit, offset)
-  }
-
-  const page = db.select().from(schema.imageGenerations)
+  const fetchLimit = needStats ? limit : limit + 1
+  const pageRaw = db.select().from(schema.imageGenerations)
     .where(where)
     .orderBy(
       desc(schema.imageGenerations.isPinned),
@@ -362,9 +379,18 @@ export function listImageLedger(query: ImageLedgerQuery) {
       desc(schema.imageGenerations.createdAt),
       desc(schema.imageGenerations.id),
     )
-    .limit(limit)
+    .limit(fetchLimit)
     .offset(offset)
     .all()
+
+  const hasMore = needStats
+    ? offset + limit < stats.total
+    : pageRaw.length > limit
+  const page = hasMore && !needStats ? pageRaw.slice(0, limit) : pageRaw.slice(0, limit)
+
+  if (!needStats) {
+    stats.total = offset + page.length + (hasMore ? 1 : 0)
+  }
 
   const storyboardIds = uniquePositiveIds(page.map(r => r.storyboardId))
   const storyboards = storyboardIds.length
@@ -388,14 +414,33 @@ export function listImageLedger(query: ImageLedgerQuery) {
   const ownerIds = resolveOwnerIdsForRows(page)
   const userMap = buildUserMap(uniquePositiveIds([...ownerIds.values()]))
 
+  const mediaPaths: string[] = []
+  for (const row of page) {
+    const rawImage = row.localPath || row.imageUrl
+    if (rawImage) {
+      mediaPaths.push(rawImage)
+      const thumb = thumbPathForSource(rawImage)
+      if (thumb) mediaPaths.push(thumb)
+    }
+  }
+  const displayByPath = resolveDisplayMediaUrls(mediaPaths, { skipLocalStat: true })
+
   const revealJimengAccount = query.includeJimengAccount === true && query.user?.role === 'admin'
-  const redactOthers = viewerMustRedactOthersGenerationMeta(query.user)
+  const redactOthers = viewerMustRedactOthersGenerationMeta(query.user, {
+    activeTeamId: query.activeTeamId,
+  })
   const items = page.map((row) => {
     const sb = row.storyboardId ? sbMap.get(row.storyboardId) : null
     const ep = sb ? epMap.get(sb.episodeId) : null
     const drama = row.dramaId ? dramaMap.get(row.dramaId) : null
     const rawImage = row.localPath || row.imageUrl
-    const thumbFields = resolveThumbFields(rawImage)
+    const thumbPath = rawImage ? thumbPathForSource(rawImage) : null
+    const displayImage = rawImage
+      ? (displayByPath[normalizeLedgerPath(rawImage)] || resolveDisplayMediaUrl(rawImage))
+      : null
+    const displayThumb = thumbPath
+      ? (displayByPath[normalizeLedgerPath(thumbPath)] || null)
+      : null
     const operator = resolveOperatorFields(row, ownerIds, userMap)
     const ownerUserId = ownerIds.get(row.id) || null
     const jimengAccount = revealJimengAccount ? resolveJimengAccountFromStyle(row.style) : null
@@ -417,10 +462,11 @@ export function listImageLedger(query: ImageLedgerQuery) {
       created_at: row.createdAt,
       updated_at: row.updatedAt,
       completed_at: row.completedAt,
-      display_image_url: resolveDisplayMediaUrl(rawImage),
-      ...thumbFields,
-      image_url: row.imageUrl,
-      local_path: row.localPath,
+      display_image_url: displayImage,
+      thumb_path: thumbPath,
+      display_thumbnail_url: displayThumb,
+      image_url: sanitizeUserFacingMediaUrl(row.imageUrl),
+      local_path: sanitizeUserFacingLocalPath(row.localPath),
       drama_title: drama?.title || null,
       episode_id: ep?.id || null,
       episode_number: ep?.episodeNumber || null,
@@ -448,9 +494,13 @@ export function listImageLedger(query: ImageLedgerQuery) {
       limit,
       offset,
       total: stats.total,
-      has_more: offset + limit < stats.total,
+      has_more: hasMore,
     },
   }
+}
+
+function normalizeLedgerPath(raw?: string | null): string {
+  return String(raw || '').trim().replace(/^\/+/, '')
 }
 
 /** 单条图片访问：剧本权限或积分归属本人 */

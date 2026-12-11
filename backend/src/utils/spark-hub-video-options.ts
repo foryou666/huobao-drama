@@ -20,14 +20,6 @@ import {
   sparkHubVideoCreditAction,
   sparkHubVideoModelLabel,
 } from '../constants/spark-hub.js'
-import {
-  SPECIAL_OFFER_CREDITS_PER_SECOND,
-  SPECIAL_OFFER_YUAN_PER_SECOND,
-  buildSpecialOfferCreditCostMatrix,
-  resolveSpecialOfferUserCreditCost,
-} from '../constants/special-offer-channel.js'
-import { getSpecialOfferPolicy } from '../services/special-offer-settings.js'
-
 export { isSparkHubVideoModel, normalizeSparkHubVideoModel }
 
 export function listSparkHubVideoConfigRows() {
@@ -74,6 +66,65 @@ export function assertSparkHubApiKey(config: { apiKey?: string | null; name?: st
   if (!config || isPlaceholderApiKey(config.apiKey)) {
     const name = config?.name ? `「${config.name}」` : '通道10 配置'
     throw new Error(`${name}的 API Key 未配置或无效，请在「设置 → AI 配置」中填写 API Key（shanghaiopc_ak）`)
+  }
+}
+
+function refKey(value: unknown) {
+  return String(value || '').trim().split('?')[0].split('#')[0].toLowerCase()
+}
+
+function looksLikeVideoPath(key: string) {
+  return /\.(mp4|mov|webm|mkv|m4v|avi)$/.test(key)
+}
+
+/** 通道10 提交前拒绝超限。适配层的 slice 只是兜底，不能再静默丢掉第 10 张图。 */
+export function assertSparkHubReferencesAllowed(body: Record<string, unknown>) {
+  const model = normalizeSparkHubVideoModel(String(body.model || ''))
+  const limits = sparkHubRefLimits(model)
+  const label = sparkHubVideoModelLabel(model)
+  const images = new Set<string>()
+  const videos = new Set<string>()
+  const audios = new Set<string>()
+
+  const push = (bucket: Set<string>, value: unknown) => {
+    const key = refKey(value)
+    if (!key) return
+    bucket.add(key)
+  }
+
+  const refs = Array.isArray(body.content_refs) ? body.content_refs : []
+  for (const item of refs) {
+    const row = item as Record<string, unknown>
+    const type = String(row?.type || '').toLowerCase()
+    if (type === 'video') push(videos, row?.url)
+    else if (type === 'audio') push(audios, row?.url)
+    else if (type === 'image') push(images, row?.url)
+  }
+  if (Array.isArray(body.reference_image_urls)) {
+    for (const url of body.reference_image_urls) {
+      const key = refKey(url)
+      if (key && !looksLikeVideoPath(key)) images.add(key)
+    }
+  }
+  for (const url of [body.image_url, body.first_frame_url, body.last_frame_url]) {
+    const key = refKey(url)
+    if (key && !looksLikeVideoPath(key) && !videos.has(key)) images.add(key)
+  }
+  for (const key of videos) images.delete(key)
+
+  if (images.size > limits.images) {
+    throw new Error(`${label}最多 ${limits.images} 张参考图，当前 ${images.size} 张`)
+  }
+  if (videos.size > limits.videos) {
+    throw new Error(`${label}最多 ${limits.videos} 个参考视频，当前 ${videos.size} 个`)
+  }
+  if (audios.size > limits.audios) {
+    throw new Error(`${label}最多 ${limits.audios} 个参考音频，当前 ${audios.size} 个`)
+  }
+  const maxTotal = 'max_total' in limits ? Number(limits.max_total) : null
+  const total = images.size + videos.size + audios.size
+  if (maxTotal != null && total > maxTotal) {
+    throw new Error(`${label}参考素材合计最多 ${maxTotal} 个（图+视频+音频），当前 ${total} 个`)
   }
 }
 
@@ -132,56 +183,3 @@ export function getSparkHubVideoOptionsPayload() {
   }
 }
 
-/** 特价通道：仅后台勾选的型号与清晰度，价表统一 0.19 元/秒（19 积分/秒） */
-export function getSpecialOfferVideoOptionsPayload() {
-  const base = getSparkHubVideoOptionsPayload()
-  const policy = getSpecialOfferPolicy()
-  const rate = SPECIAL_OFFER_CREDITS_PER_SECOND
-  const allowed = new Set(policy.models)
-  const models = SPARK_HUB_ENABLED_VIDEO_MODELS.filter(model => allowed.has(model)).map((model) => {
-    const bounds = sparkHubDurationBounds(model)
-    const limits = sparkHubRefLimits(model)
-    const cost5 = resolveSpecialOfferUserCreditCost(bounds.defaultSec, model)
-    return {
-      id: model,
-      label: sparkHubVideoModelLabel(model),
-      credit_cost: cost5,
-      credit_cost_480p: cost5,
-      credit_cost_720p: null,
-      credit_cost_1080p: null,
-      credit_cost_matrix: filterMatrixResolutions(buildSpecialOfferCreditCostMatrix(model), ['480p']),
-      credit_cost_per_second: rate,
-      duration_min: bounds.min,
-      duration_max: bounds.max,
-      duration_default: bounds.defaultSec,
-      resolutions: ['480p'],
-      default_resolution: '480p',
-      ref_limits: { ...limits },
-      description: `${sparkHubVideoModelLabel(model)} · ${SPECIAL_OFFER_YUAN_PER_SECOND} 元/秒（${rate} 积分/秒）· 最长 ${bounds.max}s`,
-    }
-  })
-  const defaultModel = models.some(item => item.id === SPARK_HUB_DEFAULT_VIDEO_MODEL)
-    ? SPARK_HUB_DEFAULT_VIDEO_MODEL
-    : (models[0]?.id || SPARK_HUB_DEFAULT_VIDEO_MODEL)
-  return {
-    ...base,
-    special_offer: true,
-    default_model: defaultModel,
-    resolutions: ['480p'],
-    credit_cost_per_second: rate,
-    yuan_per_second: SPECIAL_OFFER_YUAN_PER_SECOND,
-    models,
-  }
-}
-
-function filterMatrixResolutions(
-  matrix: Record<string, Record<number, number>>,
-  resolutions: string[],
-): Record<string, Record<number, number>> {
-  const allowed = new Set(resolutions)
-  const out: Record<string, Record<number, number>> = {}
-  for (const [res, byDuration] of Object.entries(matrix)) {
-    if (allowed.has(res)) out[res] = byDuration
-  }
-  return out
-}

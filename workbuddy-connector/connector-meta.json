@@ -7,8 +7,18 @@
   "description_en": "Yingguang Studio video factory: authorize once, then create sessions, upload refs, generate video/image, and open studio canvas links.",
   "source": "yingguang-drama",
   "type": "mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
+  "auth_mode": "server-side",
   "minWorkbuddyVersion": "4.24.0",
+  "server_auth": {
+    "auth_type": "mcp_oauth",
+    "data": {
+      "mcp_oauth": {
+        "server_url": "https://ai.weikuaiche.cn/api/v1/mcp",
+        "scopes": "mcp"
+      }
+    }
+  },
   "examples_zh": [
     "帮我在影光工场生一个竖屏动漫开场视频",
     "上传这张参考图，做一条 9:16 短剧片头",

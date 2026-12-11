@@ -41,7 +41,13 @@ export function getInternalApiBase() {
 export function publicMediaUrl(input?: string | null) {
   const raw = String(input || '').trim()
   if (!raw) return null
-  if (/^https?:\/\//i.test(raw)) return raw
+  // data:/asset: 必须原样返回；否则会拼成 https://host/data:image... 导致上游拒收
+  if (/^(data:|asset:)/i.test(raw)) return raw
+  if (/^https?:\/\//i.test(raw)) {
+    // 容错：历史错误拼接 https://host/data:... → 还原为 data:
+    const stripped = raw.replace(/^https?:\/\/[^/]+\/+(?=data:)/i, '')
+    return stripped.startsWith('data:') ? stripped : raw
+  }
   const path = raw.replace(/^\/+/, '')
   return `${getPublicBaseUrl()}/${path}`
 }

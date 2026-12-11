@@ -138,6 +138,23 @@ function isRemoteUrl(url) {
   return !!url && (url.startsWith('http://') || url.startsWith('https://'))
 }
 
+/** 仅本站 / OSS 可展示；上游临时链（linglulink 等）一律丢弃 */
+function isTrustedRemoteMediaUrl(url) {
+  if (!isRemoteUrl(url)) return false
+  try {
+    const u = new URL(url)
+    if (u.searchParams.has('OSSAccessKeyId')) return true
+    const host = String(u.hostname || '').toLowerCase()
+    if (typeof location !== 'undefined' && host === String(location.hostname || '').toLowerCase()) return true
+    if (/aliyuncs\.com$/i.test(host)) return true
+    if (/oss-cn-/i.test(host)) return true
+    if (/maihuamei\.com$/i.test(host)) return true
+    return false
+  } catch {
+    return false
+  }
+}
+
 function isOssOrCachedUrl(path, url) {
   if (!url) return false
   if (isRemoteUrl(url)) return true
@@ -160,6 +177,38 @@ export function mediaGridUrl(raw, explicitThumb) {
   return ''
 }
 
+/** 是否可作为播放源（允许 static / 可信 OSS / 同源媒体代理；拒绝上游临时链） */
+export function mediaSourceIsPlayable(raw) {
+  const path = normalizeMediaPath(raw)
+  if (!path) return false
+  if (path.startsWith('static/')) return true
+  if (path.startsWith('api/media/download-video/') || path.startsWith('api/media/play-video/')) return true
+  if (isRemoteUrl(path)) return isTrustedRemoteMediaUrl(path)
+  return false
+}
+
+/** 从 ledger 条目挑选可播放源路径（不含上游临时链） */
+export function pickPlayableMediaSource(item) {
+  if (!item) return ''
+  const candidates = [
+    item.display_video_url,
+    item.displayVideoUrl,
+    item.display_image_url,
+    item.displayImageUrl,
+    item.local_path,
+    item.localPath,
+    item.video_url,
+    item.videoUrl,
+    item.image_url,
+    item.imageUrl,
+  ]
+  for (const raw of candidates) {
+    const value = String(raw || '').trim()
+    if (mediaSourceIsPlayable(value)) return value
+  }
+  return ''
+}
+
 /** 页面展示 URL：优先 OSS；解析完成前不回落到 /static/，避免阻塞页面且减轻应用服务器流量 */
 export function mediaDisplayUrl(raw) {
   void cacheVersion.value
@@ -167,6 +216,7 @@ export function mediaDisplayUrl(raw) {
   if (!path) return ''
   if (/^asset:\/\//i.test(path)) return ''
   if (path.startsWith('http://') || path.startsWith('https://')) {
+    if (!isTrustedRemoteMediaUrl(path)) return ''
     if (isOssSignedUrl(path)) {
       if (urlCache.value[path]) return urlCache.value[path]
       scheduleResolve(path)

@@ -42,8 +42,14 @@ export const VIDEO_ADMIN_LEDGER_COLUMNS = {
 const COMPLETED_STATUSES = ['completed', 'succeeded', 'success'] as const
 const PNL_ROW_CAP = 12000
 
+/** 复刻 / 婚礼微电影 / 企业微短剧不进各视频通道管理明细 */
+const HIDDEN_CHANNEL_STYLES = sql`instr(coalesce(${schema.videoGenerations.style}, ''), 'viral_remake') = 0 and instr(coalesce(${schema.videoGenerations.style}, ''), 'wedding_film') = 0 and instr(coalesce(${schema.videoGenerations.style}, ''), 'enterprise_promo') = 0`
+
 function providerVideoAdminWhere(provider: string, query: ProviderVideoAdminQuery = {}): SQL {
-  const parts: SQL[] = [eq(schema.videoGenerations.provider, provider)]
+  const parts: SQL[] = [
+    eq(schema.videoGenerations.provider, provider),
+    HIDDEN_CHANNEL_STYLES,
+  ]
   if (query.since) {
     parts.push(gte(VIDEO_ADMIN_EFFECTIVE_CREATED_AT, query.since))
   }
@@ -86,6 +92,7 @@ export function listProviderVideosForPnl(opts: {
 }) {
   const whereParts = [
     eq(schema.videoGenerations.provider, opts.provider),
+    HIDDEN_CHANNEL_STYLES,
   ]
   if (opts.days != null && Number(opts.days) > 0) {
     const since = new Date(Date.now() - Number(opts.days) * 24 * 3600 * 1000).toISOString()

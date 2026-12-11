@@ -1,6 +1,8 @@
+import fs from 'fs'
 import { and, desc, eq, inArray, ne } from 'drizzle-orm'
 import { db, schema, sqlite } from '../db/index.js'
 import { now } from '../utils/response.js'
+import { getAbsolutePath, saveUploadedFile } from '../utils/storage.js'
 import {
   COMIC_COURSE_CAMP_START_DATE,
   COMIC_COURSE_DAYS,
@@ -10,18 +12,119 @@ import {
   COMIC_COURSE_PHASES,
   COMIC_COURSE_TAGLINE,
   COMIC_COURSE_TITLE,
+  COURSE_AUTO_CHECK_FROM_DAY,
+  COURSE_GRADE_FROM_DAY,
+  COURSE_GRADE_OPTIONAL_FOR_A,
+  COURSE_GRADE_OPTIONAL_FOR_A_PLUS,
   COURSE_HOMEWORK_VIDEO_ONLY_FROM_DAY,
+  computeDayGrade,
   courseDayCount,
+  dayUsesGrade,
   getCourseDay,
   getCourseTask,
+  resolveTaskTier,
   visibleDayTasks,
   visibleHomeworkTasks,
   type CourseDayDef,
   type CourseTaskDef,
 } from '../data/comic-course-curriculum.js'
-import { canManageTeamMembers, getUserTeams, listTeamMembers } from './teams.js'
+import {
+  COURSE_TRACKS,
+  DEFAULT_COURSE_TRACK,
+  courseTrackMaxDay,
+  getCourseTrack,
+  isCourseTrackId,
+  normalizeCourseTrack,
+  type CourseTrackId,
+} from '../data/comic-course-tracks.js'
+import {
+  getCourseHomeworkDurationSettings,
+  resolveHomeworkMinVideoSec,
+  setCourseHomeworkDurationSettings,
+} from './course-homework-settings.js'
+import {
+  addCoursePauseRange,
+  cancelCoursePauseRange,
+  countPausedDaysInRange,
+  getCoursePausePublicStatus,
+  getCoursePauseSettings,
+} from './course-pause-settings.js'
+import {
+  addCourseCompletedBlockPhone,
+  getCourseCompletedBlockSettings,
+  getCourseStudentOverride,
+  setCourseCompletedBlockSettings,
+  upsertCourseStudentOverride,
+  userBlocksCompletedCourseDays,
+  userPreferredCourseDay,
+  userWaivedCourseDays,
+} from './course-completed-block-settings.js'
+import {
+  sanitizeUserFacingLocalPath,
+  sanitizeUserFacingMediaUrl,
+} from '../utils/user-facing-media-url.js'
+import {
+  COURSE_CHECK_ETA_MINUTES,
+  dayUsesAutoCheck,
+  rescueStaleCheckingSubmission,
+  scheduleCourseHomeworkAutoCheck,
+  submissionCountsAsComplete,
+} from './course-homework-auto-check.js'
+import { canManageTeamMembers, getUserTeams, listTeamMembers, userHasTeamAccess } from './teams.js'
 
-const MIN_VIDEO_DURATION = 14
+export {
+  COURSE_AUTO_CHECK_FROM_DAY,
+  COURSE_CHECK_ETA_MINUTES,
+  COURSE_GRADE_FROM_DAY,
+  COURSE_GRADE_OPTIONAL_FOR_A,
+  COURSE_GRADE_OPTIONAL_FOR_A_PLUS,
+}
+
+export {
+  COURSE_TRACKS,
+  DEFAULT_COURSE_TRACK,
+  getCourseTrack,
+  isCourseTrackId,
+  normalizeCourseTrack,
+  type CourseTrackId,
+}
+
+/** 交作业最短时长（读后台配置） */
+export function homeworkMinVideoSec(day: number, durationSec?: number | null) {
+  return resolveHomeworkMinVideoSec(day, durationSec)
+}
+
+export function taskHomeworkMinVideoSec(
+  day: number,
+  task: { key?: string; durationSec?: number | null } | null | undefined,
+) {
+  return homeworkMinVideoSec(day, task?.durationSec)
+}
+
+export {
+  getCourseHomeworkDurationSettings,
+  setCourseHomeworkDurationSettings,
+}
+
+export {
+  addCoursePauseRange,
+  cancelCoursePauseRange,
+  getCoursePausePublicStatus,
+  getCoursePauseSettings,
+}
+
+export {
+  addCourseCompletedBlockPhone,
+  getCourseCompletedBlockSettings,
+  getCourseStudentOverride,
+  setCourseCompletedBlockSettings,
+  upsertCourseStudentOverride,
+  userBlocksCompletedCourseDays,
+  userPreferredCourseDay,
+  userWaivedCourseDays,
+}
+
+const DURATION_EPS = 0.05
 
 /** 网格用小图：/course/day12/foo.png → /course/day12/thumbs/foo.jpg；非 png 仍用原图 */
 function exampleThumbUrl(imageUrl: string) {
@@ -100,13 +203,15 @@ function parseDateOnly(s: string): Date {
   return new Date(Date.UTC(y, (m || 1) - 1, d || 1))
 }
 
-/** 报名日起算的第几天（含第 1 天），上限为课表总天数；可被 OPEN_THROUGH_DAY 手动封顶 */
+/** 报名日起算的第几天（含第 1 天），上限为课表总天数；可被 OPEN_THROUGH_DAY 手动封顶；暂停日不推进 */
 export function computeCurrentDay(startDate: string, today = shanghaiDateString()): number {
   const start = parseDateOnly(startDate)
   const end = parseDateOnly(today)
   const diff = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1
   if (diff < 1) return 1
-  let day = Math.min(courseDayCount(), diff)
+  const paused = countPausedDaysInRange(String(startDate).slice(0, 10), String(today).slice(0, 10))
+  const activeDays = Math.max(1, diff - paused)
+  let day = Math.min(courseDayCount(), activeDays)
   let cap = COMIC_COURSE_OPEN_THROUGH_DAY
   const effectiveFrom = String(COMIC_COURSE_OPEN_THROUGH_EFFECTIVE_FROM || '').slice(0, 10)
   // 生效日未到：仍按上一档封顶（当前为第10天档 → 生效前封顶第9天）
@@ -144,10 +249,28 @@ function resourceKey(type: string, id: number) {
   return `${type}:${id}`
 }
 
+function parseSubmissionMeta(raw: unknown): Record<string, any> {
+  if (!raw || typeof raw !== 'string') return {}
+  try {
+    const v = JSON.parse(raw)
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  } catch {
+    return {}
+  }
+}
+
+/** 重新提交时被换下的记录，永久占用，不能再交到任何任务 */
+function replacedResourceKeys(meta: unknown): string[] {
+  const keys = parseSubmissionMeta(meta).replaced_keys
+  return Array.isArray(keys) ? keys.map((k) => String(k)).filter(Boolean) : []
+}
+
 function collectUsedResourceKeys(enrollmentId: number, exceptSubId?: number) {
   const used = new Set<string>()
   for (const s of listSubmissions(enrollmentId)) {
-    if (s.status === 'rejected') continue
+    for (const k of replacedResourceKeys(s.meta)) used.add(k)
+    // 需修改 / 已拒绝：不占用素材，便于按反馈重交
+    if (s.status === 'rejected' || s.status === 'needs_revision') continue
     if (exceptSubId && s.id === exceptSubId) continue
     const rt = String(s.resourceType || '')
     if (!rt || rt === 'checklist') continue
@@ -180,7 +303,7 @@ function assertResourcesNotReused(
     if (uniq.has(id)) throw new Error(`记录 #${id} 不能在同一次作业里重复勾选`)
     uniq.add(id)
     if (used.has(resourceKey(resourceType, id))) {
-      throw new Error(`记录 #${id} 已用于其他作业，每条图片或视频只能提交一次`)
+      throw new Error(`记录 #${id} 不可用于交作业`)
     }
   }
 }
@@ -192,7 +315,12 @@ export function findUserByUsernameOrPhone(usernameOrPhone: string) {
   return row || null
 }
 
-export function getEnrollment(userId: number, courseId = COMIC_COURSE_ID) {
+function isWithdrawnEnrollmentStatus(status: string | null | undefined) {
+  const s = String(status || 'active').trim().toLowerCase()
+  return s === 'withdrawn' || s === 'inactive' || s === 'cancelled' || s === 'canceled'
+}
+
+function findEnrollmentRow(userId: number, courseId = COMIC_COURSE_ID) {
   const [row] = db.select().from(schema.courseEnrollments).where(and(
     eq(schema.courseEnrollments.userId, userId),
     eq(schema.courseEnrollments.courseId, courseId),
@@ -200,9 +328,83 @@ export function getEnrollment(userId: number, courseId = COMIC_COURSE_ID) {
   return row || null
 }
 
-/** 实战营进度开营日：全员同一天，避免晚报名的人卡在 Day1 */
+export function getEnrollment(userId: number, courseId = COMIC_COURSE_ID) {
+  const row = findEnrollmentRow(userId, courseId)
+  if (!row) return null
+  // 移出实战营后退课：报名行保留，但对业务侧视为未报名
+  if (isWithdrawnEnrollmentStatus(row.status)) return null
+  return row
+}
+
+/** 退出实战营课程（保留作业历史；剧本助手 / 课表进度不再关联） */
+export function unenrollUser(userId: number, courseId = COMIC_COURSE_ID, note?: string) {
+  const row = findEnrollmentRow(userId, courseId)
+  if (!row) return null
+  if (isWithdrawnEnrollmentStatus(row.status)) return row
+  const ts = now()
+  const nextNote = note
+    ? [String(row.note || '').trim(), note].filter(Boolean).join(' | ')
+    : row.note
+  db.update(schema.courseEnrollments).set({
+    status: 'withdrawn',
+    note: nextNote,
+    updatedAt: ts,
+  }).where(eq(schema.courseEnrollments.id, row.id)).run()
+  return findEnrollmentRow(userId, courseId)
+}
+
+/** 是否仍在实战营团队（退课后只有回队才允许自动恢复报名） */
+export function userOnCourseTeam(userId: number) {
+  const teamId = findCourseTeamId()
+  if (teamId == null) return false
+  return userHasTeamAccess(userId, teamId)
+}
+
+/**
+ * 获取或创建报名。
+ * 已退课且不在实战营团队 → 不自动恢复，返回 null。
+ */
+export function getOrCreateActiveEnrollment(userId: number, note = 'auto-enroll on first visit') {
+  const active = getEnrollment(userId)
+  if (active) return enrollUser({ userId }) // 补齐缺省班次
+  const raw = findEnrollmentRow(userId)
+  if (raw && isWithdrawnEnrollmentStatus(raw.status) && !userOnCourseTeam(userId)) {
+    return null
+  }
+  return enrollUser({ userId, note, track: DEFAULT_COURSE_TRACK })
+}
+
+/** 首期历史开营日（仅作参考；进度按个人开课日） */
 export function courseCampStartDate() {
   return COMIC_COURSE_CAMP_START_DATE
+}
+
+/** 学员个人开课日（随到随学） */
+export function enrollmentStartDate(enrollment?: { startDate?: string | null } | null): string {
+  const s = String(enrollment?.startDate || '').slice(0, 10)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  return shanghaiDateString()
+}
+
+export function enrollmentTrack(enrollment: { track?: string | null } | null | undefined): CourseTrackId {
+  return normalizeCourseTrack(enrollment?.track)
+}
+
+export function enrollmentTrackCap(enrollment: { track?: string | null } | null | undefined): number {
+  return courseTrackMaxDay(enrollmentTrack(enrollment), courseDayCount())
+}
+
+function serializeTrack(enrollment: { track?: string | null } | null | undefined) {
+  const def = getCourseTrack(enrollment?.track)
+  return {
+    id: def.id,
+    label: def.label,
+    short_label: def.shortLabel,
+    months: def.months,
+    max_day: def.maxDay,
+    available_max_day: courseTrackMaxDay(def.id, courseDayCount()),
+    goal: def.goal,
+  }
 }
 
 export function enrollUser(opts: {
@@ -210,27 +412,35 @@ export function enrollUser(opts: {
   startDate?: string
   note?: string
   courseId?: string
+  track?: CourseTrackId | string
 }) {
   const courseId = opts.courseId || COMIC_COURSE_ID
-  const existing = getEnrollment(opts.userId, courseId)
+  // 含 withdrawn：避免退课后再次报名撞唯一索引
+  const existing = findEnrollmentRow(opts.userId, courseId)
   const ts = now()
-  const startDate = (opts.startDate || COMIC_COURSE_CAMP_START_DATE).slice(0, 10)
+  // 随到随学：新学员默认从今天开课；已有学员保留原 start_date，除非显式传入
+  const startDate = (opts.startDate || shanghaiDateString()).slice(0, 10)
+  const track = opts.track != null ? normalizeCourseTrack(opts.track) : undefined
   if (existing) {
     const patch: Record<string, unknown> = {
       status: 'active',
       note: opts.note != null ? opts.note : existing.note,
       updatedAt: ts,
     }
-    // 对齐到全营开营日（晚报名不应少解锁天数）
-    if (String(existing.startDate || '').slice(0, 10) !== COMIC_COURSE_CAMP_START_DATE) {
-      patch.startDate = COMIC_COURSE_CAMP_START_DATE
+    if (opts.startDate) {
+      patch.startDate = String(opts.startDate).slice(0, 10)
+    } else if (!existing.startDate) {
+      patch.startDate = startDate
     }
+    if (track) patch.track = track
+    else if (!existing.track) patch.track = DEFAULT_COURSE_TRACK
     db.update(schema.courseEnrollments).set(patch).where(eq(schema.courseEnrollments.id, existing.id)).run()
     return getEnrollment(opts.userId, courseId)!
   }
   const result = db.insert(schema.courseEnrollments).values({
     userId: opts.userId,
     courseId,
+    track: track || DEFAULT_COURSE_TRACK,
     startDate,
     status: 'active',
     note: opts.note || null,
@@ -242,16 +452,114 @@ export function enrollUser(opts: {
   return row!
 }
 
-/** 启动时把全部报名记录的开营日对齐到全营开营日 */
-export function syncCourseEnrollmentStartDates(courseId = COMIC_COURSE_ID) {
-  const result = db.update(schema.courseEnrollments).set({
-    startDate: COMIC_COURSE_CAMP_START_DATE,
-    updatedAt: now(),
-  }).where(and(
-    eq(schema.courseEnrollments.courseId, courseId),
-    ne(schema.courseEnrollments.startDate, COMIC_COURSE_CAMP_START_DATE),
-  )).run()
+/** 启动：全部报名记录缺省班次归入 1 个月班 */
+export function syncCourseEnrollmentTracks(courseId = COMIC_COURSE_ID) {
+  const result = sqlite.prepare(`
+    UPDATE course_enrollments
+    SET track = ?, updated_at = ?
+    WHERE course_id = ?
+      AND (track IS NULL OR TRIM(track) = '' OR track NOT IN ('month1','month2','month3'))
+  `).run(DEFAULT_COURSE_TRACK, now(), courseId)
   return Number(result.changes) || 0
+}
+
+/** 管理员：设置学员班次 */
+export function setEnrollmentTrack(userId: number, trackRaw: string, courseId = COMIC_COURSE_ID) {
+  if (!isCourseTrackId(trackRaw)) {
+    throw new Error('班次无效，可选：month1 / month2 / month3')
+  }
+  const enrollment = enrollUser({ userId, courseId, track: trackRaw })
+  return enrollment
+}
+
+/**
+ * 课表插入第17–21天（过肩/对话调度）后，原第18天及以后整体 +4。
+ * 一次性迁移：用标记表防重复执行（旧判断 maxDay>=36 在学员未到第36天时会反复 +4）。
+ */
+export function migrateCourseSubmissionDaysForOtsInsert(courseId = COMIC_COURSE_ID) {
+  if (courseDayCount() < 39) return 0
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS course_schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )
+  `)
+  const flag = 'ots_insert_day_shift_v1'
+  const existed = sqlite.prepare(`
+    SELECT 1 AS ok FROM course_schema_migrations WHERE id = ? LIMIT 1
+  `).get(flag) as { ok: number } | undefined
+  if (existed?.ok) return 0
+  const result = sqlite.prepare(`
+    UPDATE course_task_submissions
+    SET day = day + 4, updated_at = ?
+    WHERE course_id = ? AND day >= 18
+  `).run(now(), courseId)
+  sqlite.prepare(`
+    INSERT OR IGNORE INTO course_schema_migrations (id, applied_at) VALUES (?, ?)
+  `).run(flag, now())
+  return Number(result.changes) || 0
+}
+
+/**
+ * 第23–36天插入光/构图/情绪专项后，原第23天及以后整体 +14 → 现第37–55天。
+ */
+export function migrateCourseSubmissionDaysForSpecialsInsert(courseId = COMIC_COURSE_ID) {
+  if (courseDayCount() < 55) return 0
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS course_schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )
+  `)
+  const flag = 'specials_d23_36_shift_v1'
+  const existed = sqlite.prepare(`
+    SELECT 1 AS ok FROM course_schema_migrations WHERE id = ? LIMIT 1
+  `).get(flag) as { ok: number } | undefined
+  if (existed?.ok) return 0
+  const result = sqlite.prepare(`
+    UPDATE course_task_submissions
+    SET day = day + 14, updated_at = ?
+    WHERE course_id = ? AND day >= 23
+  `).run(now(), courseId)
+  sqlite.prepare(`
+    INSERT OR IGNORE INTO course_schema_migrations (id, applied_at) VALUES (?, ?)
+  `).run(flag, now())
+  return Number(result.changes) || 0
+}
+
+/**
+ * 第29–30天插入月末收官后，原第29天及以后整体 +2 → 情绪专项起第31天、干货起第39天。
+ */
+export function migrateCourseSubmissionDaysForMonth1WrapInsert(courseId = COMIC_COURSE_ID) {
+  if (courseDayCount() < 57) return 0
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS course_schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )
+  `)
+  const flag = 'month1_wrap_d29_30_shift_v1'
+  const existed = sqlite.prepare(`
+    SELECT 1 AS ok FROM course_schema_migrations WHERE id = ? LIMIT 1
+  `).get(flag) as { ok: number } | undefined
+  if (existed?.ok) return 0
+  const result = sqlite.prepare(`
+    UPDATE course_task_submissions
+    SET day = day + 2, updated_at = ?
+    WHERE course_id = ? AND day >= 29
+  `).run(now(), courseId)
+  sqlite.prepare(`
+    INSERT OR IGNORE INTO course_schema_migrations (id, applied_at) VALUES (?, ?)
+  `).run(flag, now())
+  return Number(result.changes) || 0
+}
+
+/**
+ * 随到随学后不再对齐全营开营日。
+ * 保留函数供启动脚本调用，始终返回 0。
+ */
+export function syncCourseEnrollmentStartDates(_courseId = COMIC_COURSE_ID) {
+  return 0
 }
 
 /** 启动时给示例学员报名（用户存在才写） */
@@ -271,14 +579,48 @@ function listSubmissions(enrollmentId: number) {
 }
 
 function taskDone(subs: ReturnType<typeof listSubmissions>, day: number, taskKey: string) {
-  return subs.some((s) => s.day === day && s.taskKey === taskKey && s.status !== 'rejected')
+  return subs.some((s) => s.day === day && s.taskKey === taskKey && submissionCountsAsComplete(s.status, day))
 }
 
 function dayProgress(dayDef: CourseDayDef, subs: ReturnType<typeof listSubmissions>) {
   const tasks = visibleHomeworkTasks(dayDef)
-  const total = tasks.length
-  const done = tasks.filter((t) => taskDone(subs, dayDef.day, t.key)).length
-  return { total, done, complete: total > 0 && done >= total }
+  const dayNum = dayDef.day
+  const gradeOn = dayUsesGrade(dayNum)
+  const requiredTasks = tasks.filter((t) => resolveTaskTier(dayNum, t) === 'required')
+  const optionalTasks = tasks.filter((t) => resolveTaskTier(dayNum, t) === 'optional')
+  const requiredDone = requiredTasks.filter((t) => taskDone(subs, dayNum, t.key)).length
+  const optionalDone = optionalTasks.filter((t) => taskDone(subs, dayNum, t.key)).length
+  const done = tasks.filter((t) => taskDone(subs, dayNum, t.key)).length
+  // 无作业日（如第29天作品集准备日）视为已完成；有评级后只卡必做；此前全部作业都要交
+  const complete = gradeOn
+    ? requiredTasks.length === 0 || requiredDone >= requiredTasks.length
+    : tasks.length === 0 || done >= tasks.length
+  const grade = computeDayGrade({
+    day: dayNum,
+    requiredTotal: requiredTasks.length,
+    requiredDone,
+    optionalDone,
+  })
+  return {
+    total: tasks.length,
+    done,
+    complete,
+    grade_enabled: gradeOn,
+    required_total: requiredTasks.length,
+    required_done: requiredDone,
+    optional_total: optionalTasks.length,
+    optional_done: optionalDone,
+    grade,
+    grade_next: gradeOn
+      ? (grade === 'A+'
+        ? null
+        : grade === 'A'
+          ? { target: 'A+', need_optional: Math.max(0, COURSE_GRADE_OPTIONAL_FOR_A_PLUS - optionalDone) }
+          : grade === 'B'
+            ? { target: 'A', need_optional: Math.max(0, COURSE_GRADE_OPTIONAL_FOR_A - optionalDone) }
+            : { target: 'B', need_required: Math.max(0, requiredTasks.length - requiredDone) })
+      : null,
+  }
 }
 
 /** 老用户第1天视为已完成；2026-11-01 起开通的账号按作业提交 */
@@ -293,16 +635,105 @@ function isDayLearningComplete(
   return dayProgress(def, subs).complete
 }
 
+/**
+ * 指定学员：前 N 天「当天任务完成 → 立刻解锁下一天」，可一天连做多天。
+ * 第 N 天做完后不再靠完成抢开第 N+1 天，改回跟日历。
+ * 当前仅刘雨（id=48 / 15660037916）。
+ */
+export const COURSE_BINGE_UNLOCK_THROUGH_DAY = 10
+const COURSE_BINGE_UNLOCK_USER_IDS = new Set<number>([48])
+const COURSE_BINGE_UNLOCK_USERNAMES = new Set<string>(['15660037916'])
+
+export function userHasCourseBingeUnlock(userId: number, username?: string | null) {
+  if (COURSE_BINGE_UNLOCK_USER_IDS.has(Number(userId))) return true
+  const name = String(username || '').trim()
+  return !!name && COURSE_BINGE_UNLOCK_USERNAMES.has(name)
+}
+
+/** 从第1天起连续完成到第几天（0=第1天未完成） */
+export function consecutiveCompletedThroughDay(
+  subs: ReturnType<typeof listSubmissions>,
+  requireDay1Homework: boolean,
+  throughDay = COURSE_BINGE_UNLOCK_THROUGH_DAY,
+): number {
+  const last = Math.max(1, Math.min(courseDayCount(), throughDay))
+  let n = 0
+  for (let d = 1; d <= last; d += 1) {
+    if (!isDayLearningComplete(d, subs, requireDay1Homework)) break
+    n = d
+  }
+  return n
+}
+
+/**
+ * 学员有效开课日 = max(日历日, 完成推进日)。
+ * 完成推进：连续完成到 k → 解锁 min(throughDay, k+1)；完成第 throughDay 天后不再抢开更后日。
+ */
+export function resolveEffectiveCourseDay(opts: {
+  userId: number
+  username?: string | null
+  startDate: string
+  trackCap: number
+  subs: ReturnType<typeof listSubmissions>
+  requireDay1Homework: boolean
+  today?: string
+}): {
+  calendarDay: number
+  currentDay: number
+  binge: {
+    enabled: boolean
+    through_day: number
+    completed_through: number
+    unlocked_by_progress: number
+  }
+} {
+  const trackCap = Math.max(1, opts.trackCap)
+  const calendarDay = Math.min(computeCurrentDay(opts.startDate, opts.today), trackCap)
+  const enabled = userHasCourseBingeUnlock(opts.userId, opts.username)
+  if (!enabled) {
+    return {
+      calendarDay,
+      currentDay: calendarDay,
+      binge: {
+        enabled: false,
+        through_day: COURSE_BINGE_UNLOCK_THROUGH_DAY,
+        completed_through: 0,
+        unlocked_by_progress: calendarDay,
+      },
+    }
+  }
+  const completedThrough = consecutiveCompletedThroughDay(
+    opts.subs,
+    opts.requireDay1Homework,
+    COURSE_BINGE_UNLOCK_THROUGH_DAY,
+  )
+  const unlockedByProgress = Math.min(COURSE_BINGE_UNLOCK_THROUGH_DAY, completedThrough + 1)
+  const currentDay = Math.min(trackCap, Math.max(calendarDay, unlockedByProgress))
+  return {
+    calendarDay,
+    currentDay,
+    binge: {
+      enabled: true,
+      through_day: COURSE_BINGE_UNLOCK_THROUGH_DAY,
+      completed_through: completedThrough,
+      unlocked_by_progress: unlockedByProgress,
+    },
+  }
+}
+
 /** 已开课日中尚未完成的天数（老用户不含第1天） */
 export function listIncompleteCourseDays(
   currentDay: number,
   subs: ReturnType<typeof listSubmissions>,
   requireDay1Homework = false,
+  waivedDays: number[] = [],
 ): number[] {
+  const waived = new Set((waivedDays || []).map((d) => Math.floor(Number(d))).filter((d) => d > 0))
   const out: number[] = []
   const last = Math.max(1, Math.min(courseDayCount(), currentDay))
   const from = requireDay1Homework ? 1 : 2
   for (let d = from; d <= last; d += 1) {
+    if (waived.has(d)) continue
     if (!isDayLearningComplete(d, subs, requireDay1Homework)) out.push(d)
   }
   return out
@@ -317,10 +748,55 @@ export function maxStudentContentDay(
   currentDay: number,
   subs: ReturnType<typeof listSubmissions>,
   requireDay1Homework = false,
+  waivedDays: number[] = [],
 ): number {
-  const incomplete = listIncompleteCourseDays(currentDay, subs, requireDay1Homework)
+  const incomplete = listIncompleteCourseDays(currentDay, subs, requireDay1Homework, waivedDays)
   if (incomplete.length < COURSE_BACKLOG_LOCK_AT) return currentDay
   return incomplete[COURSE_BACKLOG_LOCK_AT - 1] || currentDay
+}
+
+/**
+ * 学员「当日课表」日：按个人进度，不是全营日历日。
+ * - 有未完成日 → 最早未完成日（正在补/正在学）
+ * - 已全部完成已开放日 → 跟日历 currentDay
+ */
+export function resolveStudentStudyDay(userId: number): {
+  studyDay: number
+  calendarDay: number
+  maxContentDay: number
+  incompleteDays: number[]
+} | null {
+  const enrollment = getEnrollment(userId)
+  if (!enrollment) return null
+  const trackCap = enrollmentTrackCap(enrollment)
+  const startDate = enrollmentStartDate(enrollment)
+  const requireDay1Homework = userMustCompleteDay1(userId)
+  const subs = listSubmissions(enrollment.id)
+  const [me] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
+  const { calendarDay, currentDay } = resolveEffectiveCourseDay({
+    userId,
+    username: me?.username,
+    startDate,
+    trackCap,
+    subs,
+    requireDay1Homework,
+  })
+  const waivedDays = userWaivedCourseDays(me?.username)
+  const incompleteDays = listIncompleteCourseDays(currentDay, subs, requireDay1Homework, waivedDays)
+  const maxContentDay = Math.min(
+    maxStudentContentDay(currentDay, subs, requireDay1Homework, waivedDays),
+    trackCap,
+  )
+  const preferred = userPreferredCourseDay(me?.username)
+  const studyDay = preferred && incompleteDays.includes(preferred)
+    ? preferred
+    : (incompleteDays.length > 0 ? incompleteDays[0]! : currentDay)
+  return {
+    studyDay: Math.max(1, Math.min(trackCap, studyDay)),
+    calendarDay,
+    maxContentDay,
+    incompleteDays,
+  }
 }
 
 export function courseBacklogLockMessage(incompleteDays: number[]): string {
@@ -369,7 +845,7 @@ export function listUserVideosForCourseDay(userId: number, startDate: string, da
       status: r.status,
       duration: r.duration,
       prompt: r.prompt || '',
-      video_url: r.videoUrl || r.minioUrl || r.localPath || null,
+      video_url: videoPlayPath(r),
       created_at: r.createdAt,
       completed_at: r.completedAt,
     }))
@@ -396,6 +872,10 @@ function serializeDayPublic(
     backlogReason?: string | null
     /** 2026-11-01 起开通的账号第1天必须交作业 */
     requireDay1Homework?: boolean
+    /** 轻量日卡：不带任务正文/示例/提交素材（/course/me 用） */
+    lite?: boolean
+    /** 个性化跳过日（视为已完成） */
+    waivedDays?: number[]
   },
 ) {
   const calendarOpened = dayDef.day <= currentDay
@@ -405,14 +885,16 @@ function serializeDayPublic(
   const contentUnlocked = !!opts?.revealAll || canSubmit
   const progress = dayProgress(dayDef, subs)
   const waiveDay1 = dayDef.day === 1 && !opts?.requireDay1Homework
-  if (waiveDay1) {
+  const waiveOverride = !!(opts?.waivedDays || []).includes(dayDef.day)
+  if (waiveDay1 || waiveOverride) {
     progress.complete = true
     if (progress.total > 0) progress.done = progress.total
   }
   const calendarDate = opts?.startDate
     ? courseDayCalendarDate(opts.startDate, dayDef.day)
     : null
-  const dayVideos = (contentUnlocked && opts?.includeVideos && opts.userId && opts.startDate)
+  const lite = !!opts?.lite
+  const dayVideos = (!lite && contentUnlocked && opts?.includeVideos && opts.userId && opts.startDate)
     ? listUserVideosForCourseDay(opts.userId, opts.startDate, dayDef.day)
     : null
 
@@ -435,12 +917,65 @@ function serializeDayPublic(
         ? (opts?.backlogReason || courseBacklogLockMessage(listIncompleteCourseDays(currentDay, subs, !!opts?.requireDay1Homework)))
         : '尚未开课：开课日可见完整任务与剧本',
       calendar_date: calendarDate,
-      progress: waiveDay1
-        ? { total: dayDef.tasks.length, done: dayDef.tasks.length, complete: true }
-        : { total: dayDef.tasks.length, done: 0, complete: false },
+      progress: (() => {
+        const base = dayProgress(dayDef, waiveDay1 ? subs : [])
+        if (waiveDay1) {
+          return {
+            ...base,
+            done: base.total,
+            required_done: base.required_total,
+            optional_done: base.optional_total,
+            complete: true,
+            grade: dayUsesGrade(dayDef.day) ? 'B' as const : null,
+            grade_next: null,
+          }
+        }
+        return {
+          ...base,
+          done: 0,
+          required_done: 0,
+          optional_done: 0,
+          complete: false,
+          grade: null,
+          grade_next: null,
+        }
+      })(),
+      task_count: 0,
       tasks: [] as ReturnType<typeof serializeTask>[],
       examples: [] as Array<{ title: string; caption: string; image_url: string; thumb_url: string; video_url: string; group: string; prompt: string; forbid_prompt: string }>,
       materials: [] as Array<{ title: string; url: string; filename?: string }>,
+      materials_note: null as string | null,
+      day_videos: null,
+    }
+  }
+
+  const taskCount = visibleDayTasks(dayDef).filter((t) => t && t.key).length
+  if (lite) {
+    return {
+      day: dayDef.day,
+      title: dayDef.title,
+      theme: dayDef.theme,
+      difficulty: dayDef.difficulty,
+      summary: null,
+      day_requirement: null,
+      focus: [] as string[],
+      unlocked: true,
+      can_submit: canSubmit,
+      is_today: dayDef.day === currentDay,
+      is_future: dayDef.day > currentDay,
+      lock_kind: null as 'backlog' | 'schedule' | null,
+      locked_reason: canSubmit
+        ? null as string | null
+        : '讲师预览：学员未到开课日暂不可交作业',
+      calendar_date: calendarDate,
+      progress: canSubmit ? progress : (waiveDay1
+        ? { ...progress, done: progress.total, complete: true }
+        : { ...progress, done: 0, required_done: 0, optional_done: 0, complete: false, grade: null, grade_next: null }),
+      task_count: taskCount,
+      tasks: [] as ReturnType<typeof serializeTask>[],
+      examples: [] as Array<{ title: string; caption: string; image_url: string; thumb_url: string; video_url: string; group: string; prompt: string; forbid_prompt: string }>,
+      materials: [] as Array<{ title: string; url: string; filename?: string }>,
+      materials_note: null as string | null,
       day_videos: null,
     }
   }
@@ -465,6 +1000,7 @@ function serializeDayPublic(
     progress: canSubmit ? progress : (waiveDay1
       ? { total: dayDef.tasks.length, done: dayDef.tasks.length, complete: true }
       : { total: dayDef.tasks.length, done: 0, complete: false }),
+    task_count: taskCount,
     tasks: visibleDayTasks(dayDef)
       .filter((t): t is CourseTaskDef => !!t && !!t.key)
       .map((t) => serializeTask(t, dayDef.day, subs, {
@@ -486,16 +1022,31 @@ function serializeDayPublic(
       url: m.url,
       filename: m.filename || undefined,
     })),
+    materials_note: dayDef.materialsNote || null,
     day_videos: dayVideos,
   }
 }
 
+/** 播放源优先本地成片 / 可信 OSS；绝不下发上游临时链（否则前端白名单直接变「无预览」） */
 function videoPlayPath(row: {
+  id?: number
   videoUrl?: string | null
   minioUrl?: string | null
   localPath?: string | null
 }) {
-  return row.videoUrl || row.minioUrl || row.localPath || null
+  const local = sanitizeUserFacingLocalPath(row.localPath)
+  if (local) return local
+  const trusted =
+    sanitizeUserFacingMediaUrl(row.minioUrl)
+    || sanitizeUserFacingMediaUrl(row.videoUrl)
+  if (trusted) return trusted
+  // 已完成但未落盘：同源代理播放（服务端再拉上游），避免讲师/学员侧「已完成」却无画面
+  const id = Number(row.id)
+  const remote = String(row.videoUrl || '').trim()
+  if (Number.isFinite(id) && id > 0 && /^https?:\/\//i.test(remote)) {
+    return `/api/media/download-video/${id}`
+  }
+  return null
 }
 
 function hydrateSubmissionResources(
@@ -546,7 +1097,7 @@ function hydrateSubmissionResources(
         kind: 'image',
         label: `图片 #${id}`,
         status: r.status,
-        media_url: r.imageUrl || r.minioUrl || r.localPath || null,
+        media_url: imagePlayPath(r),
         prompt: r.prompt || '',
       }
     })
@@ -610,7 +1161,70 @@ function hydrateSubmissionResources(
       }
     })
   }
+  if (type === 'upload_video') {
+    // ids 仅占位；真实路径在 meta.uploaded_videos，由 serializeTask 合并
+    return ids.map((id, i) => ({
+      id,
+      kind: 'video',
+      label: `上传成片 #${i + 1}`,
+      media_url: null,
+    }))
+  }
   return ids.map((id) => ({ id, kind: type || 'unknown', label: `#${id}`, media_url: null }))
+}
+
+function hydrateUploadedVideos(meta: Record<string, any> | null | undefined) {
+  const raw = Array.isArray(meta?.uploaded_videos) ? meta!.uploaded_videos : []
+  return raw.map((item: any, i: number) => {
+    const path = String(item?.path || item?.url || '').trim().replace(/^\/+/, '')
+    const name = String(item?.name || '').trim() || `上传成片 #${i + 1}`
+    const url = path ? (path.startsWith('static/') ? `/${path}` : `/${path}`) : null
+    return {
+      id: i + 1,
+      kind: 'video',
+      label: name,
+      media_url: url,
+      status: 'uploaded',
+      prompt: null as string | null,
+    }
+  }).filter((x: { media_url: string | null }) => !!x.media_url)
+}
+
+/** 校验作品集上传路径归属当前学员 */
+export function assertCoursePortfolioUploadPaths(userId: number, paths: string[], need: number) {
+  const cleaned = paths
+    .map((p) => String(p || '').trim().replace(/^\/+/, ''))
+    .filter(Boolean)
+  if (cleaned.length < need) throw new Error(`请至少上传 ${need} 条自己剪辑后的成片`)
+  if (cleaned.length > 6) throw new Error('作品集最多上传 6 条成片')
+  const prefix = `static/course-portfolio/${userId}/`
+  for (const rel of cleaned) {
+    if (!rel.startsWith(prefix)) throw new Error('只能提交本页上传的剪辑成片')
+    if (rel.includes('..') || rel.includes('\\')) throw new Error('上传路径无效')
+    const abs = getAbsolutePath(rel)
+    if (!fs.existsSync(abs)) throw new Error(`文件不存在：${rel}`)
+  }
+  return cleaned
+}
+
+/** 作品集剪辑成片上传到学员专属目录 */
+export async function saveCoursePortfolioUpload(userId: number, file: File) {
+  const mime = String(file.type || '').toLowerCase()
+  const lowerName = String(file.name || '').toLowerCase()
+  const isVideo = mime.startsWith('video/')
+    || lowerName.endsWith('.mp4')
+    || lowerName.endsWith('.mov')
+    || lowerName.endsWith('.webm')
+    || lowerName.endsWith('.m4v')
+  if (!isVideo) throw new Error('仅支持 MP4 / MOV / WebM / M4V 视频')
+  if (file.size > 512 * 1024 * 1024) throw new Error('单个成片不能超过 512MB')
+  const buffer = await file.arrayBuffer()
+  const path = await saveUploadedFile(buffer, `course-portfolio/${userId}`, file.name)
+  return {
+    path,
+    url: `/${path}`,
+    name: file.name.replace(/\.[^.]+$/, '') || '剪辑成片',
+  }
 }
 
 function serializeTask(
@@ -619,12 +1233,26 @@ function serializeTask(
   subs: ReturnType<typeof listSubmissions>,
   opts?: { canSubmit?: boolean; userId?: number },
 ) {
-  const sub = subs.find((s) => s.day === day && s.taskKey === task.key)
+  let sub = subs.find((s) => s.day === day && s.taskKey === task.key)
+  if (sub && String(sub.status) === 'checking') {
+    const rescued = rescueStaleCheckingSubmission(sub)
+    if (rescued && rescued.id === sub.id) sub = rescued
+  }
   const canSubmit = opts?.canSubmit !== false
   const resourceIds = sub ? parseIdList(sub.resourceIds) : []
+  const status = String(sub?.status || '')
+  const autoCheck = dayUsesAutoCheck(day)
+  const meta = parseSubmissionMeta(sub?.meta)
   const resources = (sub && opts?.userId)
-    ? hydrateSubmissionResources(opts.userId, sub.resourceType, resourceIds)
+    ? (String(sub.resourceType || '') === 'upload_video'
+      ? hydrateUploadedVideos(meta)
+      : hydrateSubmissionResources(opts.userId, sub.resourceType, resourceIds))
     : []
+  const autoMeta = meta.auto_check && typeof meta.auto_check === 'object'
+    ? (meta.auto_check as Record<string, unknown>)
+    : null
+  const countsDone = !!sub && submissionCountsAsComplete(status, day)
+  const submittedVisible = !!sub && status !== 'rejected' && status !== 'needs_revision'
   return {
     key: task.key,
     type: task.type,
@@ -634,17 +1262,24 @@ function serializeTask(
     style: task.style || null,
     require_count: task.requireCount || 1,
     duration_sec: task.durationSec || null,
+    min_video_sec: task.portfolioUpload
+      ? null
+      : (task.type === 'video' ? taskHomeworkMinVideoSec(day, task) : null),
+    portfolio_upload: !!task.portfolioUpload,
     starter_prompt: task.starterPrompt || null,
     source_link: task.sourceLink || null,
     deep_link: task.deepLink,
     lock_in: task.lockIn,
     can_submit: canSubmit,
     requires_homework: task.homework !== false && !(task.type === 'image' && day >= COURSE_HOMEWORK_VIDEO_ONLY_FROM_DAY),
-    submitted: !!sub && sub.status !== 'rejected',
+    auto_check_enabled: autoCheck,
+    tier: resolveTaskTier(day, task),
+    submitted: submittedVisible || countsDone,
+    counts_as_done: countsDone,
     submission: sub
       ? {
           id: sub.id,
-          status: sub.status,
+          status,
           resource_type: sub.resourceType,
           resource_ids: resourceIds,
           resources,
@@ -653,20 +1288,31 @@ function serializeTask(
           review_match: sub.reviewMatch === 'match' || sub.reviewMatch === 'mismatch' ? sub.reviewMatch : null,
           review_note: sub.reviewNote || null,
           reviewed_at: sub.reviewedAt || null,
+          check_status: autoCheck ? status : null,
+          check_eta_minutes: status === 'checking' ? COURSE_CHECK_ETA_MINUTES : null,
+          check_message: status === 'checking'
+            ? `作业检查中，预计约 ${COURSE_CHECK_ETA_MINUTES} 分钟`
+            : status === 'needs_revision'
+              ? (sub.reviewNote || '请对照本条练习要点再交一版')
+              : status === 'passed'
+                ? (sub.reviewNote || '已通过系统检查')
+                : (autoMeta?.reason ? String(autoMeta.reason) : null),
         }
       : null,
   }
 }
 
 export function getCourseOverview(userId: number, viewer?: CourseViewer) {
-  let enrollment = getEnrollment(userId)
+  const enrollment = getOrCreateActiveEnrollment(userId)
   if (!enrollment) {
-    enrollment = enrollUser({ userId, note: 'auto-enroll on first visit' })
-  } else {
-    enrollment = enrollUser({ userId }) // 对齐全营开营日
+    return {
+      error: 'not_enrolled' as const,
+      message: '未报名实战营（已移出团队则不会自动恢复）',
+    }
   }
-  const campStart = COMIC_COURSE_CAMP_START_DATE
-  const currentDay = computeCurrentDay(campStart)
+  const startDate = enrollmentStartDate(enrollment)
+  const trackInfo = serializeTrack(enrollment)
+  const trackCap = trackInfo.available_max_day
   const subs = listSubmissions(enrollment.id)
   const [me] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
   const instructor = isCourseInstructor(viewer || {
@@ -676,30 +1322,73 @@ export function getCourseOverview(userId: number, viewer?: CourseViewer) {
     displayName: me?.displayName || undefined,
   })
   const requireDay1Homework = userMustCompleteDay1(userId)
-  const incompleteDays = listIncompleteCourseDays(currentDay, subs, requireDay1Homework)
-  const maxContentDay = instructor ? currentDay : maxStudentContentDay(currentDay, subs, requireDay1Homework)
+  const waivedDays = instructor ? [] : userWaivedCourseDays(me?.username)
+  const preferredDay = instructor ? null : userPreferredCourseDay(me?.username)
+  const { calendarDay, currentDay, binge } = resolveEffectiveCourseDay({
+    userId,
+    username: me?.username,
+    startDate,
+    trackCap,
+    subs,
+    requireDay1Homework,
+  })
+  const incompleteDays = listIncompleteCourseDays(currentDay, subs, requireDay1Homework, waivedDays)
+  const maxContentDay = instructor
+    ? currentDay
+    : Math.min(maxStudentContentDay(currentDay, subs, requireDay1Homework, waivedDays), trackCap)
   const backlogReason = incompleteDays.length >= COURSE_BACKLOG_LOCK_AT
     ? courseBacklogLockMessage(incompleteDays)
     : null
-  // 课表列表不带视频；今天详情带当天生成视频；讲师可看全部日期详情
-  const days = COMIC_COURSE_DAYS.map((d) => serializeDayPublic(d, currentDay, subs, {
+  const trackDays = COMIC_COURSE_DAYS.filter((d) => d.day <= trackCap)
+  // 概览只回轻量日卡（进度/解锁）；完整任务正文由 /course/days/:day 按需加载
+  const days = trackDays.map((d) => serializeDayPublic(d, currentDay, subs, {
     userId,
-    startDate: campStart,
-    includeVideos: d.day === currentDay && d.day <= maxContentDay,
+    startDate,
+    includeVideos: false,
     revealAll: instructor,
     maxContentDay,
     backlogReason,
     requireDay1Homework,
+    lite: true,
+    waivedDays,
   }))
   const completedDays = days.filter((d: any) => d.can_submit !== false && d.progress?.complete).length
   const today = days.find((d: any) => d.day === currentDay) || null
+  const nextTrackPreview = buildNextTrackPreview(trackInfo.id, { force: instructor })
   return {
     course: {
       id: COMIC_COURSE_ID,
       title: COMIC_COURSE_TITLE,
       tagline: COMIC_COURSE_TAGLINE,
-      total_days: courseDayCount(),
-      camp_start_date: campStart,
+      total_days: trackCap,
+      planned_total_days: trackInfo.max_day,
+      pacing: 'self',
+      camp_start_date: startDate,
+      legacy_camp_start_date: COMIC_COURSE_CAMP_START_DATE,
+      homework_duration: getCourseHomeworkDurationSettings(),
+      schedule_pause: getCoursePausePublicStatus(),
+      binge_unlock: binge.enabled
+        ? {
+            enabled: true,
+            through_day: binge.through_day,
+            completed_through: binge.completed_through,
+            unlocked_by_progress: binge.unlocked_by_progress,
+            message: `前${binge.through_day}天：当天任务完成后即可解锁下一天，可一天连学多天。`,
+          }
+        : { enabled: false },
+      auto_check_from_day: COURSE_AUTO_CHECK_FROM_DAY,
+      auto_check_eta_minutes: COURSE_CHECK_ETA_MINUTES,
+      grade_from_day: COURSE_GRADE_FROM_DAY,
+      grade_optional_for_a: COURSE_GRADE_OPTIONAL_FOR_A,
+      grade_optional_for_a_plus: COURSE_GRADE_OPTIONAL_FOR_A_PLUS,
+      tracks: COURSE_TRACKS.map((t) => ({
+        id: t.id,
+        label: t.label,
+        short_label: t.shortLabel,
+        months: t.months,
+        max_day: t.maxDay,
+        goal: t.goal,
+      })),
       phases: COMIC_COURSE_PHASES.map((p) => ({
         id: p.id,
         name: p.name,
@@ -712,16 +1401,21 @@ export function getCourseOverview(userId: number, viewer?: CourseViewer) {
     },
     enrollment: {
       id: enrollment.id,
-      start_date: campStart,
+      start_date: startDate,
       status: enrollment.status,
+      track: trackInfo.id,
+      track_label: trackInfo.label,
+      track_short_label: trackInfo.short_label,
+      track_max_day: trackInfo.max_day,
       current_day: currentDay,
+      calendar_day: calendarDay,
       today_date: shanghaiDateString(),
       max_content_day: maxContentDay,
     },
     stats: {
       completed_days: completedDays,
       submitted_tasks: subs.filter((s) => s.status !== 'rejected').length,
-      total_tasks: COMIC_COURSE_DAYS.reduce((n, d) => n + visibleHomeworkTasks(d).length, 0),
+      total_tasks: trackDays.reduce((n, d) => n + visibleHomeworkTasks(d).length, 0),
     },
     backlog: {
       lock_at: COURSE_BACKLOG_LOCK_AT,
@@ -731,19 +1425,46 @@ export function getCourseOverview(userId: number, viewer?: CourseViewer) {
       message: backlogReason,
     },
     is_instructor: instructor,
+    /** 全员（非讲师）：点开已完成日只提示「已完成」，不进详情 */
+    block_completed_days: !instructor && userBlocksCompletedCourseDays(me?.username),
+    /** 个性化默认打开日（若可学） */
+    preferred_day: preferredDay,
+    waived_days: waivedDays,
     today,
     days,
+    next_track_preview: nextTrackPreview,
+  }
+}
+
+/**
+ * 第二个月续学吸引（第29/30天展示进阶班宣传海报，不再列文字课表）。
+ * - 1个月班学员：第29/30天可见
+ * - 讲师/管理员：无论本人班次都可预览
+ */
+function buildNextTrackPreview(trackId: CourseTrackId, opts?: { force?: boolean }) {
+  if (trackId !== 'month1' && !opts?.force) return null
+  const month2 = getCourseTrack('month2')
+  return {
+    track_id: month2.id,
+    track_label: month2.label,
+    track_short_label: month2.shortLabel,
+    headline: 'AI漫剧进阶班',
+    pitch: '从「能出片」到「能成片」：表演情绪、专项强化、精品剪辑与毕业短片。',
+    day_from: 31,
+    day_to: Math.min(month2.maxDay, courseDayCount()),
+    poster_url: '/course/month2-poster.png',
+    days: [] as Array<{ day: number; title: string }>,
   }
 }
 
 export function getCourseDayDetail(userId: number, day: number, viewer?: CourseViewer) {
-  let enrollment = getEnrollment(userId)
-  if (!enrollment) enrollment = enrollUser({ userId, note: 'auto-enroll on first visit' })
-  else enrollment = enrollUser({ userId })
-  const campStart = COMIC_COURSE_CAMP_START_DATE
-  const currentDay = computeCurrentDay(campStart)
+  const enrollment = getOrCreateActiveEnrollment(userId)
+  if (!enrollment) return { error: 'not_enrolled' as const, message: '未报名实战营' }
+  const startDate = enrollmentStartDate(enrollment)
+  const trackInfo = serializeTrack(enrollment)
+  const trackCap = trackInfo.available_max_day
   const dayDef = getCourseDay(day)
-  if (!dayDef) return { error: 'not_found' as const }
+  if (!dayDef || day > trackCap) return { error: 'not_found' as const }
   const subs = listSubmissions(enrollment.id)
   const [me] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
   const instructor = isCourseInstructor(viewer || {
@@ -753,28 +1474,84 @@ export function getCourseDayDetail(userId: number, day: number, viewer?: CourseV
     displayName: me?.displayName || undefined,
   })
   const requireDay1Homework = userMustCompleteDay1(userId)
-  const incompleteDays = listIncompleteCourseDays(currentDay, subs, requireDay1Homework)
-  const maxContentDay = instructor ? currentDay : maxStudentContentDay(currentDay, subs, requireDay1Homework)
+  const waivedDays = instructor ? [] : userWaivedCourseDays(me?.username)
+  const { calendarDay, currentDay } = resolveEffectiveCourseDay({
+    userId,
+    username: me?.username,
+    startDate,
+    trackCap,
+    subs,
+    requireDay1Homework,
+  })
+  const incompleteDays = listIncompleteCourseDays(currentDay, subs, requireDay1Homework, waivedDays)
+  const maxContentDay = instructor
+    ? currentDay
+    : Math.min(maxStudentContentDay(currentDay, subs, requireDay1Homework, waivedDays), trackCap)
   const backlogReason = incompleteDays.length >= COURSE_BACKLOG_LOCK_AT
     ? courseBacklogLockMessage(incompleteDays)
     : null
   const card = serializeDayPublic(dayDef, currentDay, subs, {
     userId,
-    startDate: campStart,
+    startDate,
     includeVideos: true,
     revealAll: instructor,
     maxContentDay,
     backlogReason,
     requireDay1Homework,
+    waivedDays,
   })
+  const blockCompleted = !instructor && userBlocksCompletedCourseDays(me?.username)
+  if (blockCompleted && card.can_submit !== false && card.unlocked !== false && card.progress?.complete) {
+    return {
+      error: 'completed' as const,
+      message: '已完成',
+      day: {
+        day: card.day,
+        title: card.title,
+        unlocked: true,
+        can_submit: false,
+        is_today: card.is_today,
+        is_future: false,
+        progress: card.progress,
+        task_count: 0,
+        tasks: [],
+        examples: [],
+        materials: [],
+        materials_note: null,
+        day_videos: null,
+      },
+      enrollment: {
+        id: enrollment.id,
+        start_date: startDate,
+        status: enrollment.status,
+        track: trackInfo.id,
+        track_label: trackInfo.label,
+        track_short_label: trackInfo.short_label,
+        track_max_day: trackInfo.max_day,
+        current_day: currentDay,
+        calendar_day: calendarDay,
+        today_date: shanghaiDateString(),
+        max_content_day: maxContentDay,
+      },
+      block_completed_days: true,
+    }
+  }
   return {
     error: null,
     day: card,
+    next_track_preview: (day === 30 || day >= 28 || instructor)
+      ? buildNextTrackPreview(trackInfo.id, { force: instructor })
+      : null,
     enrollment: {
       id: enrollment.id,
-      start_date: campStart,
+      start_date: startDate,
       status: enrollment.status,
+      track: trackInfo.id,
+      track_label: trackInfo.label,
+      track_short_label: trackInfo.short_label,
+      track_max_day: trackInfo.max_day,
       current_day: currentDay,
+      calendar_day: calendarDay,
       today_date: shanghaiDateString(),
       max_content_day: maxContentDay,
     },
@@ -789,14 +1566,57 @@ export function getCourseDayDetail(userId: number, day: number, viewer?: CourseV
       id: COMIC_COURSE_ID,
       title: COMIC_COURSE_TITLE,
       tagline: COMIC_COURSE_TAGLINE,
-      total_days: courseDayCount(),
-      camp_start_date: campStart,
+      total_days: trackCap,
+      planned_total_days: trackInfo.max_day,
+      pacing: 'self',
+      camp_start_date: startDate,
     },
   }
 }
 
-function assertOwnedVideos(userId: number, ids: number[], need: number, _minDurationSec = MIN_VIDEO_DURATION) {
-  void _minDurationSec
+/** 此刻之前生成的视频一律视为已交过作业 */
+const COURSE_VIDEO_SUBMIT_CUTOFF_MS = Date.parse('2026-11-07T10:31:00+08:00')
+
+/** created_at 无时区时按 UTC 解析（与 SQLite strftime 口径一致） */
+function parseCreatedAtMs(raw: unknown): number {
+  const s = String(raw || '').trim()
+  if (!s) return Number.NaN
+  const iso = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) ? s : `${s.replace(' ', 'T')}Z`
+  return Date.parse(iso)
+}
+
+/** 截止时刻前生成、但讲师特批当天可交的视频 id（仍须是当天生成） */
+const COURSE_VIDEO_SUBMIT_CUTOFF_EXEMPT_IDS = new Set<number>([12162])
+
+/** 交作业只能用「上海今天」生成、且在截止时刻之后生成的记录（规则不对学员展示） */
+function homeworkFreshToday(createdAt: unknown, opts?: { videoId?: number }): boolean {
+  const t = parseCreatedAtMs(createdAt)
+  if (!Number.isFinite(t)) return false
+  const exempt = opts?.videoId != null && COURSE_VIDEO_SUBMIT_CUTOFF_EXEMPT_IDS.has(opts.videoId)
+  if (t < COURSE_VIDEO_SUBMIT_CUTOFF_MS && !exempt) return false
+  const { start, end } = shanghaiDayUtcRange(shanghaiDateString())
+  return t >= Date.parse(start) && t < Date.parse(end)
+}
+
+function videoSubmittable(row: { id: number; createdAt: unknown }): boolean {
+  return homeworkFreshToday(row.createdAt, { videoId: row.id })
+}
+
+function jobDone(status: unknown): boolean {
+  const s = String(status || '').toLowerCase()
+  return s === 'completed' || s === 'success' || s === 'succeeded' || s === 'done'
+}
+
+/** keepIds：本任务当前已交的视频，重新提交时保留不变的不再校验生成日期 / 最短时长 */
+function assertOwnedVideos(
+  userId: number,
+  ids: number[],
+  need: number,
+  minDurationSec: number,
+  keepIds: number[] = [],
+  opts?: { allowHistorical?: boolean },
+) {
+  const minSec = Number(minDurationSec)
   if (ids.length < need) throw new Error(`请选择至少 ${need} 条本站成片`)
   const rows = db.select().from(schema.videoGenerations).where(and(
     eq(schema.videoGenerations.userId, userId),
@@ -806,18 +1626,39 @@ function assertOwnedVideos(userId: number, ids: number[], need: number, _minDura
   for (const row of rows) {
     if (row.deletedAt) throw new Error(`视频 #${row.id} 已删除`)
     if (String(row.status) !== 'completed') throw new Error(`视频 #${row.id} 尚未完成，不能交作业`)
+    if (keepIds.includes(row.id)) continue
+    if (!opts?.allowHistorical && !videoSubmittable(row)) throw new Error(`视频 #${row.id} 不可用于交作业`)
+    if (Number.isFinite(minSec) && minSec > 0) {
+      const dur = Number(row.duration) || 0
+      if (dur + DURATION_EPS < minSec) {
+        throw new Error(`本任务要求 ≥${minSec} 秒：视频 #${row.id} 只有 ${dur} 秒，请换一条满时长的成片再交`)
+      }
+    }
   }
   return rows
 }
 
-function assertOwnedToolJobs(userId: number, type: string, ids: number[], need: number) {
+function assertOwnedToolJobs(
+  userId: number,
+  type: string,
+  ids: number[],
+  need: number,
+  keepIds: number[] = [],
+) {
   if (ids.length < need) throw new Error(`请选择至少 ${need} 条本站记录`)
+  const checkFresh = (row: { id: number; createdAt: unknown; status?: unknown; deletedAt?: unknown }) => {
+    if ((row as { deletedAt?: unknown }).deletedAt) throw new Error(`记录 #${row.id} 已删除`)
+    if (row.status != null && !jobDone(row.status)) throw new Error(`记录 #${row.id} 尚未完成，不能交作业`)
+    if (keepIds.includes(row.id)) return
+    if (!homeworkFreshToday(row.createdAt)) throw new Error(`记录 #${row.id} 不可用于交作业`)
+  }
   if (type === 'subtitle_erase') {
     const rows = db.select().from(schema.subtitleEraseJobs).where(and(
       eq(schema.subtitleEraseJobs.userId, userId),
       inArray(schema.subtitleEraseJobs.id, ids),
     )).all()
     if (rows.length !== ids.length) throw new Error('只能提交你自己的去字幕任务')
+    for (const row of rows) checkFresh(row)
     return rows
   }
   if (type === 'tts') {
@@ -826,6 +1667,7 @@ function assertOwnedToolJobs(userId: number, type: string, ids: number[], need: 
       inArray(schema.ttsGenerations.id, ids),
     )).all()
     if (rows.length !== ids.length) throw new Error('只能提交你自己的配音记录')
+    for (const row of rows) checkFresh(row)
     return rows
   }
   if (type === 'music') {
@@ -834,6 +1676,7 @@ function assertOwnedToolJobs(userId: number, type: string, ids: number[], need: 
       inArray(schema.musicGenerations.id, ids),
     )).all()
     if (rows.length !== ids.length) throw new Error('只能提交你自己的音乐记录')
+    for (const row of rows) checkFresh(row)
     return rows
   }
   throw new Error('未知任务类型')
@@ -844,16 +1687,35 @@ export function submitCourseTask(opts: {
   day: number
   taskKey: string
   resourceIds?: number[]
+  uploadedPaths?: string[]
+  uploadedNames?: string[]
   note?: string
 }) {
-  const enrollment = getEnrollment(opts.userId) || enrollUser({ userId: opts.userId })
-  const currentDay = computeCurrentDay(COMIC_COURSE_CAMP_START_DATE)
-  if (opts.day > currentDay) throw new Error('未到开课日，不能提交未来任务')
+  const enrollment = getEnrollment(opts.userId) || enrollUser({ userId: opts.userId, track: DEFAULT_COURSE_TRACK })
+  const trackCap = enrollmentTrackCap(enrollment)
+  if (opts.day > trackCap) {
+    const t = getCourseTrack(enrollment.track)
+    throw new Error(`当前为「${t.shortLabel}」，最多学到第${trackCap}天；升级班次后可继续`)
+  }
   const subsForGate = listSubmissions(enrollment.id)
   const requireDay1Homework = userMustCompleteDay1(opts.userId)
-  const maxContentDay = maxStudentContentDay(currentDay, subsForGate, requireDay1Homework)
+  const [submitter] = db.select().from(schema.users).where(eq(schema.users.id, opts.userId)).all()
+  const { currentDay } = resolveEffectiveCourseDay({
+    userId: opts.userId,
+    username: submitter?.username,
+    startDate: enrollmentStartDate(enrollment),
+    trackCap,
+    subs: subsForGate,
+    requireDay1Homework,
+  })
+  if (opts.day > currentDay) throw new Error('未到开课日，不能提交未来任务')
+  const waivedDays = userWaivedCourseDays(submitter?.username)
+  const maxContentDay = Math.min(
+    maxStudentContentDay(currentDay, subsForGate, requireDay1Homework, waivedDays),
+    trackCap,
+  )
   if (opts.day > maxContentDay) {
-    throw new Error(courseBacklogLockMessage(listIncompleteCourseDays(currentDay, subsForGate, requireDay1Homework)))
+    throw new Error(courseBacklogLockMessage(listIncompleteCourseDays(currentDay, subsForGate, requireDay1Homework, waivedDays)))
   }
   const task = getCourseTask(opts.day, opts.taskKey)
   if (!task) throw new Error('任务不存在')
@@ -865,14 +1727,39 @@ export function submitCourseTask(opts: {
   const need = task.requireCount || 1
   let resourceType: string | null = task.type
 
-  if (task.type === 'video') {
-    assertOwnedVideos(opts.userId, ids, need, task.durationSec || MIN_VIDEO_DURATION)
+  const existing = db.select().from(schema.courseTaskSubmissions).where(and(
+    eq(schema.courseTaskSubmissions.enrollmentId, enrollment.id),
+    eq(schema.courseTaskSubmissions.day, opts.day),
+    eq(schema.courseTaskSubmissions.taskKey, opts.taskKey),
+  )).all()[0]
+  const keepPrev = existing
+    && existing.status !== 'rejected'
+    && existing.status !== 'needs_revision'
+  const prevIds = keepPrev ? parseIdList(existing.resourceIds) : []
+
+  let uploadedVideos: Array<{ path: string; name: string }> = []
+  if (task.portfolioUpload) {
+    const paths = assertCoursePortfolioUploadPaths(opts.userId, opts.uploadedPaths || [], need)
+    const names = Array.isArray(opts.uploadedNames) ? opts.uploadedNames : []
+    uploadedVideos = paths.map((path, i) => ({
+      path,
+      name: String(names[i] || '').trim() || `剪辑成片${i + 1}`,
+    }))
+    resourceType = 'upload_video'
+  } else if (task.type === 'video') {
+    assertOwnedVideos(
+      opts.userId,
+      ids,
+      need,
+      taskHomeworkMinVideoSec(opts.day, task),
+      prevIds,
+    )
     resourceType = 'video_generation'
   } else if (task.type === 'image') {
-    assertOwnedImages(opts.userId, ids, need)
+    assertOwnedImages(opts.userId, ids, need, prevIds)
     resourceType = 'image_generation'
   } else if (task.type === 'subtitle_erase' || task.type === 'tts' || task.type === 'music') {
-    assertOwnedToolJobs(opts.userId, task.type, ids, need)
+    assertOwnedToolJobs(opts.userId, task.type, ids, need, prevIds)
     resourceType = task.type
   } else if (task.type === 'checklist') {
     resourceType = 'checklist'
@@ -881,22 +1768,32 @@ export function submitCourseTask(opts: {
   }
 
   const ts = now()
-  const existing = db.select().from(schema.courseTaskSubmissions).where(and(
-    eq(schema.courseTaskSubmissions.enrollmentId, enrollment.id),
-    eq(schema.courseTaskSubmissions.day, opts.day),
-    eq(schema.courseTaskSubmissions.taskKey, opts.taskKey),
-  )).all()[0]
-
-  if (ids.length) {
+  if (ids.length && !task.portfolioUpload) {
     assertResourcesNotReused(enrollment.id, resourceType || task.type, ids, existing?.id)
   }
 
+  const prevType = String(existing?.resourceType || '')
+  const replacedKeys = new Set(replacedResourceKeys(existing?.meta))
+  if (prevType && prevType !== 'checklist' && keepPrev && !task.portfolioUpload) {
+    for (const id of prevIds) {
+      if (!(prevType === resourceType && ids.includes(id))) replacedKeys.add(resourceKey(prevType, id))
+    }
+  }
+
+  const autoCheck = dayUsesAutoCheck(opts.day)
   const payload = {
-    status: 'submitted',
+    status: autoCheck ? 'checking' : 'submitted',
     resourceType,
-    resourceIds: JSON.stringify(ids),
+    resourceIds: JSON.stringify(task.portfolioUpload ? uploadedVideos.map((_, i) => i + 1) : ids),
     note: opts.note?.trim() || null,
-    meta: JSON.stringify({ task_type: task.type, lock_in: true }),
+    meta: JSON.stringify({
+      task_type: task.type,
+      lock_in: true,
+      auto_check_enabled: autoCheck,
+      ...(task.portfolioUpload ? { uploaded_videos: uploadedVideos, portfolio_upload: true } : {}),
+      ...(autoCheck ? { auto_check: { eta_minutes: COURSE_CHECK_ETA_MINUTES, queued_at: ts } } : {}),
+      ...(replacedKeys.size ? { replaced_keys: [...replacedKeys] } : {}),
+    }),
     reviewMatch: null,
     reviewNote: null,
     reviewedBy: null,
@@ -904,28 +1801,34 @@ export function submitCourseTask(opts: {
     updatedAt: ts,
   }
 
+  let saved: typeof schema.courseTaskSubmissions.$inferSelect
   if (existing) {
     db.update(schema.courseTaskSubmissions).set(payload).where(
       eq(schema.courseTaskSubmissions.id, existing.id),
     ).run()
-    return db.select().from(schema.courseTaskSubmissions).where(
+    saved = db.select().from(schema.courseTaskSubmissions).where(
       eq(schema.courseTaskSubmissions.id, existing.id),
-    ).all()[0]
+    ).all()[0]!
+  } else {
+    const result = db.insert(schema.courseTaskSubmissions).values({
+      enrollmentId: enrollment.id,
+      userId: opts.userId,
+      courseId: COMIC_COURSE_ID,
+      day: opts.day,
+      taskKey: opts.taskKey,
+      submittedAt: ts,
+      ...payload,
+    }).run()
+    const id = Number(result.lastInsertRowid)
+    saved = db.select().from(schema.courseTaskSubmissions).where(
+      eq(schema.courseTaskSubmissions.id, id),
+    ).all()[0]!
   }
 
-  const result = db.insert(schema.courseTaskSubmissions).values({
-    enrollmentId: enrollment.id,
-    userId: opts.userId,
-    courseId: COMIC_COURSE_ID,
-    day: opts.day,
-    taskKey: opts.taskKey,
-    submittedAt: ts,
-    ...payload,
-  }).run()
-  const id = Number(result.lastInsertRowid)
-  return db.select().from(schema.courseTaskSubmissions).where(
-    eq(schema.courseTaskSubmissions.id, id),
-  ).all()[0]
+  if (autoCheck && saved?.id) {
+    scheduleCourseHomeworkAutoCheck(saved.id)
+  }
+  return saved
 }
 
 export function reviewCourseTask(opts: {
@@ -949,7 +1852,10 @@ export function reviewCourseTask(opts: {
     eq(schema.courseTaskSubmissions.day, opts.day),
     eq(schema.courseTaskSubmissions.taskKey, opts.taskKey),
   )).all()[0]
-  if (!existing || existing.status === 'rejected') throw new Error('该任务尚未提交，不能点评')
+  if (!existing || existing.status === 'rejected' || existing.status === 'needs_revision') {
+    throw new Error('该任务尚未有效提交，不能点评')
+  }
+  if (existing.status === 'checking') throw new Error('系统检查中，请稍后再点评')
   const ts = now()
   db.update(schema.courseTaskSubmissions).set({
     reviewMatch: match,
@@ -963,14 +1869,20 @@ export function reviewCourseTask(opts: {
   ).all()[0]
 }
 
-/** 交作业可选视频：已完成即可，不限制秒数；已交过作业的记录不再出现 */
+/** 交作业可选视频：今天生成且已完成；第1–9天 ≥10s，第10天起 ≥13s；已交过作业的记录不再出现 */
 export function listEligibleVideos(
   userId: number,
   limit = 40,
-  _minDurationSec?: number,
+  minDurationSec?: number,
   except?: { day?: number; taskKey?: string },
 ) {
-  void _minDurationSec
+  const task = except?.day && except?.taskKey ? getCourseTask(except.day, except.taskKey) : null
+  // 有 except 任务时以任务门槛为准（含临时不限时长）；前端传入的 min_duration 可能仍是旧的 duration_sec
+  const minSec = task
+    ? taskHomeworkMinVideoSec(except!.day || 0, task)
+    : (Number.isFinite(Number(minDurationSec)) && Number(minDurationSec) > 0
+      ? Number(minDurationSec)
+      : homeworkMinVideoSec(except?.day || 0, null))
   const n = Math.min(80, Math.max(1, limit))
   const rows = db.select().from(schema.videoGenerations).where(and(
     eq(schema.videoGenerations.userId, userId),
@@ -978,27 +1890,38 @@ export function listEligibleVideos(
   )).orderBy(desc(schema.videoGenerations.id)).limit(Math.min(200, n * 4)).all()
 
   const enrollment = getEnrollment(userId)
+  const exceptId = enrollment ? exceptSubmissionId(enrollment.id, except) : undefined
   const used = enrollment
-    ? collectUsedResourceKeys(enrollment.id, exceptSubmissionId(enrollment.id, except))
+    ? collectUsedResourceKeys(enrollment.id, exceptId)
     : new Set<string>()
+  const current = exceptId
+    ? listSubmissions(enrollment!.id).find((s) => s.id === exceptId)
+    : undefined
+  const keepIds = current && current.status !== 'rejected' && current.resourceType === 'video_generation'
+    ? parseIdList(current.resourceIds)
+    : []
 
   return rows
     .filter((r) => !r.deletedAt)
+    .filter((r) => keepIds.includes(r.id) || videoSubmittable(r))
+    .filter((r) => keepIds.includes(r.id) || (Number(r.duration) || 0) + DURATION_EPS >= minSec)
     .filter((r) => !used.has(resourceKey('video_generation', r.id)))
     .slice(0, n)
     .map((r) => {
-      const isRemake = String(r.style || '') === 'viral_remake'
+      const style = String(r.style || '').trim()
+      const isRemake = style === 'viral_remake'
+      const isWedding = style === 'wedding_film'
       return {
         id: r.id,
         kind: 'video',
         duration: r.duration,
-        prompt: isRemake ? '一键复刻成片' : (r.prompt || '').slice(0, 120),
+        prompt: isWedding ? '婚礼微电影' : isRemake ? '视频复刻' : (r.prompt || '').slice(0, 120),
         status: r.status,
         video_url: videoPlayPath(r),
         media_url: videoPlayPath(r),
         created_at: r.createdAt,
         completed_at: r.completedAt,
-        label: isRemake ? `复刻 #${r.id}` : `视频 #${r.id}`,
+        label: isWedding ? `婚礼 #${r.id}` : isRemake ? `复刻 #${r.id}` : `视频 #${r.id}`,
       }
     })
 }
@@ -1008,7 +1931,12 @@ function imagePlayPath(row: {
   minioUrl?: string | null
   localPath?: string | null
 }) {
-  return row.imageUrl || row.minioUrl || row.localPath || null
+  return (
+    sanitizeUserFacingLocalPath(row.localPath)
+    || sanitizeUserFacingMediaUrl(row.minioUrl)
+    || sanitizeUserFacingMediaUrl(row.imageUrl)
+    || null
+  )
 }
 
 /** 交作业可选图片：按扣费流水归属；再兜底活动日志 generation_id；已交过作业的记录不再出现 */
@@ -1063,11 +1991,19 @@ export function listEligibleImages(
   }
 
   const enrollment = includeUsed ? null : getEnrollment(userId)
+  const exceptId = enrollment ? exceptSubmissionId(enrollment.id, except) : undefined
   const used = enrollment
-    ? collectUsedResourceKeys(enrollment.id, exceptSubmissionId(enrollment.id, except))
+    ? collectUsedResourceKeys(enrollment.id, exceptId)
     : new Set<string>()
+  const current = exceptId
+    ? listSubmissions(enrollment!.id).find((s) => s.id === exceptId)
+    : undefined
+  const keepIds = current && current.status !== 'rejected' && current.resourceType === 'image_generation'
+    ? parseIdList(current.resourceIds)
+    : []
 
   return rows
+    .filter((r) => includeUsed || keepIds.includes(r.id) || homeworkFreshToday(r.created_at))
     .filter((r) => includeUsed || !used.has(resourceKey('image_generation', r.id)))
     .slice(0, n)
     .map((r) => ({
@@ -1083,7 +2019,7 @@ export function listEligibleImages(
   }))
 }
 
-function assertOwnedImages(userId: number, ids: number[], need: number) {
+function assertOwnedImages(userId: number, ids: number[], need: number, keepIds: number[] = []) {
   if (ids.length < need) throw new Error(`请选择至少 ${need} 张本站图片`)
   const eligible = new Set(listEligibleImages(userId, 200, undefined, true).map((x) => x.id))
   for (const id of ids) {
@@ -1096,6 +2032,8 @@ function assertOwnedImages(userId: number, ids: number[], need: number) {
   for (const row of rows) {
     if (String(row.status) !== 'completed') throw new Error(`图片 #${row.id} 尚未完成`)
     if (!imagePlayPath(row)) throw new Error(`图片 #${row.id} 缺少可预览地址`)
+    if (keepIds.includes(row.id)) continue
+    if (!homeworkFreshToday(row.createdAt)) throw new Error(`图片 #${row.id} 不可用于交作业`)
   }
   return rows
 }
@@ -1106,59 +2044,99 @@ export function findCourseTeamId(): number | null {
   return row?.id ?? null
 }
 
-/** 确保实战营团队成员都有报名记录（排行榜 / 讲师可见） */
+/** 确保实战营团队成员都有报名记录（排行榜 / 讲师可见）；仅新建时默认 1 个月班，不覆盖已设班次 */
 export function ensureCourseTeamMembersEnrolled() {
   const teamId = findCourseTeamId()
   if (!teamId) return [] as number[]
   const members = listTeamMembers(teamId)
   for (const m of members) {
-    enrollUser({ userId: m.user_id, note: `team:${COURSE_TEAM_NAME}` })
+    const existing = getEnrollment(m.user_id)
+    if (existing) {
+      enrollUser({ userId: m.user_id, note: existing.note || `team:${COURSE_TEAM_NAME}` })
+    } else {
+      enrollUser({ userId: m.user_id, note: `team:${COURSE_TEAM_NAME}`, track: DEFAULT_COURSE_TRACK })
+    }
   }
   return members.map((m) => m.user_id)
 }
 
-export function listEligibleToolJobs(userId: number, type: 'subtitle_erase' | 'tts' | 'music', limit = 30) {
+export function listEligibleToolJobs(
+  userId: number,
+  type: 'subtitle_erase' | 'tts' | 'music',
+  limit = 30,
+  except?: { day?: number; taskKey?: string },
+) {
+  const n = Math.min(80, Math.max(1, limit))
+  const enrollment = getEnrollment(userId)
+  const exceptId = enrollment ? exceptSubmissionId(enrollment.id, except) : undefined
+  const used = enrollment
+    ? collectUsedResourceKeys(enrollment.id, exceptId)
+    : new Set<string>()
+  const current = exceptId
+    ? listSubmissions(enrollment!.id).find((s) => s.id === exceptId)
+    : undefined
+  const keepIds = current && current.status !== 'rejected' && current.resourceType === type
+    ? parseIdList(current.resourceIds)
+    : []
+  const fetchN = Math.min(200, n * 4)
+  const keep = (id: number, createdAt: unknown, status?: unknown, deletedAt?: unknown) => {
+    if (deletedAt) return false
+    if (status != null && !jobDone(status) && !keepIds.includes(id)) return false
+    if (!keepIds.includes(id) && !homeworkFreshToday(createdAt)) return false
+    if (used.has(resourceKey(type, id))) return false
+    return true
+  }
+
   if (type === 'subtitle_erase') {
     return db.select().from(schema.subtitleEraseJobs).where(
       eq(schema.subtitleEraseJobs.userId, userId),
-    ).orderBy(desc(schema.subtitleEraseJobs.id)).limit(limit).all().map((r) => ({
-      id: r.id,
-      kind: 'subtitle_erase',
-      status: r.status,
-      created_at: r.createdAt,
-      label: `去字幕 #${r.id}`,
-      media_url: r.outputVideoPath || r.sourceVideoPath || null,
-      video_url: r.outputVideoPath || r.sourceVideoPath || null,
-      duration: r.durationSec,
-    }))
+    ).orderBy(desc(schema.subtitleEraseJobs.id)).limit(fetchN).all()
+      .filter((r) => keep(r.id, r.createdAt, r.status, r.deletedAt))
+      .slice(0, n)
+      .map((r) => ({
+        id: r.id,
+        kind: 'subtitle_erase',
+        status: r.status,
+        created_at: r.createdAt,
+        label: `去字幕 #${r.id}`,
+        media_url: r.outputVideoPath || r.sourceVideoPath || null,
+        video_url: r.outputVideoPath || r.sourceVideoPath || null,
+        duration: r.durationSec,
+      }))
   }
   if (type === 'tts') {
     return db.select().from(schema.ttsGenerations).where(
       eq(schema.ttsGenerations.userId, userId),
-    ).orderBy(desc(schema.ttsGenerations.id)).limit(limit).all().map((r) => ({
-      id: r.id,
-      kind: 'tts',
-      status: r.status,
-      created_at: r.createdAt,
-      label: `配音 #${r.id}`,
-      media_url: r.audioPath || null,
-      prompt: (r.text || '').slice(0, 80),
-      duration: r.durationSec,
-    }))
+    ).orderBy(desc(schema.ttsGenerations.id)).limit(fetchN).all()
+      .filter((r) => keep(r.id, r.createdAt, r.status))
+      .slice(0, n)
+      .map((r) => ({
+        id: r.id,
+        kind: 'tts',
+        status: r.status,
+        created_at: r.createdAt,
+        label: `配音 #${r.id}`,
+        media_url: r.audioPath || null,
+        prompt: (r.text || '').slice(0, 80),
+        duration: r.durationSec,
+      }))
   }
   return db.select().from(schema.musicGenerations).where(
     eq(schema.musicGenerations.userId, userId),
-  ).orderBy(desc(schema.musicGenerations.id)).limit(limit).all().map((r) => ({
-    id: r.id,
-    kind: 'music',
-    status: r.status,
-    created_at: r.createdAt,
-    order_no: (r as any).orderNo || null,
-    label: `音乐 #${r.id}`,
-    media_url: r.audioPath || null,
-    prompt: (r.prompt || '').slice(0, 80),
-    duration: r.durationSec,
-  }))
+  ).orderBy(desc(schema.musicGenerations.id)).limit(fetchN).all()
+    .filter((r) => keep(r.id, r.createdAt, r.status))
+    .slice(0, n)
+    .map((r) => ({
+      id: r.id,
+      kind: 'music',
+      status: r.status,
+      created_at: r.createdAt,
+      order_no: (r as any).orderNo || null,
+      label: `音乐 #${r.id}`,
+      media_url: r.audioPath || null,
+      prompt: (r.prompt || '').slice(0, 80),
+      duration: r.durationSec,
+    }))
 }
 
 export function listCourseLeaderboard(limit = 50) {
@@ -1198,28 +2176,41 @@ export function listCourseLeaderboard(limit = 50) {
     submitted_tasks: number
   }>
 
-  const currentDay = computeCurrentDay(COMIC_COURSE_CAMP_START_DATE)
-  return rows.map((r, i) => ({
-    rank: i + 1,
-    user_id: r.user_id,
-    display_name: r.display_name || r.username,
-    username: r.username,
-    start_date: COMIC_COURSE_CAMP_START_DATE,
-    submitted_tasks: Number(r.submitted_tasks) || 0,
-    current_day: currentDay,
-    team: COURSE_TEAM_NAME,
-  }))
+  return rows.map((r, i) => {
+    const enrollment = getEnrollment(r.user_id)
+    const startDate = enrollmentStartDate(enrollment)
+    const trackCap = enrollmentTrackCap(enrollment)
+    const subs = enrollment ? listSubmissions(enrollment.id) : []
+    const { currentDay } = resolveEffectiveCourseDay({
+      userId: r.user_id,
+      username: r.username,
+      startDate,
+      trackCap,
+      subs,
+      requireDay1Homework: userMustCompleteDay1(r.user_id),
+    })
+    return {
+      rank: i + 1,
+      user_id: r.user_id,
+      display_name: r.display_name || r.username,
+      username: r.username,
+      start_date: startDate,
+      submitted_tasks: Number(r.submitted_tasks) || 0,
+      current_day: currentDay,
+      team: COURSE_TEAM_NAME,
+    }
+  })
 }
 
 /** 讲师：实战营团队成员（自动报名）及进度 */
 export function listInstructorStudents() {
   ensureCourseTeamMembersEnrolled()
   const teamId = findCourseTeamId()
-  const currentDay = computeCurrentDay(COMIC_COURSE_CAMP_START_DATE)
 
   const rows = teamId
     ? sqlite.prepare(`
         SELECT e.id as enrollment_id,
+               e.start_date as start_date,
                u.id as user_id,
                u.username,
                u.display_name,
@@ -1234,6 +2225,7 @@ export function listInstructorStudents() {
         ORDER BY submitted_tasks DESC, u.id ASC
       `).all(COMIC_COURSE_ID, teamId) as Array<{
         enrollment_id: number | null
+        start_date: string | null
         user_id: number
         username: string
         display_name: string | null
@@ -1241,6 +2233,7 @@ export function listInstructorStudents() {
       }>
     : sqlite.prepare(`
         SELECT e.id as enrollment_id,
+               e.start_date as start_date,
                e.user_id,
                u.username,
                u.display_name,
@@ -1253,6 +2246,7 @@ export function listInstructorStudents() {
         ORDER BY submitted_tasks DESC, e.id ASC
       `).all(COMIC_COURSE_ID) as Array<{
         enrollment_id: number | null
+        start_date: string | null
         user_id: number
         username: string
         display_name: string | null
@@ -1260,12 +2254,24 @@ export function listInstructorStudents() {
       }>
 
   return rows.map((r) => {
-    const enrollmentId = r.enrollment_id || getEnrollment(r.user_id)?.id || 0
+    const enrollment = getEnrollment(r.user_id)
+    const enrollmentId = r.enrollment_id || enrollment?.id || 0
+    const startDate = enrollmentStartDate(enrollment || { startDate: r.start_date })
+    const trackInfo = serializeTrack(enrollment)
+    const trackCap = trackInfo.available_max_day
     const subs = enrollmentId ? listSubmissions(enrollmentId) : []
-    let completedDays = 0
     const requireDay1Homework = userMustCompleteDay1(r.user_id)
+    const { currentDay: cappedDay } = resolveEffectiveCourseDay({
+      userId: r.user_id,
+      username: r.username,
+      startDate,
+      trackCap,
+      subs,
+      requireDay1Homework,
+    })
+    let completedDays = 0
     for (const dayDef of COMIC_COURSE_DAYS) {
-      if (dayDef.day > currentDay) break
+      if (dayDef.day > cappedDay) break
       const prog = dayProgress(dayDef, subs)
       if ((dayDef.day === 1 && !requireDay1Homework) || prog.complete) completedDays += 1
     }
@@ -1274,14 +2280,43 @@ export function listInstructorStudents() {
       user_id: r.user_id,
       username: r.username,
       display_name: r.display_name || r.username,
-      start_date: COMIC_COURSE_CAMP_START_DATE,
-      current_day: currentDay,
+      start_date: startDate,
+      track: trackInfo.id,
+      track_label: trackInfo.label,
+      track_short_label: trackInfo.short_label,
+      track_max_day: trackInfo.max_day,
+      current_day: cappedDay,
       submitted_tasks: Number(r.submitted_tasks) || 0,
       completed_days: completedDays,
-      total_days: courseDayCount(),
+      total_days: trackCap,
       team: COURSE_TEAM_NAME,
     }
   })
+}
+
+/** 后台：学员班次列表（实战营团队 + 已报名） */
+export function listAdminCourseEnrollments() {
+  ensureCourseTeamMembersEnrolled()
+  syncCourseEnrollmentTracks()
+  const items = listInstructorStudents()
+  const counts: Record<string, number> = { month1: 0, month2: 0, month3: 0 }
+  for (const row of items) {
+    const id = normalizeCourseTrack((row as any).track)
+    counts[id] = (counts[id] || 0) + 1
+  }
+  return {
+    tracks: COURSE_TRACKS.map((t) => ({
+      id: t.id,
+      label: t.label,
+      short_label: t.shortLabel,
+      months: t.months,
+      max_day: t.maxDay,
+      goal: t.goal,
+      count: counts[t.id] || 0,
+    })),
+    items,
+    total: items.length,
+  }
 }
 
 /** 讲师：查看学员近期生成视频（不限是否已交作业） */
@@ -1312,18 +2347,29 @@ export function getInstructorStudentOverview(studentUserId: number) {
   const [user] = db.select().from(schema.users).where(eq(schema.users.id, studentUserId)).all()
   if (!user) return { error: 'not_found' as const }
   const overview = getCourseOverview(studentUserId)
-  // 讲师视角：每一天都带视频与提交资源
+  // 讲师视角：该学员班次内每一天都带视频与提交资源
   const enrollment = getEnrollment(studentUserId)
   if (!enrollment) return { error: 'not_enrolled' as const, user: { id: user.id, username: user.username, display_name: user.displayName } }
-  const campStart = COMIC_COURSE_CAMP_START_DATE
-  const currentDay = computeCurrentDay(campStart)
+  const startDate = enrollmentStartDate(enrollment)
+  const trackCap = enrollmentTrackCap(enrollment)
   const subs = listSubmissions(enrollment.id)
-  const days = COMIC_COURSE_DAYS.map((d) => serializeDayPublic(d, currentDay, subs, {
+  const requireDay1Homework = userMustCompleteDay1(studentUserId)
+  const { currentDay } = resolveEffectiveCourseDay({
     userId: studentUserId,
-    startDate: campStart,
-    includeVideos: true,
+    username: user.username,
+    startDate,
+    trackCap,
+    subs,
+    requireDay1Homework,
+  })
+  // 讲师学员总览同样用轻量日卡；某天详情走 getInstructorStudentDay
+  const days = COMIC_COURSE_DAYS.filter((d) => d.day <= trackCap).map((d) => serializeDayPublic(d, currentDay, subs, {
+    userId: studentUserId,
+    startDate,
+    includeVideos: false,
     revealAll: true,
-    requireDay1Homework: userMustCompleteDay1(studentUserId),
+    requireDay1Homework,
+    lite: true,
   }))
   return {
     error: null as null,
@@ -1331,6 +2377,8 @@ export function getInstructorStudentOverview(studentUserId: number) {
       id: user.id,
       username: user.username,
       display_name: user.displayName || user.username,
+      track: overview.enrollment?.track,
+      track_label: overview.enrollment?.track_label,
     },
     overview: {
       ...overview,

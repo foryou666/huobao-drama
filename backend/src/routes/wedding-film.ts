@@ -13,8 +13,7 @@ import {
 const app = new Hono<{ Variables: AuthVariables }>()
 
 app.get('/meta', (c) => {
-  const user = getAuthUser(c)
-  return success(c, weddingFilmMeta(user.role))
+  return success(c, weddingFilmMeta(null))
 })
 
 app.get('/orders', (c) => {
@@ -32,7 +31,7 @@ app.get('/orders/:id', (c) => {
 app.post('/orders', async (c) => {
   const user = getAuthUser(c)
   if (!canUseWeddingFilm(user.role)) {
-    return forbidden(c, '婚礼微电影目前仅管理员可测试，本次不会扣积分')
+    return forbidden(c, '婚礼微电影暂时关闭，本次不会扣积分')
   }
   const body = await c.req.json().catch(() => null) as {
     template_id?: string
@@ -44,6 +43,12 @@ app.post('/orders', async (c) => {
     music_mode?: string
     music_track?: string
     music_disclaimer_accepted?: boolean
+    quality?: string
+    order_mode?: string
+    story?: string
+    minutes?: number
+    package_span?: string
+    coupon_code?: string
   } | null
   if (!body) return badRequest(c, '请提交照片和样片 Skill')
   try {
@@ -58,6 +63,12 @@ app.post('/orders', async (c) => {
       musicMode: body.music_mode,
       musicTrack: body.music_track,
       musicDisclaimerAccepted: body.music_disclaimer_accepted,
+      quality: body.quality,
+      orderMode: body.order_mode,
+      story: body.story,
+      minutes: body.minutes,
+      packageSpan: body.package_span,
+      couponCode: body.coupon_code,
     })
     return success(c, order)
   } catch (err) {

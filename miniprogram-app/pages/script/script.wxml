@@ -1,0 +1,47 @@
+<view class="container" wx:if="{{script}}">
+  <view class="notice">这是给系统看的投片稿。先看台词和分镜，确认没问题再出片；确认后消耗 1 张券。口播固定由现在的老人本人讲述。</view>
+
+  <view class="card">
+    <text class="card-title">{{script.title}}</text>
+    <text class="muted">{{script.subtitle}} · {{script.duration}} 秒 · {{script.resolution}} · {{script.ratio}}</text>
+    <view class="divider"></view>
+    <text class="muted">声线：{{script.voice}}</text>
+  </view>
+
+  <text class="section-title">六句台词</text>
+  <view wx:if="{{!editing}}" class="card">
+    <view wx:for="{{script.lines}}" wx:key="*this" class="line-row">
+      <text class="line-no">{{index + 1}}</text>
+      <text class="line-text">{{item}}</text>
+    </view>
+    <button class="btn-ghost edit-btn" bindtap="onEdit">修改台词</button>
+  </view>
+  <view wx:else class="card">
+    <textarea class="input edit-area" value="{{linesText}}" bindinput="onLinesInput" maxlength="-1" />
+    <view class="row">
+      <button class="btn-secondary half" bindtap="onCancelEdit">取消</button>
+      <button class="btn-primary half" bindtap="onSaveLines">保存</button>
+    </view>
+  </view>
+
+  <text class="section-title">分镜与画面</text>
+  <view class="card">
+    <view wx:for="{{script.shots}}" wx:key="*this" class="shot-row">
+      <text class="muted">{{index + 1}}.</text>
+      <text class="shot-text">{{item}}</text>
+    </view>
+  </view>
+
+  <view class="voucher-row">
+    <text class="muted">当前剩余 {{vouchers}} 张出片券</text>
+    <button class="btn-ghost" bindtap="onVouchers">去券包 ›</button>
+  </view>
+
+  <button class="btn-primary submit-btn" bindtap="onConfirm">确认并出片（消耗 1 张券）</button>
+  <button class="btn-ghost" bindtap="onRegenerate">重新生成脚本</button>
+</view>
+
+<view wx:else class="container">
+  <view class="card muted">还没有脚本，请先完成引导访谈。</view>
+  <button class="btn-primary" bindtap="onBack">去做引导访谈</button>
+</view>

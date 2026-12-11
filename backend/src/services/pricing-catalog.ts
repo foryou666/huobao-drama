@@ -21,12 +21,17 @@ import {
 import {
   JIMENG_VIDEO_MODELS,
   resolveJimengSeedance25CreditsPerSecond,
+  resolveJimengSeedance25FlashCreditsPerSecond,
 } from '../constants/jimeng-web.js'
 import {
   SPARK_HUB_VIDEO_MODELS,
   sparkHubResolutionsForModel,
   resolveSparkHubUserCreditCost,
 } from '../constants/spark-hub.js'
+import {
+  BLOBDRAW_VIDEO_MODELS,
+  resolveBlobdrawUserCreditCost,
+} from '../constants/blobdraw.js'
 
 export interface PricingResolutionPrice {
   resolution: '480p' | '720p' | '1080p'
@@ -85,7 +90,9 @@ const PER_SECOND_ACTIONS = new Set([
   'video.generate.jimeng.seedance2_fast',
   'video.generate.jimeng.seedance2',
   'video.generate.jimeng.seedance25',
+  'video.generate.jimeng.seedance25_flash',
   'video.generate.xyq.seedance25',
+  'video.generate.xyq.seedance25_flash',
   'video.generate.coze.seedance2_fast',
   'video.generate.coze.seedance2',
   'video.upscale.seedvr2',
@@ -140,8 +147,10 @@ const ACTIVE_PUBLIC_VIDEO_ACTIONS = new Set([
   'video.generate.jimeng.seedance2_fast',
   'video.generate.jimeng.seedance2',
   'video.generate.jimeng.seedance25',
+  'video.generate.jimeng.seedance25_flash',
   // 通道5
   'video.generate.xyq.seedance25',
+  'video.generate.xyq.seedance25_flash',
   'video.generate.xyq.seedance2_fast',
   'video.generate.xyq.seedance2',
   // 通道10
@@ -151,17 +160,22 @@ const ACTIVE_PUBLIC_VIDEO_ACTIONS = new Set([
   // 特价通道
   'video.generate.special',
   // 通道11
-  'video.generate.blobdraw.dd25_3010',
-  'video.generate.blobdraw.minimax_h3',
-  'video.generate.blobdraw.wan30',
+  'video.generate.blobdraw.sd25_tja_a',
+  'video.generate.blobdraw.wan30_vt',
+  'video.generate.blobdraw.sd25_tw_a',
+  'video.generate.blobdraw.sd25_bo_a',
   // 通道12
   'video.generate.comfy_h3.hailuo3',
 ])
 
-/** 前台图片工作台在用：仅 Image 2（1K / 2K）；nano / dream5.0 等已下线不展示 */
+/** 前台图片工作台在用：Image 2 / Image 2.6 Sunburst / seedream 5.5 */
 const ACTIVE_PUBLIC_IMAGE_ACTIONS = new Set([
   'image.generate.apimart.1k',
   'image.generate.apimart.2k',
+  'image.generate.linglu.image25',
+  'image.generate.linglu.image25.2k',
+  'image.generate.linglu.image25.4k',
+  'image.generate.seedream55',
 ])
 
 const ACTIVE_PUBLIC_TOOL_ACTIONS = new Set([
@@ -214,21 +228,12 @@ function isHiddenPublicChannelAction(action: string): boolean {
 const GROUP_DEFS: GroupDef[] = [
   {
     id: 'video-special',
-    title: '特价通道',
+    title: '活动通道',
     category: 'video',
     path: '/videos/special',
-    hint: '计费：统一 0.19 元/秒（19 积分/秒 × 视频秒数；与模型/分辨率无关）',
+    hint: '计费：Seedance 按条；Magi / minimax-h3 / wan-3 上游+10%；minimax-h3按条 2 元/条；minimax-h3 wudou 150积分/条',
     match: (a) => a === 'video.generate.special',
     order: 5,
-  },
-  {
-    id: 'video-special-2',
-    title: '特价通道2',
-    category: 'video',
-    path: '/videos/special-2',
-    hint: '计费：通道11 上游成本加价，按型号见通道页（不在此用一条单价概括）',
-    match: (a) => a === 'video.generate.special2',
-    order: 6,
   },
   {
     id: 'video-ch2',
@@ -391,16 +396,25 @@ function publicLabelForAction(action: string, rawLabel: string): string {
     'video.generate.seedance2_fast': 'S 2.0 Fast（S通道2）',
     'video.generate.seedance2_mini': 'S 2.0 Mini（S通道2）',
     'video.generate.seedance25': 'S 2.5（S通道2）',
-    'video.generate.special': '特价通道（0.19元/秒）',
+    'video.generate.special': '活动通道',
     'video.generate.blobdraw.wan30': 's2.5 ww（通道11）',
+    'video.generate.blobdraw.sd25_tja_a': 'Seedance2.5-TJA渠道A（通道11）',
+    'video.generate.blobdraw.happy_horse_vt': 'Happy-horse-2.0-VT渠道（通道11·已下线）',
+    'video.generate.blobdraw.happy_horse_prime_vt': 'Happy-horse-2.0-prime-VT渠道（通道11·已下线）',
+    'video.generate.blobdraw.wan30_vt': 'WAN3.0-VT渠道（通道11）',
+    'video.generate.blobdraw.sd25_tw_a': 'Seedance2.5-TW渠道A（通道11·已下线）',
+    'video.generate.blobdraw.sd25_ap_a': 'Seedance2.5-AP渠道A（通道11·已下线）',
+    'video.generate.blobdraw.sd25_bo_a': 'Seedance2.5-BO渠道A（通道11·已下线）',
     'video.generate.blobdraw.dd25_3010': 'S 2.5 DD（通道11）',
     'video.generate.blobdraw.minimax_h3': 'H3（通道11）',
     'video.generate.jimeng.seedance25': 'S 2.5（S通道4）',
+    'video.generate.jimeng.seedance25_flash': 'S 2.5 Flash（S通道4）',
     'video.generate.jimeng.seedance2_fast': 'S 2.0 Fast VIP（S通道4）',
     'video.generate.jimeng.seedance2': 'S 2.0 VIP（S通道4）',
     'video.generate.funshion.seedance2_fast': 'S 2.0 Fast（通道8）',
     'video.generate.funshion.seedance2': 'S 2.0（通道8）',
-    'video.generate.funshion.seedance2_5': 'S 2.5（通道8）',
+    'video.generate.funshion.seedance2_5': 'S 2.5（通道8·已下线）',
+    'video.generate.funshion.seedance2_5_puhui': 'S 2.5 Plus（通道8）',
     'video.upscale.funshion.2k': '通道8 超分 2K',
     'image.generate.apimart.1k': 'Image 2 · 1K',
     'image.generate.apimart.2k': 'Image 2 · 2K',
@@ -432,14 +446,14 @@ function resolveUnit(action: string, _label: string, _description: string): stri
     return '一口价（下表为 5 秒参考价）'
   }
   // 通道5：S 2.5 按秒，Fast/VIP 按条
-  if (action === 'video.generate.xyq.seedance25') return '按秒（积分×秒数）'
+  if (action === 'video.generate.xyq.seedance25' || action === 'video.generate.xyq.seedance25_flash') return '按秒（积分×秒数）'
   if (action === 'video.generate.xyq.seedance2_fast' || action === 'video.generate.xyq.seedance2') {
     return '按条（每条固定）'
   }
-  // 特价通道 / 通道4 / 通道10：按秒
+  if (action === 'video.generate.special') return '按条（每条固定）'
+  // 通道4 / 通道10：按秒
   if (
-    action === 'video.generate.special'
-    || action.startsWith('video.generate.jimeng.')
+    action.startsWith('video.generate.jimeng.')
     || action.startsWith('video.generate.spark_hub.')
     || PER_SECOND_ACTIONS.has(action)
   ) {
@@ -494,6 +508,12 @@ function buildResolutionPrices(action: string, baseCost: number): PricingResolut
   }
 
   // 通道4 · S 2.5：按秒，480 / 720 / 1080
+  if (action === 'video.generate.jimeng.seedance25_flash') {
+    return (['480p', '720p'] as const).map((res) => ({
+      resolution: res,
+      cost: resolveJimengSeedance25FlashCreditsPerSecond(res, cost || undefined),
+    }))
+  }
   if (action === 'video.generate.jimeng.seedance25') {
     return (['480p', '720p', '1080p'] as const).map((res) => ({
       resolution: res,
@@ -523,6 +543,33 @@ function buildResolutionPrices(action: string, baseCost: number): PricingResolut
       })
     }
     return out
+  }
+
+  if (action === 'video.generate.blobdraw.sd25_tja_a') {
+    return (['480p'] as const).map((res) => ({
+      resolution: res,
+      cost: resolveBlobdrawUserCreditCost(BLOBDRAW_VIDEO_MODELS.SD25_TJA_A, res),
+    }))
+  }
+
+  const blobdrawByAction: Record<string, string> = {
+    'video.generate.blobdraw.happy_horse_vt': BLOBDRAW_VIDEO_MODELS.HAPPY_HORSE_VT,
+    'video.generate.blobdraw.happy_horse_prime_vt': BLOBDRAW_VIDEO_MODELS.HAPPY_HORSE_PRIME_VT,
+    'video.generate.blobdraw.wan30_vt': BLOBDRAW_VIDEO_MODELS.WAN30_VT,
+  }
+  const blobdrawModel = blobdrawByAction[action]
+  if (blobdrawModel) {
+    return (['720p', '1080p'] as const).map((res) => ({
+      resolution: res,
+      cost: resolveBlobdrawUserCreditCost(blobdrawModel, res),
+    }))
+  }
+
+  if (action === 'video.generate.blobdraw.sd25_tw_a') {
+    return (['480p', '720p'] as const).map((res) => ({
+      resolution: res,
+      cost: resolveBlobdrawUserCreditCost(BLOBDRAW_VIDEO_MODELS.SD25_TW_A, res),
+    }))
   }
 
   // 其余：无分辨率差异（按条 / 按张 / 通道5 统一定价等）

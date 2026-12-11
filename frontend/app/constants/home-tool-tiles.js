@@ -1,6 +1,13 @@
 /** 首页编辑器下方的大块工具导航 */
 export const HOME_TOOL_TILES = [
   {
+    key: 'wedding-film',
+    to: '/wedding-film',
+    label: '婚礼微电影',
+    desc: '把你们的故事，拍成一部电影',
+    accent: '#e7c27a',
+  },
+  {
     key: 'distribution',
     to: '/distribution',
     label: '全球发行',
@@ -33,7 +40,7 @@ export const HOME_TOOL_TILES = [
     to: '/tts/runninghub',
     label: '旁白配音',
     desc: '文本一键转旁白，适合解说与口播',
-    accent: '#4c9dff',
+    accent: '#09caf5',
   },
   {
     key: 'tts-ref',

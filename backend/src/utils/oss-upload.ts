@@ -4,7 +4,7 @@
 import fs from 'fs'
 import path from 'path'
 import OSS from 'ali-oss'
-import { eq, or } from 'drizzle-orm'
+import { eq, inArray, or } from 'drizzle-orm'
 import {
   CHENGMENT_REF_IMAGE_MAX_BYTES,
   CHENGMENT_REF_IMAGE_MAX_HEIGHT,
@@ -14,6 +14,7 @@ import {
 } from '../constants/chengmeng.js'
 import { compressLocalImageFile, getAbsolutePath, isLocalImageFile } from './storage.js'
 import { isImageStaticPath } from './thumbnail.js'
+import { withHeavyMediaTask } from './heavy-media-queue.js'
 import { logTaskProgress, logTaskWarn } from './task-logger.js'
 import { now } from './response.js'
 import { db, schema } from '../db/index.js'
@@ -183,6 +184,30 @@ export function lookupOssObjectKey(localPath: string): string | null {
   return null
 }
 
+/** 批量查 OSS 映射，供列表页避免逐条查库 */
+export function lookupOssObjectKeysBatch(localPaths: string[]): Map<string, string> {
+  const map = new Map<string, string>()
+  const normalized = [...new Set(
+    localPaths
+      .map(p => String(p || '').trim().replace(/^\/+/, ''))
+      .filter(Boolean),
+  )]
+  const chunkSize = 400
+  for (let i = 0; i < normalized.length; i += chunkSize) {
+    const part = normalized.slice(i, i + chunkSize)
+    const rows = db.select({
+      localPath: schema.ossStaticMappings.localPath,
+      objectKey: schema.ossStaticMappings.objectKey,
+    }).from(schema.ossStaticMappings)
+      .where(inArray(schema.ossStaticMappings.localPath, part))
+      .all()
+    for (const row of rows) {
+      if (row.objectKey) map.set(row.localPath, row.objectKey)
+    }
+  }
+  return map
+}
+
 /** 按 static 逻辑路径列出可能存在的 OSS objectKey（线上无本地文件时依次尝试） */
 export function resolveOssObjectKeyCandidates(localPath: string): string[] {
   const normalized = String(localPath || '').trim().replace(/^\/+/, '')
@@ -333,37 +358,62 @@ async function compressImageForOss(absPath: string) {
   })
 }
 
+const HEAVY_OSS_BYTES = 8 * 1024 * 1024
+
+function isHeavyOssUpload(absPath: string): boolean {
+  if (/\.(mp4|webm|mov|mkv|m4v)$/i.test(absPath)) return true
+  try {
+    return fs.statSync(absPath).size >= HEAVY_OSS_BYTES
+  } catch {
+    return false
+  }
+}
+
 /** 上传本地文件到指定 OSS objectKey（覆盖写入）；图片尽量压缩为 JPEG，失败则原样上传 */
 export async function putLocalFileToOss(absPath: string, objectKey: string): Promise<void> {
-  let compressed: { buffer: Buffer; contentType: string } | null = null
-  try {
-    compressed = await compressImageForOss(absPath)
-  } catch (err: any) {
-    logTaskWarn('OSS', 'compress-failed-fallback-raw', {
-      objectKey,
-      path: absPath,
-      error: err?.message || String(err),
-    })
-  }
-  if (compressed) {
-    const originalBytes = fs.statSync(absPath).size
-    await getClient().put(objectKey, compressed.buffer, {
+  const run = async () => {
+    let compressed: { buffer: Buffer; contentType: string } | null = null
+    try {
+      compressed = await compressImageForOss(absPath)
+    } catch (err: any) {
+      logTaskWarn('OSS', 'compress-failed-fallback-raw', {
+        objectKey,
+        path: absPath,
+        error: err?.message || String(err),
+      })
+    }
+    if (compressed) {
+      const originalBytes = fs.statSync(absPath).size
+      await getClient().put(objectKey, compressed.buffer, {
+        headers: {
+          'Content-Type': compressed.contentType,
+        },
+      })
+      logTaskProgress('OSS', 'uploaded-compressed-image', {
+        objectKey,
+        originalBytes,
+        compressedBytes: compressed.buffer.length,
+      })
+      return
+    }
+
+    await getClient().put(objectKey, absPath, {
       headers: {
-        'Content-Type': compressed.contentType,
+        'Content-Type': mimeFromPath(absPath),
       },
     })
-    logTaskProgress('OSS', 'uploaded-compressed-image', {
-      objectKey,
-      originalBytes,
-      compressedBytes: compressed.buffer.length,
-    })
+  }
+
+  if (!isHeavyOssUpload(absPath)) {
+    await run()
     return
   }
 
-  await getClient().put(objectKey, absPath, {
-    headers: {
-      'Content-Type': mimeFromPath(absPath),
-    },
+  await withHeavyMediaTask('oss_upload', objectKey, run, {
+    path: absPath,
+    bytes: (() => {
+      try { return fs.statSync(absPath).size } catch { return null }
+    })(),
   })
 }
 

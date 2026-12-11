@@ -1,5 +1,5 @@
 import { getStoredUser } from './auth-token.js'
-import { isDream50ProStudioModel } from './studio-image-model-preference.js'
+import { isDream50ProStudioModel, isSeedream55StudioModel } from './studio-image-model-preference.js'
 
 /** Image 2 默认比例 */
 export const STUDIO_IMAGE_ASPECT_OPTIONS = ['16:9', '9:16']
@@ -26,12 +26,14 @@ function storageKey() {
 }
 
 export function aspectOptionsForModel(model) {
-  if (isDream50ProStudioModel(model)) return [...DREAM50_PRO_ASPECT_OPTIONS]
+  if (isDream50ProStudioModel(model) || isSeedream55StudioModel(model)) return [...DREAM50_PRO_ASPECT_OPTIONS]
   return [...STUDIO_IMAGE_ASPECT_OPTIONS]
 }
 
 export function defaultAspectForModel(model) {
-  return isDream50ProStudioModel(model) ? DREAM50_PRO_ASPECT_DEFAULT : STUDIO_IMAGE_ASPECT_DEFAULT
+  return (isDream50ProStudioModel(model) || isSeedream55StudioModel(model))
+    ? DREAM50_PRO_ASPECT_DEFAULT
+    : STUDIO_IMAGE_ASPECT_DEFAULT
 }
 
 export function getLastStudioImageAspectRatio() {

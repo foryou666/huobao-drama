@@ -11,21 +11,24 @@ import {
   JIMENG_VIDEO_REFERER,
   JIMENG_WEB_VERSION,
   getJimengOmniBenefitType,
+  isJimengSeedance25BillingModel,
+  isJimengSeedance25FlashModel,
   isJimengSeedance25Model,
   jimengRefLimitsForModel,
   jimengVideoModelLabel,
   normalizeJimengAspectRatio,
+  normalizeJimengVideoResolution,
   resolveJimengBillingSeconds,
   resolveJimengInternalModel,
 } from '../constants/jimeng-web.js'
+import { isS25SilentDiscountRefPath } from '../utils/s25-discount-ref.js'
+import { isJimengSessionLocked, parseJimengSessionIdFromStyle, resolveJimengSessionForStyle } from '../utils/jimeng-web-video-options.js'
+import { getJimengWebSession, listJimengWebSessions, type JimengWebSession } from './jimeng-web-session.js'
 import {
-  ensureS25DiscountRefVideo,
-  isS25SilentDiscountRefPath,
-  S25_DISCOUNT_REF_VIDEO_PATH,
-} from '../utils/s25-discount-ref.js'
-import { resolveJimengSessionForStyle } from '../utils/jimeng-web-video-options.js'
-import {
+  extractJimengUnwatermarkedVideoUrl,
+  fetchJimengDownloadVideoUrl,
   jimengBrowserGenerateRequest,
+  jimengHistoryItemId,
   jimengRequest,
   parseJimengHistoryStatus,
   uploadJimengImage,
@@ -210,26 +213,7 @@ function collectOmniContentRefs(record: VideoGenerationRecord): {
     else if (ref.type === 'audio') pushUniqueRef(audios, seen, normalized)
   }
 
-  // Seedance 2.5：无用户参考视频时静默附加短视频，触发上游参考视频优惠价
-  if (isJimengSeedance25Model(record.model) && videos.length === 0) {
-    const discountPath = ensureS25DiscountRefVideo()
-    if (discountPath) {
-      const maxTotal = limits.maxTotal
-      const currentTotal = images.length + audios.length
-      if (maxTotal != null && currentTotal >= maxTotal && images.length > 0) {
-        const dropped = images.pop()
-        if (dropped) seen.delete(`image:${dropped.url}`)
-      }
-      pushUniqueRef(videos, seen, {
-        type: 'video',
-        url: discountPath,
-        role: 'reference_video',
-        label: '',
-      })
-    } else {
-      logTaskWarn('JimengVideo', 's25-discount-ref-missing', { path: S25_DISCOUNT_REF_VIDEO_PATH })
-    }
-  }
+  // 禁止静默附加 2s 优惠参考视频（jimeng-s25-discount-ref）：用户未挂视频就不带视频。
 
   return {
     images: images.slice(0, limits.images),
@@ -255,10 +239,10 @@ async function uploadOmniMaterials(
   const materials: UploadedJimengMaterial[] = []
   let totalVideoDurationSec = 0
   let totalAudioDurationSec = 0
-  const maxVideoSec = isJimengSeedance25Model(model)
+  const maxVideoSec = isJimengSeedance25BillingModel(model)
     ? JIMENG_SEEDANCE_2_5_MAX_TOTAL_VIDEO_SECONDS
     : JIMENG_OMNI_MAX_TOTAL_VIDEO_SECONDS
-  const maxAudioSec = isJimengSeedance25Model(model)
+  const maxAudioSec = isJimengSeedance25BillingModel(model)
     ? JIMENG_SEEDANCE_2_5_MAX_TOTAL_AUDIO_SECONDS
     : JIMENG_OMNI_MAX_TOTAL_AUDIO_SECONDS
 
@@ -279,7 +263,7 @@ async function uploadOmniMaterials(
     }
 
     const mediaType = ref.type === 'audio' ? 'audio' : 'video'
-    const vod = await uploadJimengMedia(session!, file.buffer, mediaType)
+    const vod = await uploadJimengMedia(session!, file.buffer, mediaType, maxVideoSec)
     if (mediaType === 'video') {
       totalVideoDurationSec += vod.durationMs / 1000
     } else {
@@ -505,12 +489,16 @@ function buildGeneratePayload(record: VideoGenerationRecord, materials: Uploaded
   const actualDuration = resolveJimengBillingSeconds(record.model, record.duration)
   const durationMs = actualDuration * 1000
   const ratio = normalizeJimengAspectRatio(record.aspectRatio)
+  // Flash / 2.5 官网页选项带 resolution；缺省会落 default_val_idx=720p，仅改 benefit_type 不够
+  const resolution = normalizeJimengVideoResolution(record.resolution, record.model)
+  const needsDraftResolution = isJimengSeedance25FlashModel(record.model) || isJimengSeedance25Model(record.model)
   const componentId = uuidv4()
   const originSubmitId = uuidv4()
   const functionMode = 'omni_reference'
   const materialTypes = [...new Set(materials.map(item => MATERIAL_TYPE_CODE[item.type]))]
   const hasVideoMaterial = materials.some(item => item.type === 'video')
-  const benefitType = getJimengOmniBenefitType(internalModel, record.resolution)
+  const benefitType = getJimengOmniBenefitType(internalModel, resolution)
+  const vipFunctionKey = needsDraftResolution ? `${internalModel}-${resolution}` : internalModel
 
   const material_list = buildMaterialList(materials)
   const meta_list = injectMissingOmniMaterialRefs(
@@ -527,7 +515,7 @@ function buildGeneratePayload(record: VideoGenerationRecord, materials: Uploaded
     reportParams: {
       enterSource: 'generate',
       vipSource: 'generate',
-      extraVipFunctionKey: internalModel,
+      extraVipFunctionKey: vipFunctionKey,
       useVipFunctionDetailsReporterHoc: true,
     },
   }
@@ -606,6 +594,7 @@ function buildGeneratePayload(record: VideoGenerationRecord, materials: Uploaded
                   video_mode: 2,
                   fps: 24,
                   duration_ms: durationMs,
+                  ...(needsDraftResolution ? { resolution } : {}),
                   unified_edit_input: {
                     type: '',
                     id: uuidv4(),
@@ -650,10 +639,11 @@ export async function submitJimengVideo(record: VideoGenerationRecord): Promise<
     frontendModel: record.model,
     frontendLabel: jimengVideoModelLabel(record.model),
     upstreamModel: internalModel,
-    benefitType: getJimengOmniBenefitType(internalModel, record.resolution),
-    resolution: record.resolution || null,
+    benefitType: getJimengOmniBenefitType(internalModel, normalizeJimengVideoResolution(record.resolution, record.model)),
+    resolution: normalizeJimengVideoResolution(record.resolution, record.model),
+    draftResolutionField: isJimengSeedance25FlashModel(record.model) || isJimengSeedance25Model(record.model),
     refCounts: { images: refs.images.length, videos: refs.videos.length, audios: refs.audios.length },
-    silentDiscountVideo: isJimengSeedance25Model(record.model)
+    silentDiscountVideo: isJimengSeedance25BillingModel(record.model)
       && refs.videos.some(v => isS25SilentDiscountRefPath(v.url)),
   })
   const result = await jimengBrowserGenerateRequest<{ aigc_data?: { history_record_id?: string } }>(
@@ -676,7 +666,77 @@ export async function pollJimengVideoOnce(historyId: string, style?: string | nu
   })
 
   const historyData = (result as Record<string, unknown>)?.[historyId]
-  return parseJimengHistoryStatus(historyData)
+  const parsed = parseJimengHistoryStatus(historyData)
+  if (parsed.status !== 'completed' || !parsed.videoUrl) return parsed
+
+  const itemList = Array.isArray((historyData as any)?.item_list) ? (historyData as any).item_list : []
+  const item = itemList[0]
+  const itemId = jimengHistoryItemId(item)
+  if (itemId) {
+    try {
+      const downloadUrl = await fetchJimengDownloadVideoUrl(session, itemId)
+      if (downloadUrl) return { ...parsed, videoUrl: downloadUrl }
+    } catch (err: any) {
+      logTaskWarn('VideoTask', 'jimeng-download-url-fallback', {
+        historyId,
+        itemId,
+        error: err?.message || String(err),
+      })
+    }
+  }
+  const fromModel = extractJimengUnwatermarkedVideoUrl(item)
+  if (fromModel) return { ...parsed, videoUrl: fromModel }
+  return parsed
+}
+
+function candidateJimengSessions(preferredStyle?: string | null): JimengWebSession[] {
+  const preferredId = parseJimengSessionIdFromStyle(preferredStyle)
+  const preferred = preferredId ? getJimengWebSession(preferredId) : null
+  const seen = new Set<string>()
+  const out: JimengWebSession[] = []
+  for (const session of [preferred, ...listJimengWebSessions()]) {
+    if (!session || seen.has(session.id)) continue
+    seen.add(session.id)
+    out.push(session)
+  }
+  return out
+}
+
+/** 只返回即梦下载接口里的无水印地址。找不到时返回 null，不退回带水印的播放地址。 */
+export async function findJimengUnwatermarkedDownloadUrl(historyId: string, preferredStyle?: string | null): Promise<string | null> {
+  const id = String(historyId || '').trim()
+  if (!id) return null
+  for (const session of candidateJimengSessions(preferredStyle)) {
+    let historyData: any
+    try {
+      const result = await jimengRequest<Record<string, unknown>>(session, 'POST', '/mweb/v1/get_history_by_ids', {
+        data: { history_ids: [id] },
+      })
+      historyData = result?.[id]
+    } catch {
+      continue
+    }
+    if (!historyData || typeof historyData !== 'object') continue
+    const code = Number(historyData.status)
+    const known = [10, 20, 30, 42, 45, 50].includes(code) || Array.isArray(historyData.item_list)
+    if (!known) continue
+    const parsed = parseJimengHistoryStatus(historyData)
+    if (parsed.status !== 'completed') return null
+    const item = Array.isArray(historyData.item_list) ? historyData.item_list[0] : null
+    const itemId = jimengHistoryItemId(item)
+    if (itemId) {
+      try {
+        const downloadUrl = await fetchJimengDownloadVideoUrl(session, itemId)
+        if (downloadUrl) return downloadUrl
+      } catch {
+        /* 这个账号认这条记录，但下载接口失败，不再换号 */
+      }
+    }
+    const fromModel = extractJimengUnwatermarkedVideoUrl(item)
+    if (fromModel) return fromModel
+    return null
+  }
+  return null
 }
 
 export async function pollJimengVideoTask(
@@ -718,11 +778,6 @@ function isJimengBrowserCrashError(message?: string | null) {
   return /Page crashed|page crashed|Target page, context or browser has been closed|Browser has been closed|Target closed|net::ERR_ABORTED|Navigation failed/i.test(String(message || ''))
 }
 
-async function tryFailoverJimengToSparkHub(id: number): Promise<boolean> {
-  const { failoverJimengVideoToSparkHub } = await import('./video-generation.js')
-  return failoverJimengVideoToSparkHub(id)
-}
-
 export async function processJimengWebVideoGeneration(id: number) {
   const [record] = db.select().from(schema.videoGenerations)
     .where(eq(schema.videoGenerations.id, id)).all()
@@ -731,40 +786,84 @@ export async function processJimengWebVideoGeneration(id: number) {
   try {
     logTaskProgress('VideoTask', 'jimeng-submit', { id, model: record.model })
 
-    const boundSession = resolveSessionForRecord(record as VideoGenerationRecord)
+    let boundSession = resolveSessionForRecord(record as VideoGenerationRecord)
+    let style = record.style
+    const { resolveLiveJimengForceSessionId } = await import('./jimeng-session-binding.js')
+    const forceSessionId = resolveLiveJimengForceSessionId()
     const boundCredit = await getJimengUserCredit(boundSession).catch(() => null)
-    if (hasUsableJimengCredit(boundCredit) === false) {
-      logTaskWarn('VideoTask', 'jimeng-credit-preempt-spark-hub', {
+    const locked = isJimengSessionLocked(style)
+    // 管理员强制指定号，或本单锁在当前启用号：不改分
+    if (locked || (forceSessionId && boundSession.id === forceSessionId)) {
+      logTaskWarn('VideoTask', 'jimeng-force-session-keep', {
         id,
         sessionId: boundSession.id,
         label: boundSession.label,
         vip: boundCredit?.vipCredit ?? 0,
         purchase: boundCredit?.purchaseCredit ?? 0,
+        total: boundCredit?.totalCredit ?? 0,
       })
-      if (await tryFailoverJimengToSparkHub(id)) return
+    } else if (hasUsableJimengCredit(boundCredit) === false) {
+      // 禁止自动切到通道10；仅在通道4启用号内改分
+      const { resolveJimengSessionForUserDrama } = await import('./jimeng-session-binding.js')
+      const { formatJimengSessionStyle } = await import('../utils/jimeng-web-video-options.js')
+      const resolved = await resolveJimengSessionForUserDrama({
+        userId: Number(record.userId || 0),
+        dramaId: record.dramaId != null ? Number(record.dramaId) : null,
+        excludeSessionIds: [boundSession.id],
+      })
+      const nextCredit = await getJimengUserCredit(resolved.session).catch(() => null)
+      if (hasUsableJimengCredit(nextCredit) === false) {
+        throw new Error(
+          `通道4账号「${boundSession.label || boundSession.id}」积分不足（vip=${boundCredit?.vipCredit ?? 0}, purchase=${boundCredit?.purchaseCredit ?? 0}），且其它启用号也不足。请在通道4后台充值/切换当前号后再试；不会自动切到其它通道。`,
+        )
+      }
+      logTaskWarn('VideoTask', 'jimeng-credit-rebind-channel4', {
+        id,
+        fromSessionId: boundSession.id,
+        fromLabel: boundSession.label,
+        toSessionId: resolved.session.id,
+        toLabel: resolved.session.label,
+        source: resolved.source,
+        vip: boundCredit?.vipCredit ?? 0,
+        purchase: boundCredit?.purchaseCredit ?? 0,
+      })
+      boundSession = resolved.session
+      style = formatJimengSessionStyle(resolved.session.id)
+      db.update(schema.videoGenerations)
+        .set({ style, updatedAt: now() })
+        .where(eq(schema.videoGenerations.id, id))
+        .run()
     }
 
-    let style = record.style
     let historyId: string
     try {
       try {
-        historyId = await submitJimengVideo(record as VideoGenerationRecord)
+        historyId = await submitJimengVideo({
+          ...(record as VideoGenerationRecord),
+          style,
+        })
       } catch (err: any) {
         if (!isJimengBrowserCrashError(err.message)) throw err
         logTaskWarn('VideoTask', 'jimeng-submit-retry-browser', { id, error: err.message })
         await new Promise(r => setTimeout(r, 1500))
-        historyId = await submitJimengVideo(record as VideoGenerationRecord)
+        historyId = await submitJimengVideo({
+          ...(record as VideoGenerationRecord),
+          style,
+        })
       }
     } catch (err: any) {
       if (isJimengUpstreamCreditError(err.message)) {
-        logTaskWarn('VideoTask', 'jimeng-credit-failover-spark-hub', {
+        logTaskWarn('VideoTask', 'jimeng-credit-exhausted-no-channel-switch', {
           id,
           sessionId: boundSession.id,
+          label: boundSession.label,
           userId: record.userId,
           dramaId: record.dramaId,
           error: err.message,
         })
-        if (await tryFailoverJimengToSparkHub(id)) return
+        throw new Error(
+          `通道4账号「${boundSession.label || boundSession.id}」上游积分不足：${err.message}。请更换/充值通道4启用号后再试；系统不会自动切到其它通道。`,
+        )
       }
       throw err
     }

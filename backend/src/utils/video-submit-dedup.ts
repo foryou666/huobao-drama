@@ -7,8 +7,15 @@ const IN_FLIGHT_STATUSES = ['pending', 'processing'] as const
 /** 相同内容拦截窗口 */
 export const DUPLICATE_VIDEO_BLOCK_WINDOW_MS = 60 * 1000
 
-/** 同一用户任意内容提交间隔（1 分钟内仅 1 条） */
-export const USER_VIDEO_SUBMIT_INTERVAL_MS = 60 * 1000
+/** 同一用户任意内容提交间隔（15 秒内仅 1 条） */
+export const USER_VIDEO_SUBMIT_INTERVAL_MS = 15 * 1000
+
+/** 管理员批量出片：10 秒一条 */
+export const ADMIN_VIDEO_SUBMIT_INTERVAL_MS = 10 * 1000
+
+export function videoSubmitIntervalMs(isAdmin?: boolean): number {
+  return isAdmin ? ADMIN_VIDEO_SUBMIT_INTERVAL_MS : USER_VIDEO_SUBMIT_INTERVAL_MS
+}
 
 /** 进程内短锁：挡住「双击/并发」在入库前的竞态 */
 const submittingFingerprints = new Map<string, number>()
@@ -78,6 +85,7 @@ export interface VideoSubmitDedupInput {
   contentRefs?: unknown[] | null
   /** 通道3 线路号等，写入 style 的非 session 标识 */
   channelKey?: string | null
+  isAdmin?: boolean
 }
 
 function normText(value: unknown): string {
@@ -218,8 +226,11 @@ function pruneSubmitLocks(now = Date.now()) {
   }
 }
 
-/** 该用户 1 分钟内是否已有任意一条视频提交 */
-export function findRecentUserVideoSubmit(userId: number): { id: number; createdAt: string } | null {
+/** 该用户间隔内是否已有任意一条视频提交。管理员传 10 秒，其他账号默认 1 分钟。 */
+export function findRecentUserVideoSubmit(
+  userId: number,
+  intervalMs = USER_VIDEO_SUBMIT_INTERVAL_MS,
+): { id: number; createdAt: string } | null {
   if (!userId) return null
   const [row] = db
     .select({
@@ -236,7 +247,7 @@ export function findRecentUserVideoSubmit(userId: number): { id: number; created
     .all()
 
   if (!row) return null
-  if (!isWithinWindow(row.createdAt, USER_VIDEO_SUBMIT_INTERVAL_MS)) return null
+  if (!isWithinWindow(row.createdAt, intervalMs)) return null
   return { id: row.id, createdAt: row.createdAt }
 }
 
@@ -262,26 +273,27 @@ export function findInFlightDuplicateVideoId(input: VideoSubmitDedupInput): numb
 }
 
 /**
- * 入库前拦截：同用户 1 分钟内已有任意提交（含并发短锁）。
+ * 入库前拦截：同用户间隔内已有任意提交（含并发短锁）。管理员 10 秒，其他账号 1 分钟。
  * 返回 fingerprint，调用方在入库成功后 release。
  */
 export function assertNoDuplicateInFlightVideoSubmit(input: VideoSubmitDedupInput): string {
   if (!input.userId) return ''
 
+  const intervalMs = videoSubmitIntervalMs(input.isAdmin)
   const fingerprint = buildVideoSubmitFingerprint(input)
   pruneSubmitLocks()
   const now = Date.now()
 
   const userLockedAt = userSubmitLocks.get(input.userId)
-  if (userLockedAt && now - userLockedAt < USER_VIDEO_SUBMIT_INTERVAL_MS) {
-    throw new VideoSubmitRateLimitError(null, Math.ceil((USER_VIDEO_SUBMIT_INTERVAL_MS - (now - userLockedAt)) / 1000))
+  if (userLockedAt && now - userLockedAt < intervalMs) {
+    throw new VideoSubmitRateLimitError(null, Math.ceil((intervalMs - (now - userLockedAt)) / 1000))
   }
 
-  const recent = findRecentUserVideoSubmit(input.userId)
+  const recent = findRecentUserVideoSubmit(input.userId, intervalMs)
   if (recent) {
     throw new VideoSubmitRateLimitError(
       recent.id,
-      secondsUntilWindowEnds(recent.createdAt, USER_VIDEO_SUBMIT_INTERVAL_MS, now),
+      secondsUntilWindowEnds(recent.createdAt, intervalMs, now),
     )
   }
 

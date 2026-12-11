@@ -31,8 +31,8 @@ export function userCanSeeSpecialOffer(userId: number): boolean {
   return specialChannelsForUserId(userId).special
 }
 
-export function userCanUseSpecialOffer2(userId: number): boolean {
-  return specialChannelsForUserId(userId).special2
+export function userCanUseSpecialOffer2(_userId: number): boolean {
+  return false
 }
 
 /** 专用注册链接进来的新用户。管理员不算这一组，避免把后台账号的充值档一起改掉。 */

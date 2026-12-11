@@ -140,8 +140,8 @@
           <div class="setup-kicker">通道8</div>
           <div class="setup-title">模型价格</div>
           <div class="setup-desc">
-            按<strong>积分/秒</strong>设置，实际扣费 = 单价 × 时长（2.0 档 4–15 秒，S 2.5 4–30 秒）。Fast / 2.5 仅 480p、720p；满血 2.0 另支持 1080p。
-            下表默认值：Fast 60/128，2.0 80/174/349，2.5 90/193。
+            按<strong>积分/秒</strong>设置，实际扣费 = 单价 × 时长（2.0 档 4–15 秒，S 2.5 Plus 4–30 秒）。Fast 有 480p、720p；满血 2.0 另支持 1080p；S 2.5 Plus 只开放 480p。
+            下表默认值：Fast 60/128，2.0 80/174/349，S 2.5 Plus 72。
           </div>
         </div>
         <div class="jimeng-session-status">

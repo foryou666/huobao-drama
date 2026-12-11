@@ -13,6 +13,9 @@ export interface TeamMemberSummary {
   username: string
   display_name: string
   role: string
+  /** 平台角色：admin / user …；查看全部时用于排除管理员 */
+  platform_role?: string
+  platformRole?: string
 }
 
 const teams = ref<TeamSummary[]>([])

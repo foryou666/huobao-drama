@@ -33,6 +33,11 @@ import {
   parseAllowedIpsInput,
   serializeAllowedIps,
 } from '../utils/login-ip.js'
+import {
+  COURSE_TEAM_NAME,
+  findCourseTeamId,
+  unenrollUser,
+} from '../services/comic-course.js'
 
 const app = new Hono<{ Variables: AuthVariables }>()
 
@@ -238,14 +243,26 @@ app.delete('/:id/members/:userId', async (c) => {
   if (!userHasTeamAccess(targetUserId, teamId)) return notFound(c, '成员不存在')
 
   removeTeamMember(teamId, targetUserId)
+
+  // 移出「实战营」时同步退课，避免只退团队仍占课程报名
+  let courseUnenrolled = false
+  const courseTeamId = findCourseTeamId()
+  const [team] = db.select().from(schema.teams).where(eq(schema.teams.id, teamId)).all()
+  const isCourseTeam = (courseTeamId != null && teamId === courseTeamId)
+    || String(team?.name || '').trim() === COURSE_TEAM_NAME
+  if (isCourseTeam) {
+    const row = unenrollUser(targetUserId, undefined, `removed from team:${COURSE_TEAM_NAME}`)
+    courseUnenrolled = !!row
+  }
+
   logActivity(user, {
     action: 'team.member.remove',
     summary: `从团队移除成员 #${targetUserId}`,
     resourceType: 'team',
     resourceId: teamId,
-    metadata: { user_id: targetUserId },
+    metadata: { user_id: targetUserId, course_unenrolled: courseUnenrolled },
   })
-  return success(c)
+  return success(c, { removed: true, course_unenrolled: courseUnenrolled })
 })
 
 export default app

@@ -5,7 +5,7 @@ import { db, schema } from '../db/index.js'
 import { success, badRequest, notFound, created, now, forbidden } from '../utils/response.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import { ensureFfmpegConfigured } from '../utils/ffmpeg-path.js'
-import { resolveMediaFilePath } from '../utils/media-path.js'
+import { ensureLocalMediaPath, resolveMediaFilePath } from '../utils/media-path.js'
 import { getAuthUser, type AuthVariables } from '../middleware/auth.js'
 import { logActivity } from '../services/activity.js'
 import { resolveActiveTeamId } from '../services/team-access.js'
@@ -49,7 +49,7 @@ import {
 const app = new Hono<{ Variables: AuthVariables }>()
 
 async function probeVideoMeta(relativePath: string): Promise<{ duration: number; maxSide: number }> {
-  const filePath = resolveMediaFilePath(relativePath)
+  const filePath = await ensureLocalMediaPath(relativePath)
   if (!filePath) return { duration: 0, maxSide: 832 }
   ensureFfmpegConfigured()
   return new Promise((resolve) => {
@@ -343,15 +343,17 @@ app.get('/:id/download', async (c) => {
   if (!assertAccess(c, row)) return forbidden(c, '无权下载')
   if (!row.outputVideoPath) return badRequest(c, '成品尚未就绪')
 
-  const abs = resolveMediaFilePath(row.outputVideoPath)
-  if (!abs || !fs.existsSync(abs)) return notFound(c, '成品文件不存在')
-
   const suffix = row.eraseMode === 'text' || row.eraseMode === 'watermark' ? 'no-text' : 'no-sub'
   const filename = sanitizeDownloadFilename(
     `${String(row.title || 'video').replace(/\.mp4$/i, '')}-${suffix}.mp4`,
     `subtitle-erase-${id}.mp4`,
   )
-  const { stream } = await openMediaReadStream(row.outputVideoPath)
+  let stream: any
+  try {
+    stream = (await openMediaReadStream(row.outputVideoPath)).stream
+  } catch {
+    return notFound(c, '成品文件不存在')
+  }
   const webStream = Readable.toWeb(stream) as ReadableStream
   return new Response(webStream, {
     headers: {

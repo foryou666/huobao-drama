@@ -201,7 +201,7 @@
       <!-- 步骤 4：生成 -->
       <section v-show="activeStepIndex === 3" class="repaint-section">
         <h2>4. 分段视频生成</h2>
-        <p class="dim">使用橙盟 S 按镜头重绘。可在上一步逐镜生成，或在此查看进度。</p>
+        <p class="dim">使用通道10 按镜头重绘（与一键复刻同价）。可在上一步逐镜生成，或在此查看进度。</p>
         <p v-if="segments.length" class="dim">
           已完成 {{ completedSegmentCount }} / {{ segments.length }} 镜
         </p>

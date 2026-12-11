@@ -4,7 +4,7 @@
       <div class="ch10-countdown-copy">
         <p class="ch10-countdown-kicker">通道10 · 星火社区</p>
         <h2 class="ch10-countdown-title">到期倒计时</h2>
-        <p class="ch10-countdown-deadline">到期时间：2026年11月16日</p>
+        <p class="ch10-countdown-deadline">到期时间：2026年12月16日</p>
       </div>
       <div class="ch10-countdown-digits">
         <template v-if="ch10Countdown.expired">
@@ -102,8 +102,8 @@ const channels = ref([])
 const selectedId = ref('10')
 const activeId = ref('10')
 
-/** 通道10合约到期：2026-11-16 当天结束（上海时区） */
-const CH10_EXPIRES_AT = new Date('2026-11-16T23:59:59+08:00')
+/** 通道10合约到期：2026-12-16 当天结束（上海时区；原 11-16 延期 +30 天） */
+const CH10_EXPIRES_AT = new Date('2026-12-16T23:59:59+08:00')
 const ch10NowMs = ref(Date.now())
 let ch10CountdownTimer = null
 const ch10Countdown = computed(() => {

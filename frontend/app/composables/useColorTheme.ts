@@ -18,6 +18,11 @@ export function useColorTheme() {
   }
 
   function setTheme(next: ColorTheme) {
+    if (typeof location !== 'undefined' && (location.hostname.toLowerCase() === 'b.yingguangai.com' || location.hostname.toLowerCase() === '1314.yingguangai.com')) {
+      theme.value = 'light'
+      applyColorTheme('light')
+      return
+    }
     theme.value = next
     persistColorTheme(next, getStoredUser()?.id ?? null)
   }

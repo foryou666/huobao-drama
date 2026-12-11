@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'crypto'
+import { JIMENG_SEEDANCE_2_5_MAX_TOTAL_VIDEO_SECONDS } from '../constants/jimeng-web.js'
 import type { JimengUploadCredentials } from './jimeng-imagex-upload.js'
 
 const VOD_HOST = 'https://vod.bytedanceapi.com'
@@ -119,6 +120,8 @@ export async function uploadJimengMediaViaVod(
   auth: JimengUploadCredentials & { space_name?: string },
   buffer: Buffer,
   mediaType: 'video' | 'audio',
+  /** 单条参考视频时长上限；S 2.5 / Flash 为 ~30s，勿死卡 15s */
+  maxVideoSec: number = JIMENG_SEEDANCE_2_5_MAX_TOTAL_VIDEO_SECONDS,
 ): Promise<JimengVodUploadResult> {
   const label = mediaType === 'audio' ? '音频' : '视频'
   const spaceName = auth.space_name || 'dreamina'
@@ -218,8 +221,9 @@ export async function uploadJimengMediaViaVod(
     durationMs = parseAudioDurationMs(buffer)
   }
 
-  if (mediaType === 'video' && videoMeta.Duration && Number(videoMeta.Duration) > 15) {
-    throw new Error(`参考视频时长 ${Number(videoMeta.Duration).toFixed(1)}s 超过 15 秒上限`)
+  const videoCap = Math.max(1, Number(maxVideoSec) || JIMENG_SEEDANCE_2_5_MAX_TOTAL_VIDEO_SECONDS)
+  if (mediaType === 'video' && videoMeta.Duration && Number(videoMeta.Duration) > videoCap) {
+    throw new Error(`参考视频时长 ${Number(videoMeta.Duration).toFixed(1)}s 超过 ${videoCap} 秒上限`)
   }
 
   return {

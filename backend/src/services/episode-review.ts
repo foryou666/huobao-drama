@@ -214,11 +214,17 @@ export function setReviewProjectStar(userId: number, dramaId: number, starred: b
   return { drama_id: dramaId, starred: !!starred }
 }
 
-export function listReviewDramas(userId?: number | null) {
+/**
+ * 在线审片项目列表。
+ * - visibleDramaIds：调用方按本站项目权限算出的可见集；传入后只返回其中项目
+ *   （admin 传 null 表示保留「查看全部项目」的权限）
+ */
+export function listReviewDramas(userId?: number | null, visibleDramaIds?: Set<number> | null) {
   const dramas = db.select().from(schema.dramas)
     .where(isNull(schema.dramas.deletedAt))
     .orderBy(desc(schema.dramas.updatedAt))
     .all()
+    .filter(d => !visibleDramaIds || visibleDramaIds.has(d.id))
 
   const teams = db.select().from(schema.teams).all()
   const teamMap = new Map(teams.map(t => [t.id, t.name]))
@@ -562,7 +568,10 @@ export function listDeletedSubmissionsForDrama(dramaId: number) {
   })
 }
 
-export function listPendingReviewBoard(limit = 80) {
+/**
+ * 待审看板。visibleDramaIds 传入时只返回该可见集内的项目（admin 传 null = 全部）
+ */
+export function listPendingReviewBoard(limit = 80, visibleDramaIds?: Set<number> | null) {
   const lim = Math.max(1, Math.min(200, Number(limit) || 80))
   const rows = db.select().from(schema.episodeReviewSubmissions)
     .where(and(
@@ -572,6 +581,7 @@ export function listPendingReviewBoard(limit = 80) {
     .orderBy(desc(schema.episodeReviewSubmissions.updatedAt), desc(schema.episodeReviewSubmissions.id))
     .limit(lim)
     .all()
+    .filter(r => !visibleDramaIds || visibleDramaIds.has(r.dramaId))
 
   const dramaIds = [...new Set(rows.map(r => r.dramaId))]
   const episodeIds = [...new Set(rows.map(r => r.episodeId))]
@@ -1491,4 +1501,74 @@ export function softDeleteReviewPackage(packageId: number) {
     updatedAt: ts,
   }).where(eq(schema.episodeReviewPackages.id, packageId)).run()
   return { deleted: true, id: packageId }
+}
+
+/**
+ * 反查审片子资源所属的项目 id，用于权限校验。
+ * kind: submission | comment | package | share | flow_template | flow_instance
+ * 查不到归属返回 null（调用方决定后续处理）。
+ */
+export function getReviewResourceDramaId(
+  kind: 'submission' | 'comment' | 'comment_tag' | 'package' | 'share' | 'flow_template' | 'flow_instance' | 'flow_task',
+  resourceId: number,
+): number | null {
+  if (kind === 'submission') {
+    const [row] = db.select({ dramaId: schema.episodeReviewSubmissions.dramaId })
+      .from(schema.episodeReviewSubmissions)
+      .where(eq(schema.episodeReviewSubmissions.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  if (kind === 'comment') {
+    const [row] = db.select({ submissionId: schema.episodeReviewComments.submissionId })
+      .from(schema.episodeReviewComments)
+      .where(eq(schema.episodeReviewComments.id, resourceId))
+      .all()
+    if (!row) return null
+    return getReviewResourceDramaId('submission', row.submissionId)
+  }
+  if (kind === 'comment_tag') {
+    const [row] = db.select({ dramaId: schema.reviewCommentTags.dramaId })
+      .from(schema.reviewCommentTags)
+      .where(eq(schema.reviewCommentTags.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  if (kind === 'package') {
+    const [row] = db.select({ dramaId: schema.episodeReviewPackages.dramaId })
+      .from(schema.episodeReviewPackages)
+      .where(eq(schema.episodeReviewPackages.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  if (kind === 'share') {
+    const [row] = db.select({ submissionId: schema.episodeReviewShares.submissionId })
+      .from(schema.episodeReviewShares)
+      .where(eq(schema.episodeReviewShares.id, resourceId))
+      .all()
+    if (!row) return null
+    return getReviewResourceDramaId('submission', row.submissionId)
+  }
+  if (kind === 'flow_template') {
+    const [row] = db.select({ dramaId: schema.reviewFlowTemplates.dramaId })
+      .from(schema.reviewFlowTemplates)
+      .where(eq(schema.reviewFlowTemplates.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  if (kind === 'flow_instance') {
+    const [row] = db.select({ dramaId: schema.reviewFlowInstances.dramaId })
+      .from(schema.reviewFlowInstances)
+      .where(eq(schema.reviewFlowInstances.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  if (kind === 'flow_task') {
+    const [row] = db.select({ dramaId: schema.reviewFlowTasks.dramaId })
+      .from(schema.reviewFlowTasks)
+      .where(eq(schema.reviewFlowTasks.id, resourceId))
+      .all()
+    return row?.dramaId ?? null
+  }
+  return null
 }

@@ -12,6 +12,7 @@ import { resolveCharacterImagePrompt, buildDefaultCharacterImagePrompt } from '.
 import { saveUploadedFile } from '../utils/storage.js'
 import { syncCharacterPrimaryImage } from '../utils/oss-entity-sync.js'
 import { syncCharacterAsset } from '../services/asset-library.js'
+import { recordAssetImageOwner } from '../services/asset-image-owner.js'
 import { findActiveCharacterByName, redirectCharacterReferences } from '../utils/character-redirect.js'
 import { getConfigById, getActiveConfig } from '../services/ai.js'
 import {
@@ -233,6 +234,7 @@ app.post('/:id/outfits/:outfitId/candidates', async (c) => {
   try {
     const buffer = await file.arrayBuffer()
     const savedPath = await saveUploadedFile(buffer, 'characters', file.name)
+    recordAssetImageOwner(savedPath, getAuthUser(c).id)
     const outfits = appendCharacterOutfitImage(id, {
       outfitId,
       label,
@@ -331,6 +333,7 @@ app.post('/:id/upload-image', async (c) => {
   try {
     const buffer = await file.arrayBuffer()
     const savedPath = await saveUploadedFile(buffer, 'characters', file.name)
+    recordAssetImageOwner(savedPath, getAuthUser(c).id)
     const ts = now()
     db.update(schema.characters)
       .set({

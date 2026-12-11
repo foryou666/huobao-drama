@@ -6,7 +6,7 @@
         <StudioGuideButton title="生成视频(新) 使用说明">
           <p class="studio-guide-line">新用户可直接输入描述生成视频，项目与集数均为可选。若关联项目，需同时选择集数方便归档。</p>
           <p class="studio-guide-line">{{ STUDIO_PROJECT_REF_GUIDE }}</p>
-          <p class="studio-guide-line">列表默认展示全部历史通道视频，并标注来源。生成上游由管理员在后台配置（默认通道4），本页不可切换。</p>
+          <p class="studio-guide-line">列表默认展示全部历史通道视频，并标注来源。点封面或详情会弹窗播放与操作，列表位置保持不变。生成上游由管理员在后台配置（默认通道4），本页不可切换。</p>
           <p class="studio-guide-line studio-guide-emphasize">可用「来源通道」筛选历史记录。支持 LTX去字幕、火山去字幕、SeedVR2高清、火山高清；通道8 专用去字幕/跑高清不在此页。</p>
         </StudioGuideButton>
         <StudioStatusDropdown
@@ -147,8 +147,149 @@
         />
       </aside>
 
-      <main class="studio-split-right" :class="{ 'has-preview': !!editItem }">
-        <section v-if="editItem" class="studio-preview-pane">
+      <main class="studio-split-right">
+        <div
+          ref="feedRef"
+          class="studio-split-feed"
+        >
+          <div v-if="loading && !items.length" class="studio-grid studio-grid-skeleton">
+            <article v-for="n in 8" :key="`sk-${n}`" class="studio-card studio-card-skeleton">
+              <div class="studio-card-media ratio-portrait studio-skeleton-block" />
+            </article>
+          </div>
+          <div v-else-if="!items.length" class="studio-empty card">
+            <p>还没有视频，在左侧输入描述后点击「生成视频」</p>
+          </div>
+
+          <template v-else>
+          <p v-if="showingShowcase" class="studio-showcase-banner">
+            平台最新作品 · 开始生成后这里会显示你的内容
+          </p>
+          <div
+            ref="stripGridRef"
+            class="studio-grid"
+          >
+            <article
+              v-for="item in items"
+              :key="item.id"
+              class="studio-card"
+              :class="{ active: editItem?.id === item.id }"
+              @click="openEdit(item)"
+            >
+              <div class="studio-card-media-wrap">
+                <StudioVideoCardMedia
+                  :poster-src="videoPosterDisplayUrl(item)"
+                  :playable="!!playableUrl(item)"
+                  :processing="isProcessing(item)"
+                  :ratio-class="cardRatioClass(item)"
+                  :status-label="statusLabel(item.status)"
+                  :status-class="statusTagClass(item.status)"
+                  :processing-label="statusLabel(item.status)"
+                  :fallback-label="statusLabel(item.status)"
+                  :error-msg="item.error_msg"
+                  :ref-count="item.reference_images?.length || 0"
+                  :episode-label="episodeCompactLabel(item)"
+                  :cancellable="canCancelStudioVideo(item)"
+                  :cancelling="cancellingId === item.id"
+                  @download="downloadItem(item)"
+                  @cancel="cancelItem(item)"
+                />
+                <div
+                  v-if="isEraseDone(item) || isUpscaleDone(item) || isVolcUpscaleDone(item)"
+                  class="studio-card-ribbons"
+                >
+                  <span
+                    v-if="isEraseDone(item)"
+                    class="studio-card-erase-ribbon"
+                    aria-label="已去字幕"
+                  >{{ eraseDoneRibbonLabel(item) }}</span>
+                  <span
+                    v-if="isUpscaleDone(item)"
+                    class="studio-card-upscale-ribbon"
+                    aria-label="已SeedVR2高清"
+                  >已SeedVR2高清</span>
+                  <span
+                    v-if="isVolcUpscaleDone(item)"
+                    class="studio-card-upscale-ribbon is-volc"
+                    aria-label="已火山高清"
+                  >已火山高清</span>
+                </div>
+              </div>
+              <div class="studio-card-body">
+                <p v-if="!isMetaHidden(item)" class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
+                <div class="studio-card-meta">
+                  <span class="mono dim">#{{ item.id }}</span>
+                  <template v-if="!isMetaHidden(item)">
+                    <span class="tag tag-channel">{{ studioChannelLabel(item.provider) }}</span>
+                    <span v-if="item.model" class="tag tag-accent">{{ modelTagLabel(item) }}</span>
+                    <span v-if="item.is_manual" class="tag">手动</span>
+                    <span v-if="!item.storyboard_exists && item.storyboard_id" class="tag tag-warn">分镜已删</span>
+                    <span
+                      v-if="upscaleStatusLabel(item)"
+                      class="studio-upscale-chip"
+                      :class="upscaleStatusClass(item)"
+                    >{{ upscaleStatusLabel(item) }}</span>
+                  </template>
+                  <button type="button" class="btn btn-sm studio-card-detail-btn" @click.stop="openEdit(item)">详情</button>
+                </div>
+                <p v-if="!item.is_showcase && operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
+                <div
+                  v-if="canPostProcess(item)"
+                  class="studio-card-erase-row"
+                  @click.stop
+                >
+                  <StudioRunningHubSubtitleErase
+                    :video-id="item.id"
+                    engine="ltx"
+                    compact
+                    :initial-job="eraseJobsLtxByVideoId[item.id] || null"
+                    @updated="(job) => onEraseUpdated(job, 'ltx')"
+                  />
+                  <StudioRunningHubSubtitleErase
+                    :video-id="item.id"
+                    engine="volc_pro"
+                    compact
+                    :initial-job="eraseJobsVolcByVideoId[item.id] || null"
+                    @updated="(job) => onEraseUpdated(job, 'volc_pro')"
+                  />
+                </div>
+                <button
+                  v-if="canPostProcess(item)"
+                  type="button"
+                  class="studio-card-upscale-btn"
+                  :class="upscaleStatusClass(item)"
+                  @click.stop="openEdit(item)"
+                >
+                  {{ upscaleCardButtonLabel(item) }}
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <div v-if="pagination.has_more" class="studio-more">
+            <button type="button" class="btn" :disabled="loadingMore" @click="loadMore">
+              {{ loadingMore ? '加载中…' : '加载更多' }}
+            </button>
+          </div>
+          </template>
+        </div>
+      </main>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="editItem"
+        class="studio-preview-overlay"
+        @mousedown="onPreviewOverlayMouseDown"
+        @click="onPreviewOverlayClick"
+      >
+        <section
+          class="studio-preview-dialog card"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="`视频 #${editItem.id}`"
+          @click.stop
+        >
           <div class="studio-preview-head">
             <p class="dim studio-preview-meta">
               <span class="mono studio-preview-id">#{{ editItem.id }}</span>
@@ -177,17 +318,17 @@
                 <span v-if="operatorLabel(editItem)"> · 操作人 {{ operatorLabel(editItem) }}</span>
               </template>
               <template v-else>
-                <span class="tag">平台示例</span>
+                <span v-if="!editItem.is_showcase && operatorLabel(editItem)">操作人 {{ operatorLabel(editItem) }}</span>
                 {{ formatTime(editItem.created_at) }}
               </template>
             </p>
             <div class="studio-preview-head-actions">
               <button
                 type="button"
-                class="btn btn-sm btn-primary studio-back-list-btn"
+                class="btn btn-sm"
                 @click="closeEdit"
               >
-                ← 返回全部镜头
+                关闭
               </button>
               <button
                 v-if="!isMetaHidden(editItem) && episodeBindDramaId(editItem)"
@@ -205,12 +346,13 @@
             <div class="studio-preview-main">
               <div class="studio-preview-media-col">
                 <div class="studio-preview-media-block">
-                  <div class="studio-preview-media" :class="cardRatioClass(editItem)">
+                  <div class="studio-preview-media is-fluid">
                     <video
                       v-if="playableUrl(editItem)"
                       :key="editItem.id"
                       :src="displayUrl(playableUrl(editItem))"
                       controls
+                      autoplay
                       playsinline
                       class="studio-preview-player"
                     />
@@ -224,7 +366,7 @@
                   class="studio-preview-media-block"
                 >
                   <div class="studio-preview-media-label is-erase">{{ previewEraseLabel }}</div>
-                  <div class="studio-preview-media" :class="cardRatioClass(editItem)">
+                  <div class="studio-preview-media is-fluid">
                     <video
                       :src="previewErasePlayUrl"
                       controls
@@ -238,7 +380,7 @@
                   class="studio-preview-media-block"
                 >
                   <div class="studio-preview-media-label is-upscale">{{ previewUpscaleLabel }}</div>
-                  <div class="studio-preview-media" :class="cardRatioClass(editItem)">
+                  <div class="studio-preview-media is-fluid">
                     <video
                       :src="previewUpscalePlayUrl"
                       controls
@@ -252,7 +394,7 @@
                   class="studio-preview-media-block"
                 >
                   <div class="studio-preview-media-label is-upscale is-volc">火山高清</div>
-                  <div class="studio-preview-media" :class="cardRatioClass(editItem)">
+                  <div class="studio-preview-media is-fluid">
                     <video
                       :src="previewVolcUpscalePlayUrl"
                       controls
@@ -295,6 +437,18 @@
                   <span class="studio-preview-ref-badge">{{ item.badge }}</span>
                 </button>
               </div>
+
+              <div v-if="!isMetaHidden(editItem)" class="studio-preview-prompt-wrap">
+                <div class="studio-preview-prompt-head">
+                  <span class="studio-preview-prompt-title">提示词</span>
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    @click="copyPrompt(editItem.prompt)"
+                  >复制</button>
+                </div>
+                <pre class="studio-preview-prompt">{{ editItem.prompt || '—' }}</pre>
+              </div>
             </div>
 
             <aside
@@ -331,6 +485,15 @@
                 <div class="studio-preview-rail-group studio-preview-rail-secondary">
                   <button type="button" class="btn btn-sm" @click="reuseEdit">复用到输入框</button>
                   <button type="button" class="btn btn-sm" @click="copyPrompt(editItem.prompt)">复制提示词</button>
+                  <button
+                    v-if="isAdmin && !editItem.is_showcase"
+                    type="button"
+                    class="btn btn-sm studio-preview-delete-btn"
+                    :disabled="deletingId === editItem.id"
+                    @click="deleteEditItem"
+                  >
+                    {{ deletingId === editItem.id ? '删除中…' : '删除' }}
+                  </button>
                 </div>
               </template>
               <template v-if="canPostProcess(editItem)">
@@ -379,161 +542,17 @@
                 v-if="episodeLink(editItem)"
                 :to="episodeLink(editItem)"
                 class="btn btn-sm studio-preview-rail-link"
+                @click="closeEdit"
               >
                 分镜工作台
               </NuxtLink>
             </aside>
           </div>
         </section>
+      </div>
+    </Teleport>
 
-        <div
-          ref="feedRef"
-          class="studio-split-feed"
-          :class="{ 'is-preview-mode': !!editItem, 'is-strip': !!editItem }"
-        >
-          <div v-if="editItem" class="studio-strip-bar">
-            <span class="dim studio-strip-count">
-              镜头条 {{ items.length }}{{ pagination.has_more ? '+' : '' }}
-            </span>
-            <div class="studio-strip-bar-actions">
-              <button type="button" class="btn btn-sm" title="向左查看" @click="scrollStrip(-1)">‹ 向左</button>
-              <button type="button" class="btn btn-sm" title="向右查看" @click="scrollStrip(1)">向右 ›</button>
-              <button
-                v-if="pagination.has_more"
-                type="button"
-                class="btn btn-sm btn-primary"
-                :disabled="loadingMore"
-                @click="loadMore"
-              >
-                {{ loadingMore ? '加载中…' : '加载更多' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="loading && !items.length" class="studio-grid studio-grid-skeleton">
-            <article v-for="n in 8" :key="`sk-${n}`" class="studio-card studio-card-skeleton">
-              <div class="studio-card-media ratio-portrait studio-skeleton-block" />
-            </article>
-          </div>
-          <div v-else-if="!items.length" class="studio-empty card">
-            <p>还没有视频，在左侧输入描述后点击「生成视频」</p>
-          </div>
-
-          <template v-else>
-          <p v-if="showingShowcase" class="studio-showcase-banner">
-            平台最新作品 · 开始生成后这里会显示你的内容
-          </p>
-          <div
-            ref="stripGridRef"
-            class="studio-grid"
-            :class="{ 'studio-grid-strip': !!editItem }"
-          >
-            <article
-              v-for="item in items"
-              :key="item.id"
-              class="studio-card"
-              :class="{ active: editItem?.id === item.id }"
-              @click="openEdit(item)"
-            >
-              <div class="studio-card-media-wrap">
-                <StudioVideoCardMedia
-                  :poster-src="videoPosterDisplayUrl(item)"
-                  :playable="!!playableUrl(item)"
-                  :processing="isProcessing(item)"
-                  :ratio-class="cardRatioClass(item)"
-                  :status-label="statusLabel(item.status)"
-                  :status-class="statusTagClass(item.status)"
-                  :processing-label="statusLabel(item.status)"
-                  :fallback-label="statusLabel(item.status)"
-                  :error-msg="item.error_msg"
-                  :ref-count="item.reference_images?.length || 0"
-                  :episode-label="episodeCompactLabel(item)"
-                  :cancellable="canCancelStudioVideo(item)"
-                  :cancelling="cancellingId === item.id"
-                  @download="downloadItem(item)"
-                  @cancel="cancelItem(item)"
-                />
-                <div
-                  v-if="isEraseDone(item) || isUpscaleDone(item) || isVolcUpscaleDone(item)"
-                  class="studio-card-ribbons"
-                >
-                  <span
-                    v-if="isEraseDone(item)"
-                    class="studio-card-erase-ribbon"
-                    aria-label="已去字幕"
-                  >{{ eraseDoneRibbonLabel(item) }}</span>
-                  <span
-                    v-if="isUpscaleDone(item)"
-                    class="studio-card-upscale-ribbon"
-                    aria-label="已SeedVR2高清"
-                  >已SeedVR2高清</span>
-                  <span
-                    v-if="isVolcUpscaleDone(item)"
-                    class="studio-card-upscale-ribbon is-volc"
-                    aria-label="已火山高清"
-                  >已火山高清</span>
-                </div>
-              </div>
-              <div v-if="!editItem" class="studio-card-body">
-                <p v-if="!isMetaHidden(item)" class="studio-card-prompt">{{ previewPrompt(item.prompt) }}</p>
-                <div class="studio-card-meta">
-                  <span class="mono dim">#{{ item.id }}</span>
-                  <template v-if="!isMetaHidden(item)">
-                    <span class="tag tag-channel">{{ studioChannelLabel(item.provider) }}</span>
-                    <span v-if="item.model" class="tag tag-accent">{{ modelTagLabel(item) }}</span>
-                    <span v-if="item.is_manual" class="tag">手动</span>
-                    <span v-if="!item.storyboard_exists && item.storyboard_id" class="tag tag-warn">分镜已删</span>
-                    <span
-                      v-if="upscaleStatusLabel(item)"
-                      class="studio-upscale-chip"
-                      :class="upscaleStatusClass(item)"
-                    >{{ upscaleStatusLabel(item) }}</span>
-                  </template>
-                  <span v-else class="tag">平台示例</span>
-                </div>
-                <p v-if="!isMetaHidden(item) && operatorLabel(item)" class="studio-card-operator">操作人 {{ operatorLabel(item) }}</p>
-                <div
-                  v-if="canPostProcess(item)"
-                  class="studio-card-erase-row"
-                  @click.stop
-                >
-                  <StudioRunningHubSubtitleErase
-                    :video-id="item.id"
-                    engine="ltx"
-                    compact
-                    :initial-job="eraseJobsLtxByVideoId[item.id] || null"
-                    @updated="(job) => onEraseUpdated(job, 'ltx')"
-                  />
-                  <StudioRunningHubSubtitleErase
-                    :video-id="item.id"
-                    engine="volc_pro"
-                    compact
-                    :initial-job="eraseJobsVolcByVideoId[item.id] || null"
-                    @updated="(job) => onEraseUpdated(job, 'volc_pro')"
-                  />
-                </div>
-                <button
-                  v-if="canPostProcess(item)"
-                  type="button"
-                  class="studio-card-upscale-btn"
-                  :class="upscaleStatusClass(item)"
-                  @click.stop="openEdit(item)"
-                >
-                  {{ upscaleCardButtonLabel(item) }}
-                </button>
-              </div>
-            </article>
-          </div>
-
-          <div v-if="pagination.has_more && !editItem" class="studio-more">
-            <button type="button" class="btn" :disabled="loadingMore" @click="loadMore">
-              {{ loadingMore ? '加载中…' : '加载更多' }}
-            </button>
-          </div>
-          </template>
-        </div>
-      </main>
-    </div>
-
+    <Teleport to="body">
     <div
       v-if="episodeCorrectOpen && episodeCorrectItem"
       class="studio-ep-correct-overlay"
@@ -571,6 +590,7 @@
         </div>
       </div>
     </div>
+    </Teleport>
 
     <StudioPromptOverwriteConfirm
       :open="reuseConfirmOpen"
@@ -625,6 +645,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useOverlayDismiss } from '~/composables/useOverlayDismiss'
 import { toast } from 'vue-sonner'
 import {
   studioNewToastError,
@@ -640,7 +661,7 @@ import StudioChannel2Upscale from '~/components/StudioChannel2Upscale.vue'
 import StudioRunningHubSubtitleErase from '~/components/StudioRunningHubSubtitleErase.vue'
 import StudioPromptOverwriteConfirm from '~/components/StudioPromptOverwriteConfirm.vue'
 import StudioCenterToastHost from '~/components/StudioCenterToastHost.vue'
-import { mediaDisplayUrl, videoPosterDisplayUrl, videoPosterPathFromSource, prefetchMediaUrls, normalizeMediaPath } from '~/utils/media-url.js'
+import { mediaDisplayUrl, videoPosterDisplayUrl, videoPosterPathFromSource, prefetchMediaUrls, normalizeMediaPath, pickPlayableMediaSource } from '~/utils/media-url.js'
 import { buildVideoDownloadFilename, downloadMediaFile } from '~/utils/download-media.js'
 import VideoStudioComposer from '~/components/VideoStudioComposer.vue'
 import { STUDIO_PROJECT_REF_GUIDE, canUseBlobdrawChannel } from '~/constants/video-channels.js'
@@ -651,7 +672,8 @@ import {
 import { clearStudioVideoDraft } from '~/utils/studio-video-draft.js'
 import { formatVideoGenerationError } from '~/utils/image-generation-error.js'
 import { sanitizeUserFacingProviderError } from '~/utils/provider-error-sanitize.js'
-import { toSeedanceDisplayLabel } from '~/utils/seedance-display.js'
+import { publicVideoModelLabel } from '~/utils/seedance-display.js'
+import { videoStyleHiddenFromStudio } from '~/utils/video-studio-visibility.js'
 import { modelTagWithResolution } from '~/utils/video-resolution-label.js'
 import {
   buildVideoLedgerCacheKey,
@@ -678,7 +700,7 @@ import {
   getStudioHistoryChannelFilter,
 } from '~/constants/studio-unified-channels.js'
 
-const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-unified-v3'
+const VIDEO_LEDGER_CACHE_PREFIX = 'studio-video-ledger-unified-v5'
 const PROMPT_MEMORY_SCOPE = 'video-studio-new'
 const promptMemoryEnabled = ref(getStudioPromptMemoryEnabled(PROMPT_MEMORY_SCOPE))
 
@@ -691,7 +713,7 @@ function onPromptMemoryChange() {
 
 const route = useRoute()
 const { user, isAdmin, studioOnly } = useAuth()
-const { teams, activeTeamMembers, loadActiveTeamMembers } = useTeam()
+const { teams, activeTeamMembers, loadActiveTeamMembers, canManageTeam } = useTeam()
 
 /** 公开新用户默认：S 2.0（非 Fast）+ 720p */
 const PUBLIC_STUDIO_DEFAULT_MODEL_BY_MODE = {
@@ -757,6 +779,7 @@ const filterMemberUserId = ref(null)
 const showingShowcase = ref(false)
 const editItem = ref(null)
 const reuseConfirmOpen = ref(false)
+const deletingId = ref(null)
 const detailDownloading = ref(false)
 const processedDownloadingKey = ref('')
 const upscaleJobsByVideoId = ref({})
@@ -803,7 +826,12 @@ function ensureDramasLoaded() {
 
 const selectableTeamMembers = computed(() => {
   const selfId = user.value?.id
-  return activeTeamMembers.value.filter(m => m.user_id !== selfId)
+  // 「查看全部 / 指定成员」不展示平台管理员，避免学员点到管理员成片
+  return activeTeamMembers.value.filter((m) => {
+    if (m.user_id === selfId) return false
+    const platformRole = String(m.platform_role || m.platformRole || '').toLowerCase()
+    return platformRole !== 'admin'
+  })
 })
 
 const AIGCCC_MODEL_LABELS = {
@@ -897,11 +925,7 @@ function modelLabel(model) {
     || jimengModels.value.find(item => item.id === key)
     || xyqModels.value.find(item => item.id === key)
     || officialModels.value.find(item => item.id === key)
-  const label = fromApi?.label
-    || AIGCCC_MODEL_LABELS[key]
-    || key
-    || '未知模型'
-  return toSeedanceDisplayLabel(String(label).replace(/\s*·?\s*480\s*[Pp]\b/g, '').replace(/\s{2,}/g, ' ').trim())
+  return publicVideoModelLabel(key, fromApi?.label || AIGCCC_MODEL_LABELS[key] || '')
 }
 
 function modelTagLabel(item) {
@@ -920,9 +944,15 @@ function statsForTab(id) {
   return 0
 }
 
+function isViralRemakeLedgerRow(row) {
+  return videoStyleHiddenFromStudio(row?.style, row?.image_url || row?.imageUrl)
+}
+
 function normalizeItem(row) {
   return {
     id: row.id,
+    style: row.style || '',
+    image_url: row.image_url || row.imageUrl || '',
     storyboard_id: row.storyboard_id,
     drama_id: row.drama_id,
     provider: row.provider,
@@ -963,6 +993,8 @@ function normalizeItem(row) {
 }
 
 function canShowPlatformShowcase() {
+  // 仅「只看本人」空列表可用平台示例；「查看全部」为空不得展示别人成片
+  if (viewScope.value !== 'mine') return false
   if (filterDramaId.value) return false
   if (filterEpisodeId.value) return false
   if (viewScope.value === 'member') return false
@@ -970,13 +1002,14 @@ function canShowPlatformShowcase() {
   return true
 }
 
-/** 平台示例 / 他人记录：不展示提示词/模型/操作人等（防跨用户复用） */
+/** 平台示例 / 他人记录：不展示提示词/模型等（防跨用户复用）；本站管理员与团队负责人可见 */
 function isMetaHidden(item) {
   if (!item) return false
   if (item.is_showcase) return true
   const myId = Number(user.value?.id)
   const opId = Number(item.operator_id ?? item.user_id)
-  if (!isAdmin.value && Number.isFinite(myId) && Number.isFinite(opId) && opId > 0 && opId !== myId) {
+  const canSeeOthersMeta = isAdmin.value || canManageTeam.value
+  if (!canSeeOthersMeta && Number.isFinite(myId) && Number.isFinite(opId) && opId > 0 && opId !== myId) {
     return true
   }
   if (!studioOnly.value) return false
@@ -1171,7 +1204,7 @@ function operatorLabel(item) {
 }
 
 function playableUrl(item) {
-  return item?.display_video_url || item?.local_path || item?.video_url || ''
+  return pickPlayableMediaSource(item)
 }
 
 function displayUrl(raw) {
@@ -1356,12 +1389,7 @@ function closeEdit() {
   editItem.value = null
 }
 
-function scrollStrip(direction) {
-  const el = stripGridRef.value
-  if (!el) return
-  const step = Math.max(240, Math.floor(el.clientWidth * 0.7))
-  el.scrollBy({ left: direction * step, behavior: 'smooth' })
-}
+const { onOverlayMouseDown: onPreviewOverlayMouseDown, onOverlayClick: onPreviewOverlayClick } = useOverlayDismiss(closeEdit)
 
 async function reuseEdit() {
   if (!editItem.value) return
@@ -1376,6 +1404,7 @@ async function confirmReuseEdit() {
   reuseConfirmOpen.value = false
   if (!editItem.value) return
   await applyItemToComposer(editItem.value)
+  closeEdit()
   toast.success('已填入输入框，可修改后重新生成')
 }
 
@@ -1383,6 +1412,27 @@ async function copyPrompt(text) {
   const ok = await copyText(text)
   if (ok) toast.success('已复制提示词')
   else toast.error('复制失败')
+}
+
+async function deleteEditItem() {
+  const item = editItem.value
+  if (!item?.id || !isAdmin.value || item.is_showcase) return
+  if (!window.confirm(`确定删除视频 #${item.id}？删除后所有人将不可见（含本人）。`)) return
+  deletingId.value = item.id
+  try {
+    await videoAPI.delete(item.id)
+    items.value = items.value.filter(row => row.id !== item.id)
+    pagination.value = {
+      ...pagination.value,
+      total: Math.max(0, Number(pagination.value.total || 0) - 1),
+    }
+    closeEdit()
+    studioNewToastSuccess(`已删除 #${item.id}`)
+  } catch (err) {
+    studioNewToastError(err?.message || '删除失败')
+  } finally {
+    deletingId.value = null
+  }
 }
 
 function videoDownloadName(item) {
@@ -1812,7 +1862,7 @@ async function loadLedger({ append = false, offset = 0, refreshVisible = false }
   }
 
   const res = await videoAPI.ledger(buildQuery(pageOffset, pageLimit))
-  let nextItems = (res?.items || []).map(normalizeItem)
+  let nextItems = (res?.items || []).filter(item => !isViralRemakeLedgerRow(item)).map(normalizeItem)
   let fromShowcase = false
 
   if (!append && !refreshVisible && !nextItems.length && canShowPlatformShowcase()) {
@@ -1908,7 +1958,7 @@ async function loadOfficialOptions() {
     officialModels.value = (res?.models || []).map(item => ({
       ...item,
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost_per_second: item.credit_cost_per_second ?? item.credit_cost ?? null,
       duration_min: item.duration_min ?? item.durationMin ?? 4,
       duration_max: item.duration_max ?? item.durationMax ?? 15,
@@ -1979,7 +2029,7 @@ async function loadSparkHubOptions() {
     sparkHubConfigId.value = res?.config_id ?? null
     sparkHubModels.value = (res?.models || []).map(item => ({
       id: item.id,
-      label: item.label || item.id,
+      label: publicVideoModelLabel(item.id, item.label),
       credit_cost: item.credit_cost,
       credit_cost_480p: item.credit_cost_480p,
       credit_cost_720p: item.credit_cost_720p,
@@ -2225,13 +2275,23 @@ function onStudioKeydown(event) {
   }
   if (episodeCorrectOpen.value) {
     closeEpisodeCorrect()
+    return
   }
+  if (reuseConfirmOpen.value) {
+    cancelReuseEdit()
+    return
+  }
+  if (editItem.value) closeEdit()
 }
+
+watch(editItem, (item) => {
+  document.body.style.overflow = item ? 'hidden' : ''
+})
 
 onMounted(() => {
   const cached = restoreVideoLedgerCache(videoLedgerCacheKey())
   if (cached?.items?.length) {
-    items.value = cached.items.map(normalizeItem)
+    items.value = cached.items.filter(item => !isViralRemakeLedgerRow(item)).map(normalizeItem)
     stats.value = cached.stats || stats.value
     pagination.value = cached.pagination || pagination.value
     finalizeVideoLedgerItems(items.value)
@@ -2251,6 +2311,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onStudioKeydown)
+  document.body.style.overflow = ''
   stopPolling()
 })
 </script>
@@ -2439,15 +2500,25 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.studio-preview-pane {
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--border);
+.studio-preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.studio-preview-dialog {
+  width: min(1180px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
   background: var(--bg-1);
-  scrollbar-gutter: stable;
 }
 
 .studio-preview-head {
@@ -2456,6 +2527,7 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
+  flex-shrink: 0;
 }
 
 .studio-preview-meta {
@@ -2594,6 +2666,18 @@ onUnmounted(() => {
   margin-bottom: 2px;
 }
 
+.studio-preview-delete-btn {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.28);
+}
+
+.studio-preview-delete-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: rgba(248, 113, 113, 0.75);
+  background: rgba(185, 28, 28, 0.55);
+}
+
 .studio-preview-rail :deep(.c2-upscale-progress),
 .studio-preview-rail :deep(.rh-erase-progress) {
   margin-top: 6px;
@@ -2623,11 +2707,19 @@ onUnmounted(() => {
 }
 
 .studio-preview-media {
+  position: relative;
   border-radius: 14px;
   background: #000;
   margin: 0;
-  overflow: visible;
+  overflow: hidden;
   width: 100%;
+  max-width: 100%;
+}
+
+/* 预览弹窗按成片真实比例撑开，避免竖屏壳子套横屏片留下大块黑底 */
+.studio-preview-media.is-fluid {
+  aspect-ratio: auto;
+  width: fit-content;
   max-width: 100%;
 }
 
@@ -2644,13 +2736,51 @@ onUnmounted(() => {
 }
 
 .studio-preview-player {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   display: block;
-  max-height: min(62vh, 720px);
+  max-height: min(56vh, 640px);
   height: auto;
   object-fit: contain;
   background: #000;
   border-radius: 14px;
+  /* 浅色主题下原生控件时间字会变黑；强制深色控件保持白字 */
+  color-scheme: dark;
+}
+
+.studio-preview-prompt-wrap {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.studio-preview-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-preview-prompt-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.studio-preview-prompt {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: min(28vh, 280px);
+  overflow: auto;
 }
 
 .studio-preview-empty {
@@ -2729,7 +2859,7 @@ onUnmounted(() => {
 .studio-ref-preview-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 12300;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2768,6 +2898,11 @@ onUnmounted(() => {
   min-height: 160px;
   background: #0b0f16;
   overflow: auto;
+}
+
+.studio-ref-preview-body video,
+.studio-ref-preview-body audio {
+  color-scheme: dark;
 }
 
 .studio-ref-preview-body img,
@@ -3068,6 +3203,13 @@ onUnmounted(() => {
   font-size: 10px;
 }
 
+.studio-card-detail-btn {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
+  height: 22px;
+}
+
 .studio-card-operator {
   margin: 6px 0 0;
   font-size: 11px;
@@ -3084,7 +3226,7 @@ onUnmounted(() => {
 .studio-ep-correct-overlay {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: 12200;
   display: flex;
   align-items: center;
   justify-content: center;
