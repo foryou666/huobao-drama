@@ -9,6 +9,7 @@ export const USER_ENABLED_VIDEO_CHANNELS_META_KEY = 'user_enabled_video_channels
 /** 后台可勾选的通道（与当前 VIDEO_NAV_LIMITED 对齐） */
 export const VIDEO_CHANNEL_ACCESS_OPTIONS = [
   { id: 'studio', path: '/videos/studio', label: '生成视频(新)' },
+  { id: 'happywan', path: '/videos/happywan', label: 'HappyWan' },
   { id: 'special', path: '/videos/special', label: '活动通道' },
   { id: 'jimeng-new', path: '/videos/jimeng-new', label: '通道4新' },
   { id: 'xyq', path: '/videos/xyq', label: '通道5' },

@@ -454,6 +454,9 @@ export function createReviewSubmission(input: {
     .all()
   if (!ep) throw new Error('分集不存在')
 
+  const system = listSystemShotsForEpisode(input.episodeId)
+  if (system.system_shot_count <= 2) throw new Error('素材镜头生成记录不符合要求')
+
   const maxRow = db.select({
     n: sql<number>`max(${schema.episodeReviewSubmissions.version})`,
   }).from(schema.episodeReviewSubmissions)

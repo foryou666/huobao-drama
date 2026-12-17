@@ -13,6 +13,7 @@ import {
 import { getStudioUnifiedUpstreamChannelId } from './studio-unified-upstream.js'
 import { userCanSeeSpecialOffer } from './special-offer-access.js'
 import { isSpecialOffer2VideoRequest, isSpecialOfferVideoRequest } from '../constants/special-offer-channel.js'
+import { isHappyWanVideoRequest } from '../constants/happywan-channel.js'
 import { isChengmengProvider } from '../constants/chengmeng.js'
 import { isAigcccProvider } from '../constants/aigccc.js'
 import { isSparkHubProvider } from '../constants/spark-hub.js'
@@ -22,6 +23,7 @@ import { isComfyH3Provider } from '../constants/comfy-h3.js'
 /** 与前端 VIDEO_NAV_LIMITED_PATHS 对齐的完整档可提交通道 */
 const FULL_LIMITED_ACCESS_IDS: VideoChannelAccessId[] = [
   'studio',
+  'happywan',
   'jimeng-new',
   'xyq',
   'funshion-new',
@@ -64,14 +66,16 @@ export function resolveAllowedVideoChannelAccessIds(user: VideoSubmitAccessUser)
   if (enabled != null) {
     base = [...enabled]
   } else if (studioOnly || accessTier === 'public') {
-    base = ['studio']
+    base = ['studio', 'happywan']
   } else {
     base = [...FULL_LIMITED_ACCESS_IDS]
   }
 
   const out = new Set<VideoChannelAccessId>(base)
-  // 仅生成视频(新) 只保留 studio，活动通道不会跟着这档放开
-  if (studioOnly) return ['studio']
+  // 限时特价全员强制可见（与导航一致）
+  out.add('happywan')
+  // 仅生成视频(新) 档：studio + 限时特价
+  if (studioOnly) return ['studio', 'happywan']
   if (!userCanSeeSpecialOffer(user.id)) out.delete('special')
 
   return [...out].filter((id) => VIDEO_CHANNEL_ACCESS_OPTIONS.some((o) => o.id === id))
@@ -85,6 +89,7 @@ export function classifyVideoSubmitAccessId(
   body: Record<string, unknown>,
   videoConfig?: { provider?: string | null } | null,
 ): VideoChannelAccessId | null {
+  if (isHappyWanVideoRequest(body)) return 'happywan'
   if (isSpecialOfferVideoRequest(body)) return 'special'
   if (isSpecialOffer2VideoRequest(body)) return null
 
@@ -137,6 +142,10 @@ export function assertUserVideoChannelSubmitAccess(
   videoConfig?: { provider?: string | null } | null,
 ): string | null {
   if (isAdminRole(user.role)) return null
+  // Open API（灵鹿兼容）由 /open 路由本机转发并打标，放行活动/HappyWan 模型
+  if (body.open_linglu_api === true || body.open_linglu_api === 1 || body.open_linglu_api === '1') {
+    return null
+  }
 
   const allowed = resolveAllowedVideoChannelAccessIds(user)
   if (allowed === 'all') return null

@@ -44,8 +44,12 @@
 
         <div v-if="submission" class="mt-player-controls">
           <button type="button" class="mt-btn" @click="togglePlay">{{ playing ? '暂停' : '播放' }}</button>
-          <button type="button" class="mt-btn" @click="stepFrame(-1)">‹</button>
-          <button type="button" class="mt-btn" @click="stepFrame(1)">›</button>
+          <button type="button" class="mt-btn" style="width:32px;padding:0" title="上一帧" @click="stepFrame(-1)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6L9 12l5.5 6" /></svg>
+          </button>
+          <button type="button" class="mt-btn" style="width:32px;padding:0" title="下一帧" @click="stepFrame(1)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6L15 12l-5.5 6" /></svg>
+          </button>
           <span class="mono" style="color:var(--mt-text-2);font-size:12px">{{ formatClock(currentTime) }} / {{ formatClock(duration) }}</span>
           <div class="mt-timeline" ref="timelineRef">
             <div class="mt-timeline-pins">
@@ -81,7 +85,7 @@
           <button type="button" class="mt-btn" @click="exportAnnotatedFrame">导出帧</button>
         </div>
 
-        <div class="mt-shot-strip">
+        <div v-if="(bundle?.system_shots || []).length" class="mt-shot-strip">
           <div class="mt-material-head">
             <span class="mt-material-title">本集素材</span>
             <span class="mt-material-sub">仅供对照，不参与审片</span>
@@ -99,7 +103,6 @@
               <img v-if="shot.thumbnail_url" :src="mediaUrl(shot.thumbnail_url)" alt="">
               <span>镜{{ shot.storyboard_number }}</span>
             </button>
-            <div v-if="!(bundle?.system_shots || []).length" style="color:var(--mt-text-3);font-size:12px;padding:8px">暂无本集素材</div>
           </div>
         </div>
         <div v-if="previewShot?.video_url" style="padding:8px 12px;background:#0e1015;border-top:1px solid var(--mt-border)">
@@ -123,25 +126,46 @@
             class="mt-comment-item"
             :class="{ resolved: c.resolved }"
           >
-            <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">
-              <button type="button" class="mt-comment-time" @click="seekTo(c.time_sec)">{{ formatClock(c.time_sec) }}</button>
-              <span v-if="c.drawing_json" class="mt-badge warn" style="font-size:10px">圈点</span>
+            <div class="mt-comment-head">
+              <span class="mt-comment-avatar">{{ (c.author_name || '访客').slice(0, 1) }}</span>
+              <div class="mt-comment-meta">
+                <span class="mt-comment-author">{{ c.author_name || '访客' }}</span>
+                <button type="button" class="mt-comment-time" @click="seekTo(c.time_sec)">{{ formatClock(c.time_sec) }}</button>
+              </div>
             </div>
-            <div style="font-size:13px;line-height:1.45;margin-bottom:6px">{{ c.body }}</div>
-            <span style="color:var(--mt-text-3);font-size:11px" class="mt-comment-author">{{ c.author_name || '访客' }}</span>
+            <div class="mt-comment-body">{{ c.body }}</div>
+            <div v-if="c.drawing_json || (c.tags || []).length" class="mt-comment-tags">
+              <span v-if="c.drawing_json" class="mt-badge warn">圈点</span>
+              <span v-for="t in (c.tags || [])" :key="t" class="mt-badge material">{{ t }}</span>
+            </div>
           </div>
         </div>
 
         <div v-if="canComment" class="mt-comment-composer">
           <div class="mt-tool-row">
-            <button type="button" class="mt-tool" :class="{ active: tool === 'pen' }" @click="setTool('pen')">✎</button>
-            <button type="button" class="mt-tool" :class="{ active: tool === 'arrow' }" @click="setTool('arrow')">→</button>
-            <button type="button" class="mt-tool" :class="{ active: tool === 'rect' }" @click="setTool('rect')">□</button>
-            <button type="button" class="mt-tool" :class="{ active: tool === 'ellipse' }" @click="setTool('ellipse')">○</button>
-            <button type="button" class="mt-tool" :disabled="!draftStrokes.length" @click="undoDraftStroke">↶</button>
-            <button type="button" class="mt-tool" @click="clearDraftDrawing">⌫</button>
-            <input v-model="drawColor" type="color" style="width:32px;height:32px;border:none;background:transparent">
-            <select v-model.number="lineWidth" class="mt-search" style="min-width:auto;width:64px">
+            <button type="button" class="mt-tool" :class="{ active: tool === 'pen' }" title="画笔" @click="setTool('pen')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-1.2L19 8l-3-3L5.2 15.8z" /><path d="M14.5 5.5l3 3" /></svg>
+            </button>
+            <button type="button" class="mt-tool" :class="{ active: tool === 'arrow' }" title="箭头" @click="setTool('arrow')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5" /><path d="M11.5 5H19v7.5" /></svg>
+            </button>
+            <button type="button" class="mt-tool" :class="{ active: tool === 'rect' }" title="矩形" @click="setTool('rect')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="1.6" /></svg>
+            </button>
+            <button type="button" class="mt-tool" :class="{ active: tool === 'ellipse' }" title="圆形" @click="setTool('ellipse')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="7.5" ry="6.5" /></svg>
+            </button>
+            <button type="button" class="mt-tool" title="撤销一笔" :disabled="!draftStrokes.length" @click="undoDraftStroke">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4.5 11.5 9 16" /><path d="M4.5 11.5h9a5 5 0 015 5V19" /></svg>
+            </button>
+            <button type="button" class="mt-tool" title="清除圈点" @click="clearDraftDrawing">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.2" /><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8" /></svg>
+            </button>
+            <label class="mt-color-field" title="圈点颜色">
+              <input v-model="drawColor" type="color">
+              <span class="mt-color-dot" :style="{ background: drawColor }"></span>
+            </label>
+            <select v-model.number="lineWidth" class="mt-select" style="width:64px" title="线宽">
               <option :value="1">细</option>
               <option :value="2">中</option>
               <option :value="4">粗</option>
@@ -195,7 +219,7 @@ const activeCommentId = ref(null)
 let timelineDragging = false
 
 const tool = ref('pen')
-const drawColor = ref('#7b61ff')
+const drawColor = ref('#09caf5')
 const lineWidth = ref(2)
 const draftStrokes = ref([])
 let drawing = false
@@ -362,8 +386,8 @@ function undoDraftStroke() {
 
 function drawStroke(ctx, stroke, w, h) {
   if (!stroke?.points?.length) return
-  ctx.strokeStyle = stroke.color || '#7b61ff'
-  ctx.fillStyle = stroke.color || '#7b61ff'
+  ctx.strokeStyle = stroke.color || '#09caf5'
+  ctx.fillStyle = stroke.color || '#09caf5'
   ctx.lineWidth = Math.max(1, Number(stroke.width) || 2)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'

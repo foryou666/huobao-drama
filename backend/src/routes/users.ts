@@ -35,6 +35,10 @@ import {
   formatChannel10MembershipPublic,
 } from '../services/channel10-membership.js'
 import type { Channel10MemberTier } from '../constants/channel10-membership.js'
+import {
+  getUserCustomRechargeYuans,
+  setUserCustomRechargeYuans,
+} from '../services/user-custom-recharge.js'
 import { saveUploadedFile } from '../utils/storage.js'
 import {
   membershipExpiryPublic,
@@ -97,6 +101,9 @@ function userItem(r: typeof schema.users.$inferSelect) {
     allowed_ips: deserializeAllowedIps(r.allowedIps),
     channel_discounts: getUserChannelDiscounts(r.id),
     channel10_membership: formatChannel10MembershipPublic(r.id),
+    custom_recharge_yuans: getUserCustomRechargeYuans(r.id),
+    signup_source: r.signupSource || null,
+    is_api_user: String(r.signupSource || '') === 'api_invite',
     last_login_at: r.lastLoginAt,
     last_login_ip: r.lastLoginIp || null,
     created_at: r.createdAt,
@@ -505,28 +512,83 @@ app.put('/:id/channel10-membership', async (c) => {
     const tier = (['basic', 'standard', 'advanced', 'super'].includes(tierRaw)
       ? tierRaw
       : null) as Channel10MemberTier | null
+    const grantCredits = body.grant_credits === true
+      || body.grantCredits === true
+      || body.grant_credits === 1
+      || body.grant_credits === '1'
     const record = adminGrantChannel10Membership({
       userId: id,
       packageId: body.package_id ? String(body.package_id) : null,
       tier,
       days: body.days != null ? Number(body.days) : null,
       grantedBy: getAuthUser(c).id,
+      grantCredits,
     })
     const admin = getAuthUser(c)
     logActivity(admin, {
       action: 'user.channel10_membership_grant',
-      summary: `开通用户 ${row.username} 通道10会员（${record.tier}）`,
+      summary: grantCredits
+        ? `开通用户 ${row.username} 通道10会员（${record.tier}，含积分）`
+        : `赠送用户 ${row.username} 通道10会员（${record.tier}，不送积分）`,
       resourceType: 'user',
       resourceId: id,
-      metadata: { membership: record },
+      metadata: { membership: record, grant_credits: grantCredits },
     })
     return success(c, {
       user_id: id,
       membership: formatChannel10MembershipPublic(id),
       record,
+      grant_credits: grantCredits,
     })
   } catch (err: any) {
     return badRequest(c, err?.message || '开通失败')
+  }
+})
+
+// PUT /users/:id/custom-recharge-amounts — 管理员设置用户可见充值金额（元）
+app.put('/:id/custom-recharge-amounts', async (c) => {
+  const id = Number(c.req.param('id'))
+  const [row] = db.select().from(schema.users).where(eq(schema.users.id, id)).all()
+  if (!row) return notFound(c, '用户不存在')
+
+  const body = await c.req.json().catch(() => ({}))
+  if (body.clear === true || body.clear === 1 || body.clear === '1') {
+    setUserCustomRechargeYuans(id, [])
+    const admin = getAuthUser(c)
+    logActivity(admin, {
+      action: 'user.custom_recharge_clear',
+      summary: `清除用户 ${row.username} 自定义充值金额`,
+      resourceType: 'user',
+      resourceId: id,
+    })
+    return success(c, {
+      user_id: id,
+      custom_recharge_yuans: [],
+    })
+  }
+
+  try {
+    const yuans = setUserCustomRechargeYuans(
+      id,
+      body.yuans ?? body.amounts ?? body.yuan_list ?? body.yuanList,
+    )
+    if (!yuans.length) {
+      return badRequest(c, '请至少填写一个有效金额（正整数元），或传 clear 恢复默认档')
+    }
+    const admin = getAuthUser(c)
+    logActivity(admin, {
+      action: 'user.custom_recharge_set',
+      summary: `设置用户 ${row.username} 充值金额：${yuans.join('/')} 元`,
+      resourceType: 'user',
+      resourceId: id,
+      metadata: { yuans },
+    })
+    return success(c, {
+      user_id: id,
+      custom_recharge_yuans: yuans,
+    })
+  } catch (err: any) {
+    return badRequest(c, err?.message || '设置失败')
   }
 })
 

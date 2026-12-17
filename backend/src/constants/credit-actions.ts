@@ -176,6 +176,8 @@ export const CREDIT_ACTIONS = {
   VIDEO_GENERATE_SPECIAL: 'video.generate.special',
   /** 特价通道2：通道11 上游，按成本加价，实际扣费以提交时 flatCost 为准 */
   VIDEO_GENERATE_SPECIAL2: 'video.generate.special2',
+  /** HappyWan 限时特价：灵鹿 discount，上游 ×1.2，按秒；实际扣费以提交时 flatCost 为准 */
+  VIDEO_GENERATE_HAPPYWAN: 'video.generate.happywan',
   VIDEO_GENERATE_BLOBDRAW_SD25_TJA_A: 'video.generate.blobdraw.sd25_tja_a',
   VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_VT: 'video.generate.blobdraw.happy_horse_vt',
   VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_PRIME_VT: 'video.generate.blobdraw.happy_horse_prime_vt',
@@ -287,6 +289,7 @@ export function applyMinUserVideoCreditCost(cost: number, action?: string | null
     || key.startsWith('video.generate.comfy_h3')
     || key === CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL
     || key === CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL2
+    || key === CREDIT_ACTIONS.VIDEO_GENERATE_HAPPYWAN
     || key === CREDIT_ACTIONS.VIDEO_GENERATE
     || key === CREDIT_ACTIONS.VIDEO_GENERATE_SEEDANCE_2_0
     || key === CREDIT_ACTIONS.VIDEO_GENERATE_SEEDANCE_2_0_FAST
@@ -593,6 +596,7 @@ export const DEFAULT_CREDIT_PRICING: CreditActionDef[] = [
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_SPARK_HUB_SEEDANCE_2_0_MINI, label: 'S 2.0 Mini（通道10）', defaultCost: SPARK_HUB_SEEDANCE_2_0_MINI_CREDIT_REF, description: '通道10 · Seedance 2.0 Mini（已下架，仅保留对账）' },
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL, label: '活动通道', defaultCost: SPECIAL_OFFER_CREDIT_PLACEHOLDER, description: '活动通道 · Seedance 按条（上游×2）/ Magi·minimax-h3·wan-3（上游+10%）/ minimax-h3按条 2 元 / minimax-h3 wudou 150积分；此默认值只是占位价，实际扣费以提交时一口价为准' },
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL2, label: '特价通道2（成本加价）', defaultCost: 495, description: '特价通道2 · 复用通道11 上游。实际扣费 = 上游成本 ×（1 + 后台加价%），按条或按秒；此默认值只是占位' },
+  { action: CREDIT_ACTIONS.VIDEO_GENERATE_HAPPYWAN, label: 'HappyWan', defaultCost: 24, description: 'HappyWan 按秒（刊例 480p 约 24 积分/秒）；超级会员活动期内专属更低价；有参考视频×2；实际扣费以提交时 flatCost 为准' },
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_SD25_TJA_A, label: 'Seedance2.5-TJA渠道A（通道11）', defaultCost: BLOBDRAW_SD25_TJA_A_CREDIT_REF, description: '通道11 · Seedance2.5-TJA渠道A，按条一口价：仅 480p 980 积分；4–30s、参考 30图/10视频/10音频。实际扣费以提交时 flatCost 为准' },
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_VT, label: 'Happy-horse-2.0-VT渠道（通道11·已下线）', defaultCost: BLOBDRAW_HAPPY_HORSE_VT_CREDIT_REF, description: '已下线。上游目录已无此型号。历史任务对账：720p 450 / 1080p 550 积分' },
   { action: CREDIT_ACTIONS.VIDEO_GENERATE_BLOBDRAW_HAPPY_HORSE_PRIME_VT, label: 'Happy-horse-2.0-prime-VT渠道（通道11·已下线）', defaultCost: BLOBDRAW_HAPPY_HORSE_PRIME_VT_CREDIT_REF, description: '已下线。上游目录已无此型号。历史任务对账：720p 520 / 1080p 590 积分' },

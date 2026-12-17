@@ -401,7 +401,7 @@ export const users = sqliteTable('users', {
   creditsBalance: integer('credits_balance').default(0),
   /** public=仅「生成视频(新)」；full=完整通道（存量/管理员创建默认） */
   accessTier: text('access_tier').default('full'),
-  /** special_invite=经特价专用注册链接注册，可见特价通道 / 特价通道2 */
+  /** special_invite=特价邀请；api_invite=API用户邀请（活动+HappyWan、专属价上游+10%） */
   signupSource: text('signup_source'),
   /** JSON string[] of allowed login IPs/CIDRs; null/empty = unrestricted */
   allowedIps: text('allowed_ips'),

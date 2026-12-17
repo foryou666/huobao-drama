@@ -11,9 +11,10 @@ export function isPublicAccessTier(raw: unknown): boolean {
   return normalizeAccessTier(raw) === 'public'
 }
 
-/** 公开用户仅允许「生成视频(新)」页面路径 */
+/** 公开用户仅允许「生成视频(新)」+ 限时特价页面路径 */
 export const PUBLIC_VIDEO_PATHS = new Set([
   '/videos/studio',
+  '/videos/happywan',
 ])
 
 export function isPublicVideoPathAllowed(path: string): boolean {

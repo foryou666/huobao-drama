@@ -35,6 +35,11 @@ export type Channel10MembershipRecord = {
   granted_by?: number | null
   /** 最近一次会员月赠发放时间（ISO） */
   last_monthly_grant_at?: string | null
+  /**
+   * 管理员赠送会员且不送积分时为 true：
+   * 开通当下与后续月赠 worker 均不再发会员积分。
+   */
+  credits_disabled?: boolean
   updated_at: string
 }
 
@@ -220,6 +225,8 @@ export function activateChannel10Membership(params: {
   grantedBy?: number | null
   /** 从该时间起算；若当前未过期则顺延 */
   extendFromActive?: boolean
+  /** 禁用会员积分（开通赠送 + 月赠）；支付开通强制 false */
+  creditsDisabled?: boolean
 }): Channel10MembershipRecord {
   const uid = Math.floor(Number(params.userId))
   if (!Number.isFinite(uid) || uid <= 0) throw new Error('无效用户')
@@ -227,6 +234,11 @@ export function activateChannel10Membership(params: {
   const store = readUserStore()
   const prev = store[String(uid)]
   const ts = now()
+  const creditsDisabled = params.source === 'payment'
+    ? false
+    : (params.creditsDisabled != null
+      ? !!params.creditsDisabled
+      : !!prev?.credits_disabled)
   let startsAt = ts
   if (params.extendFromActive !== false && prev && !isExpired(prev.expires_at)) {
     startsAt = prev.starts_at || ts
@@ -242,6 +254,7 @@ export function activateChannel10Membership(params: {
       paid_yuan: params.paidYuan ?? prev.paid_yuan ?? null,
       granted_by: params.grantedBy ?? prev.granted_by ?? null,
       last_monthly_grant_at: prev.last_monthly_grant_at ?? null,
+      credits_disabled: creditsDisabled,
       updated_at: ts,
     }
     store[String(uid)] = next
@@ -260,6 +273,7 @@ export function activateChannel10Membership(params: {
     paid_yuan: params.paidYuan ?? null,
     granted_by: params.grantedBy ?? null,
     last_monthly_grant_at: prev?.last_monthly_grant_at ?? null,
+    credits_disabled: creditsDisabled,
     updated_at: ts,
   }
   store[String(uid)] = next
@@ -296,6 +310,11 @@ export function adminGrantChannel10Membership(params: {
   tier?: Channel10MemberTier | null
   days?: number | null
   grantedBy: number
+  /**
+   * 是否发放会员积分（开通当下月赠）。
+   * 默认 false：只送会员身份，不送积分，且后续月赠也不发。
+   */
+  grantCredits?: boolean
 }): Channel10MembershipRecord {
   let pkg = params.packageId ? findChannel10MembershipPackage(params.packageId) : null
   if (!pkg && params.tier) {
@@ -307,6 +326,7 @@ export function adminGrantChannel10Membership(params: {
   const days = params.days != null && Number(params.days) > 0
     ? Math.floor(Number(params.days))
     : pkg.days
+  const grantCredits = params.grantCredits === true
   const effective: Channel10MembershipPackage = { ...pkg, days }
   const record = activateChannel10Membership({
     userId: params.userId,
@@ -314,14 +334,17 @@ export function adminGrantChannel10Membership(params: {
     source: 'admin',
     grantedBy: params.grantedBy,
     extendFromActive: true,
+    creditsDisabled: !grantCredits,
   })
-  try {
-    grantChannel10MembershipMonthlyIfDue(params.userId, { reason: 'admin_grant' })
-  } catch (err: any) {
-    logTaskWarn('Channel10Membership', 'admin-monthly-grant-failed', {
-      userId: params.userId,
-      error: err?.message || String(err),
-    })
+  if (grantCredits) {
+    try {
+      grantChannel10MembershipMonthlyIfDue(params.userId, { reason: 'admin_grant' })
+    } catch (err: any) {
+      logTaskWarn('Channel10Membership', 'admin-monthly-grant-failed', {
+        userId: params.userId,
+        error: err?.message || String(err),
+      })
+    }
   }
   return getChannel10MembershipRecord(params.userId) || record
 }
@@ -340,6 +363,9 @@ export function grantChannel10MembershipMonthlyIfDue(
   }
   const mem = getActiveChannel10Membership(uid)
   if (!mem) return { granted: false, amount: 0, message: '非有效会员' }
+  if (mem.credits_disabled) {
+    return { granted: false, amount: 0, message: '该会员为赠送档（不发积分）' }
+  }
 
   const pkg = mem.package_id
     ? findChannel10MembershipPackage(mem.package_id)
@@ -458,6 +484,7 @@ export function formatChannel10MembershipPublic(
     package_id: active?.package_id || null,
     starts_at: active?.starts_at || null,
     expires_at: active?.expires_at || null,
+    credits_disabled: active ? !!active.credits_disabled : false,
     member_multiplier: active
       ? clampMultiplier(active.member_multiplier, CHANNEL10_MEMBER_DEFAULT_MULTIPLIER)
       : null,

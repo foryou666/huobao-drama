@@ -5,12 +5,16 @@
         <div class="kicker">Open Platform</div>
         <h1>开放平台</h1>
         <p class="desc">
-          生成 Access Key，复制 MCP 配置到 WorkBuddy；下方是当前可直接照着说的能力与话术。
+          生成 Access Key，用于 WorkBuddy MCP，或对接灵鹿兼容的视频 Open API（本站已上架的活动模型）。
+          完整说明见 <NuxtLink to="/docs">API 文档</NuxtLink>。
         </p>
       </div>
-      <button class="btn btn-primary" :disabled="creating" @click="createKey">
-        {{ creating ? '生成中…' : '生成 Access Key' }}
-      </button>
+      <div class="head-actions">
+        <NuxtLink class="btn" to="/docs">API 文档</NuxtLink>
+        <button class="btn btn-primary" :disabled="creating" @click="createKey">
+          {{ creating ? '生成中…' : '生成 Access Key' }}
+        </button>
+      </div>
     </header>
 
     <section ref="mcpCard" class="card" :class="{ fresh: !!freshToken }">
@@ -27,6 +31,33 @@
           {{ copied === 'key' ? '已复制' : '只复制密钥' }}
         </button>
         <button v-if="freshToken" class="btn btn-ghost" @click="dismissFresh">已保存，关闭</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-title">视频 Open API（灵鹿兼容）</div>
+      <p class="dim note">
+        路径对齐上游灵鹿：用同一把 <code>yg_</code> Access Key，按本站积分扣费（100 积分 = 1 元）。Base URL：
+      </p>
+      <pre class="token mono">{{ openApiBase }}</pre>
+      <div class="fresh-actions" style="margin-bottom: 12px">
+        <button class="btn btn-ghost" @click="copyOpenBase">
+          {{ copied === 'open' ? '已复制' : '复制 Base URL' }}
+        </button>
+      </div>
+      <ul class="cap-list">
+        <li><strong>GET /v1/models</strong><span class="dim">可调用模型与积分价目</span></li>
+        <li><strong>POST /v1/videos</strong><span class="dim">提交视频（Seedance / MiniMax / Wan 等）</span></li>
+        <li><strong>GET /v1/videos/{'{id}'}</strong><span class="dim">查询进度与成片 URL</span></li>
+        <li><strong>POST /v1/media/tasks</strong><span class="dim">media_tasks 型号（与上游同路径）</span></li>
+        <li><strong>GET /v1/me</strong><span class="dim">账号与积分余额</span></li>
+      </ul>
+      <p class="dim note">请求示例（把 KEY 换成你的 Access Key）：</p>
+      <pre class="token mono">{{ openApiExample }}</pre>
+      <div class="fresh-actions">
+        <button class="btn btn-ghost" @click="copyOpenExample">
+          {{ copied === 'curl' ? '已复制' : '复制 curl 示例' }}
+        </button>
       </div>
     </section>
 
@@ -120,12 +151,25 @@ const loading = ref(true)
 const creating = ref(false)
 const revokingId = ref<number | null>(null)
 const freshToken = ref('')
-const copied = ref<'mcp' | 'key' | ''>('')
+const copied = ref<'mcp' | 'key' | 'open' | 'curl' | ''>('')
 const copiedPrompt = ref<number | null>(null)
 const mcpCard = ref<HTMLElement | null>(null)
 /** WorkBuddy MCP 必须走公网域名，禁止随当前浏览 origin（localhost / IP）变化 */
 const MCP_PUBLIC_ORIGIN = 'https://ai.weikuaiche.cn'
 const mcpUrl = computed(() => `${MCP_PUBLIC_ORIGIN}/api/v1/mcp`)
+const openApiBase = computed(() => `${MCP_PUBLIC_ORIGIN}/api/v1/open`)
+const openApiExample = computed(() => {
+  const key = freshToken.value || 'yg_你的AccessKey'
+  return [
+    `curl -sS ${openApiBase.value}/v1/models \\`,
+    `  -H "Authorization: Bearer ${key}"`,
+    '',
+    `curl -sS ${openApiBase.value}/v1/videos \\`,
+    `  -H "Authorization: Bearer ${key}" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -d '{"model":"seedance-2.0-fast-per-video","prompt":"一只猫在阳光下伸懒腰","seconds":5,"resolution":"720p","aspect_ratio":"16:9"}'`,
+  ].join('\n')
+})
 const mcpConfigText = computed(() => JSON.stringify({
   mcpServers: {
     'yingguang-drama': {
@@ -268,7 +312,7 @@ async function revokeKey(id: number) {
   }
 }
 
-async function copyText(text: string, kind: 'mcp' | 'key') {
+async function copyText(text: string, kind: 'mcp' | 'key' | 'open' | 'curl') {
   try {
     await navigator.clipboard.writeText(text)
     copied.value = kind
@@ -286,6 +330,14 @@ function copyMcp() {
 function copyToken() {
   if (!freshToken.value) return
   return copyText(freshToken.value, 'key')
+}
+
+function copyOpenBase() {
+  return copyText(openApiBase.value, 'open')
+}
+
+function copyOpenExample() {
+  return copyText(openApiExample.value, 'curl')
 }
 
 async function copyPrompt(text: string, idx: number) {
@@ -321,6 +373,12 @@ onMounted(() => {
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
+}
+.head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 .kicker {
   font-size: 12px;

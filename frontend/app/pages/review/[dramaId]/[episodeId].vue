@@ -1,26 +1,48 @@
 <template>
-  <div class="mt-player-page">
+  <div class="mt-player-page mt-page">
     <div class="mt-player-top">
       <div class="mt-player-top-left">
-        <button type="button" class="mt-btn mt-btn-ghost" @click="goBack">←</button>
-        <strong>{{ fileLabel }}</strong>
-        <select v-if="submissions.length" class="mt-search" style="min-width:auto;width:90px" :value="activeId" @change="onVersionChange">
+        <button type="button" class="mt-icon-btn" title="返回文件列表" @click="goBack">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <strong class="mt-file-label" :title="fileLabel">{{ fileLabel }}</strong>
+        <select v-if="submissions.length" class="mt-select" style="width:78px" :value="activeId" title="版本" @change="onVersionChange">
           <option v-for="s in submissions" :key="s.id" :value="s.id">v{{ s.version }}</option>
         </select>
         <span v-if="active && !isLatest" class="mt-badge warn">不是最新版本</span>
       </div>
       <div class="mt-player-top-right">
-        <span class="mt-badge" :class="active?.status || 'pending'" :style="statusStyle(active?.status)">{{ statusLabel(active?.status) }}</span>
-        <select class="mt-search" style="min-width:auto;width:120px" :disabled="!active || saving" :value="active?.status || 'pending'" @change="onStatusSelect">
+        <select
+          class="mt-select mt-status-select"
+          :style="statusStyle(active?.status)"
+          :disabled="!active || saving"
+          :value="active?.status || 'pending'"
+          title="审片状态"
+          @change="onStatusSelect"
+        >
           <option v-for="s in statuses" :key="s.key" :value="s.key">{{ s.label }}</option>
         </select>
-        <input v-model="colorMark" type="color" title="颜色标记" style="width:32px;height:32px;border:none;background:transparent" @change="saveColorMark">
-        <button type="button" class="mt-btn" :class="{ active: compareMode }" :disabled="submissions.length < 2" @click="toggleCompare">对比</button>
-        <button type="button" class="mt-btn" :disabled="!active" @click="exportOpinions">导出意见</button>
-        <button type="button" class="mt-btn" :disabled="!active || flowBusy" @click="openFlowStart">发起流程</button>
-        <button type="button" class="mt-btn" :disabled="!active?.video_url" @click="downloadActive">下载</button>
+        <button type="button" class="mt-btn mt-btn-primary" :disabled="!active" @click="exportOpinions">导出意见</button>
         <button type="button" class="mt-btn" :disabled="!active || shareBusy" @click="shareOpen = true">分享</button>
-        <button type="button" class="mt-btn" :disabled="!active || saving" @click="moveToTrash">删除</button>
+        <label class="mt-color-field" title="标记颜色">
+          <input v-model="colorMark" type="color" @change="saveColorMark">
+          <span class="mt-color-dot" :style="{ background: colorMark }"></span>
+        </label>
+        <div class="mt-more">
+          <button type="button" class="mt-icon-btn" :class="{ active: moreOpen }" title="更多操作" @click.stop="moreOpen = !moreOpen">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+          </button>
+          <div v-if="moreOpen" class="mt-menu-mask" @click="moreOpen = false" />
+          <div v-if="moreOpen" class="mt-menu">
+            <button type="button" class="mt-menu-item" :disabled="submissions.length < 2" @click="moreOpen = false; toggleCompare()">
+              {{ compareMode ? '退出对比' : '对比版本' }}
+            </button>
+            <button type="button" class="mt-menu-item" :disabled="!active || flowBusy" @click="moreOpen = false; openFlowStart()">发起审片流程</button>
+            <button type="button" class="mt-menu-item" :disabled="!active?.video_url" @click="moreOpen = false; downloadActive()">下载成片</button>
+            <div class="mt-menu-sep" />
+            <button type="button" class="mt-menu-item danger" :disabled="!active || saving" @click="moreOpen = false; moveToTrash()">删除本集</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -112,76 +134,124 @@
           </div>
           <div class="mt-player-frame">
             <div class="mt-compare-label">对比
-              <select class="mt-search" style="min-width:auto;width:80px;margin-left:6px" v-model="compareId">
+              <select class="mt-select" style="width:84px;margin-left:6px" v-model="compareId">
                 <option v-for="s in compareOptions" :key="s.id" :value="s.id">v{{ s.version }}</option>
               </select>
             </div>
             <video :src="mediaUrl(compareTarget.video_url)" controls />
           </div>
         </div>
-        <div v-else-if="active" class="mt-player-frame" ref="frameRef">
-          <video
-            ref="videoRef"
-            :src="mediaUrl(active.video_url)"
-            @timeupdate="onTimeUpdate"
-            @loadedmetadata="onMeta"
-            @click="togglePlay"
-          />
-          <canvas
-            ref="drawRef"
-            class="mt-draw-layer"
-            :class="{ active: drawEnabled }"
-            @pointerdown="onDrawDown"
-            @pointermove="onDrawMove"
-            @pointerup="onDrawUp"
-            @pointerleave="onDrawUp"
-          />
-        </div>
-        <div v-else class="mt-empty">请先上传整集成片</div>
-
-        <div v-if="active" class="mt-player-controls">
-          <button type="button" class="mt-btn" @click="togglePlay">{{ playing ? '暂停' : '播放' }}</button>
-          <button type="button" class="mt-btn" @click="stepFrame(-1)">‹</button>
-          <button type="button" class="mt-btn" @click="stepFrame(1)">›</button>
-          <span class="mono" style="color:var(--mt-text-2);font-size:12px">{{ formatClock(currentTime) }} / {{ formatClock(duration) }}</span>
-          <div class="mt-timeline" ref="timelineRef">
-            <div class="mt-timeline-pins">
-              <button
-                v-for="(c, idx) in rootComments"
-                :key="'pin-' + c.id"
-                type="button"
-                class="mt-pin"
-                :class="{
-                  resolved: c.resolved,
-                  active: activeCommentId === c.id || Math.abs(currentTime - Number(c.time_sec || 0)) < 0.35,
-                  drawing: !!c.drawing_json,
-                }"
-                :style="{ left: markerPct(c.time_sec) }"
-                @click.stop="onPinClick(c)"
-                @mouseenter="hoverPinId = c.id"
-                @mouseleave="hoverPinId = null"
-              >
-                <span class="mt-pin-head">{{ idx + 1 }}</span>
-                <span class="mt-pin-point" />
-                <div v-if="hoverPinId === c.id" class="mt-pin-card">
-                  <div class="mt-pin-card-time">{{ formatClock(c.time_sec) }}</div>
-                  <div class="mt-pin-card-body">{{ c.body || (c.drawing_json ? '圈点批注' : '批注') }}</div>
-                  <div class="mt-pin-card-meta">{{ c.author_name || '审片人' }}{{ c.resolved ? ' · 已解决' : '' }}</div>
-                </div>
-              </button>
-            </div>
-            <div
-              class="mt-timeline-track"
-              @pointerdown.prevent="onTimelinePointer"
-            >
-              <div class="mt-timeline-fill" :style="{ width: markerPct(currentTime) }" />
-              <div class="mt-timeline-thumb" :style="{ left: markerPct(currentTime) }" />
-            </div>
+        <div
+          v-else-if="active && active.video_url"
+          class="mt-player-frame"
+          ref="frameRef"
+          @mousemove="bumpControls"
+          @mouseleave="scheduleHideControls"
+        >
+          <div class="mt-video-box" :style="videoBoxStyle">
+            <video
+              ref="videoRef"
+              :src="mediaUrl(active.video_url)"
+              @timeupdate="onTimeUpdate"
+              @loadedmetadata="onMeta"
+              @play="bumpControls"
+              @pause="bumpControls"
+              @error="onVideoError"
+              @click="onVideoClick"
+              @dblclick="toggleFullscreen"
+            />
+            <canvas
+              ref="drawRef"
+              class="mt-draw-layer"
+              :class="{ active: drawEnabled }"
+              @pointerdown="onDrawDown"
+              @pointermove="onDrawMove"
+              @pointerup="onDrawUp"
+              @pointerleave="onDrawUp"
+            />
           </div>
-          <button type="button" class="mt-btn" title="导出当前帧+圈点" @click="exportAnnotatedFrame">导出帧</button>
+          <div
+            v-if="!videoError"
+            class="mt-player-overlay"
+            :class="{ 'is-hidden': !controlsVisible || drawEnabled }"
+            @click.self="onVideoClick"
+          >
+              <button v-if="!playing" type="button" class="mt-play-big" title="播放" @click.stop="onVideoClick">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z" /></svg>
+              </button>
+              <div class="mt-player-controls" @click.stop>
+                <button type="button" class="mt-btn" @click="togglePlay">{{ playing ? '暂停' : '播放' }}</button>
+                <button type="button" class="mt-btn mt-ov-icon" title="上一帧" @click="stepFrame(-1)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6L9 12l5.5 6" /></svg>
+                </button>
+                <button type="button" class="mt-btn mt-ov-icon" title="下一帧" @click="stepFrame(1)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6L15 12l-5.5 6" /></svg>
+                </button>
+                <span class="mt-ov-time mono">{{ formatClock(currentTime) }} / {{ formatClock(duration) }}</span>
+                <div class="mt-timeline" ref="timelineRef">
+                  <div class="mt-timeline-pins">
+                    <button
+                      v-for="(c, idx) in rootComments"
+                      :key="'pin-' + c.id"
+                      type="button"
+                      class="mt-pin"
+                      :class="{
+                        resolved: c.resolved,
+                        active: activeCommentId === c.id || Math.abs(currentTime - Number(c.time_sec || 0)) < 0.35,
+                        drawing: !!c.drawing_json,
+                      }"
+                      :style="{ left: markerPct(c.time_sec) }"
+                      @click.stop="onPinClick(c)"
+                      @mouseenter="hoverPinId = c.id"
+                      @mouseleave="hoverPinId = null"
+                    >
+                      <span class="mt-pin-head">{{ idx + 1 }}</span>
+                      <span class="mt-pin-point" />
+                      <div v-if="hoverPinId === c.id" class="mt-pin-card">
+                        <div class="mt-pin-card-time">{{ formatClock(c.time_sec) }}</div>
+                        <div class="mt-pin-card-body">{{ c.body || (c.drawing_json ? '圈点批注' : '批注') }}</div>
+                        <div class="mt-pin-card-meta">{{ c.author_name || '审片人' }}{{ c.resolved ? ' · 已解决' : '' }}</div>
+                      </div>
+                    </button>
+                  </div>
+                  <div
+                    class="mt-timeline-track"
+                    @pointerdown.prevent="onTimelinePointer"
+                  >
+                    <div class="mt-timeline-fill" :style="{ width: markerPct(currentTime) }" />
+                    <div class="mt-timeline-thumb" :style="{ left: markerPct(currentTime) }" />
+                  </div>
+                </div>
+                <button type="button" class="mt-btn" title="导出当前帧+圈点" @click="exportAnnotatedFrame">导出帧</button>
+                <button type="button" class="mt-btn mt-ov-icon" title="全屏" @click="toggleFullscreen">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5" /><path d="M20 15v5h-5" /><path d="M15 4h5v5" /><path d="M9 20H4v-5" /></svg>
+                </button>
+              </div>
+            </div>
+          <div v-if="videoError" class="mt-player-error">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 8v5" />
+              <circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none" />
+              <path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z" />
+            </svg>
+            <strong>成片无法加载</strong>
+            <p>{{ active.title || '这一集' }} 的视频文件读取不到，可能已被移动或删除。请回到文件列表重新上传，已有批注不会丢失。</p>
+            <button type="button" class="mt-btn" @click="goBack">返回文件列表重新上传</button>
+          </div>
+        </div>
+        <div v-else class="mt-player-empty">
+          <div class="mt-player-empty-icon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M10 9.5l5 2.5-5 2.5z" />
+            </svg>
+          </div>
+          <h3>本集尚未上传成片</h3>
+          <p>上传整集成片后即可在这里逐帧审片、圈点批注。</p>
+          <button type="button" class="mt-btn" @click="goBack">前往文件列表上传</button>
         </div>
 
-        <div class="mt-shot-strip">
+        <div v-if="(bundle?.system_shots || []).length" class="mt-shot-strip">
           <div class="mt-material-head">
             <span class="mt-material-title">本集素材</span>
             <span class="mt-material-sub">系统生成镜头，仅供对照，不参与审片</span>
@@ -199,7 +269,6 @@
               <img v-if="shot.thumbnail_url" :src="mediaUrl(shot.thumbnail_url)" alt="">
               <span>镜{{ shot.storyboard_number }}{{ shot.has_video ? '' : ' · 无成片' }}</span>
             </button>
-            <div v-if="!(bundle?.system_shots || []).length" style="color:var(--mt-text-3);font-size:12px;padding:8px">暂无本集素材</div>
           </div>
         </div>
         <div v-if="previewShot?.video_url" style="padding:8px 12px;background:#0e1015;border-top:1px solid var(--mt-border)">
@@ -228,20 +297,23 @@
               :data-comment-id="c.id"
               @click="onCommentSelect(c)"
             >
-              <div style="display:flex;gap:6px;align-items:center;margin-bottom:4px;flex-wrap:wrap">
-                <button type="button" class="mt-comment-time" @click="seekTo(c.time_sec)">{{ formatClock(c.time_sec) }}</button>
-                <span v-if="c.drawing_json" class="mt-badge warn" style="font-size:10px">圈点</span>
-                <span v-if="c.visibility === 'external'" class="mt-badge" style="font-size:10px">对外</span>
-                <span v-for="t in (c.tags || [])" :key="t" class="mt-badge material" style="font-size:10px">{{ t }}</span>
-              </div>
-              <div style="font-size:13px;line-height:1.45;margin-bottom:6px">{{ c.body }}</div>
-              <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-                <span class="mt-comment-author">{{ c.author_name || '审片人' }}</span>
-                <div style="display:flex;gap:6px">
-                  <button type="button" class="mt-btn" style="padding:4px 8px" @click="startReply(c)">回复</button>
-                  <button type="button" class="mt-btn" style="padding:4px 8px" @click="toggleResolved(c)">{{ c.resolved ? '重开' : '已解决' }}</button>
-                  <button type="button" class="mt-btn" style="padding:4px 8px" @click="removeComment(c)">删除</button>
+              <div class="mt-comment-head">
+                <span class="mt-comment-avatar">{{ authorInitial(c.author_name) }}</span>
+                <div class="mt-comment-meta">
+                  <span class="mt-comment-author">{{ c.author_name || '审片人' }}</span>
+                  <button type="button" class="mt-comment-time" @click.stop="seekTo(c.time_sec)">{{ formatClock(c.time_sec) }}</button>
                 </div>
+                <div class="mt-comment-tools">
+                  <button type="button" class="mt-btn mt-btn-quiet mt-btn-xs" @click.stop="startReply(c)">回复</button>
+                  <button type="button" class="mt-btn mt-btn-quiet mt-btn-xs" @click.stop="toggleResolved(c)">{{ c.resolved ? '重开' : '已解决' }}</button>
+                  <button type="button" class="mt-btn mt-btn-quiet mt-btn-xs" @click.stop="removeComment(c)">删除</button>
+                </div>
+              </div>
+              <div class="mt-comment-body">{{ c.body }}</div>
+              <div v-if="c.drawing_json || c.visibility === 'external' || (c.tags || []).length" class="mt-comment-tags">
+                <span v-if="c.drawing_json" class="mt-badge warn">圈点</span>
+                <span v-if="c.visibility === 'external'" class="mt-badge">对外</span>
+                <span v-for="t in (c.tags || [])" :key="t" class="mt-badge material">{{ t }}</span>
               </div>
               <div v-for="r in repliesOf(c.id)" :key="r.id" class="mt-comment-reply">
                 <div style="font-size:12px;color:var(--mt-text-2);margin-bottom:4px">{{ r.author_name || '审片人' }} · {{ formatClock(r.time_sec) }}</div>
@@ -256,14 +328,29 @@
               <button type="button" class="mt-btn" style="padding:2px 6px" @click="replyTo = null">取消</button>
             </div>
             <div class="mt-tool-row">
-              <button type="button" class="mt-tool" :class="{ active: tool === 'pen' }" title="画笔" @click="setTool('pen')">✎</button>
-              <button type="button" class="mt-tool" :class="{ active: tool === 'arrow' }" title="箭头" @click="setTool('arrow')">→</button>
-              <button type="button" class="mt-tool" :class="{ active: tool === 'rect' }" title="矩形" @click="setTool('rect')">□</button>
-              <button type="button" class="mt-tool" :class="{ active: tool === 'ellipse' }" title="圆形" @click="setTool('ellipse')">○</button>
-              <button type="button" class="mt-tool" title="撤销一笔" :disabled="!draftStrokes.length" @click="undoDraftStroke">↶</button>
-              <button type="button" class="mt-tool" title="清除圈点" @click="clearDraftDrawing">⌫</button>
-              <input v-model="drawColor" type="color" title="颜色" style="width:32px;height:32px;border:none;background:transparent">
-              <select v-model.number="lineWidth" class="mt-search" style="min-width:auto;width:64px" title="线宽">
+              <button type="button" class="mt-tool" :class="{ active: tool === 'pen' }" title="画笔" @click="setTool('pen')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-1.2L19 8l-3-3L5.2 15.8z" /><path d="M14.5 5.5l3 3" /></svg>
+              </button>
+              <button type="button" class="mt-tool" :class="{ active: tool === 'arrow' }" title="箭头" @click="setTool('arrow')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5" /><path d="M11.5 5H19v7.5" /></svg>
+              </button>
+              <button type="button" class="mt-tool" :class="{ active: tool === 'rect' }" title="矩形" @click="setTool('rect')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="1.6" /></svg>
+              </button>
+              <button type="button" class="mt-tool" :class="{ active: tool === 'ellipse' }" title="圆形" @click="setTool('ellipse')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="7.5" ry="6.5" /></svg>
+              </button>
+              <button type="button" class="mt-tool" title="撤销一笔" :disabled="!draftStrokes.length" @click="undoDraftStroke">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4.5 11.5 9 16" /><path d="M4.5 11.5h9a5 5 0 015 5V19" /></svg>
+              </button>
+              <button type="button" class="mt-tool" title="清除圈点" @click="clearDraftDrawing">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.2" /><path d="M9.6 9.6l4.8 4.8M14.4 9.6l-4.8 4.8" /></svg>
+              </button>
+              <label class="mt-color-field" title="圈点颜色">
+                <input v-model="drawColor" type="color">
+                <span class="mt-color-dot" :style="{ background: drawColor }"></span>
+              </label>
+              <select v-model.number="lineWidth" class="mt-select" style="width:64px" title="线宽">
                 <option :value="1">细</option>
                 <option :value="2">中</option>
                 <option :value="4">粗</option>
@@ -271,7 +358,7 @@
               <span style="margin-left:auto;color:var(--mt-text-3);font-size:12px;font-family:ui-monospace,monospace">{{ formatClock(currentTime) }}</span>
             </div>
             <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
-              <select v-model="draftVisibility" class="mt-search" style="min-width:auto;width:100px">
+              <select v-model="draftVisibility" class="mt-select" style="width:104px">
                 <option value="internal">仅内部</option>
                 <option value="external">对外可见</option>
               </select>
@@ -279,9 +366,8 @@
                 v-for="t in commentTags"
                 :key="t.id"
                 type="button"
-                class="mt-btn"
+                class="mt-btn mt-btn-xs"
                 :class="{ 'mt-btn-primary': draftTags.includes(t.name) }"
-                style="padding:4px 8px"
                 @click="toggleDraftTag(t.name)"
               >{{ t.name }}</button>
             </div>
@@ -312,7 +398,7 @@
 import { toast } from 'vue-sonner'
 import { reviewAPI } from '~/composables/useApi'
 
-definePageMeta({ layout: 'review' })
+definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const dramaId = computed(() => Number(route.params.dramaId))
@@ -322,6 +408,7 @@ const loading = ref(false)
 const saving = ref(false)
 const shareBusy = ref(false)
 const shareOpen = ref(false)
+const moreOpen = ref(false)
 const sharePermission = ref('comment')
 const shareExpires = ref('30')
 const sharePassword = ref('')
@@ -337,7 +424,7 @@ const draft = ref('')
 const draftVisibility = ref('internal')
 const draftTags = ref([])
 const replyTo = ref(null)
-const colorMark = ref('#7b61ff')
+const colorMark = ref('#09caf5')
 const compareMode = ref(false)
 const compareId = ref(null)
 const flowOpen = ref(false)
@@ -353,6 +440,12 @@ const duration = ref(0)
 const playing = ref(false)
 const previewShot = ref(null)
 const videoRef = ref(null)
+const videoError = ref(false)
+const naturalSize = ref({ w: 0, h: 0 })
+const boxSize = ref({ w: 0, h: 0 })
+const controlsVisible = ref(true)
+let hideControlsTimer = 0
+let frameObserver = null
 const drawRef = ref(null)
 const frameRef = ref(null)
 const timelineRef = ref(null)
@@ -360,8 +453,8 @@ const hoverPinId = ref(null)
 const activeCommentId = ref(null)
 let timelineDragging = false
 
-const tool = ref('pen')
-const drawColor = ref('#7b61ff')
+const tool = ref('')
+const drawColor = ref('#09caf5')
 const lineWidth = ref(2)
 const drawEnabled = computed(() => ['pen', 'arrow', 'rect', 'ellipse'].includes(tool.value))
 const draftStrokes = ref([])
@@ -381,6 +474,72 @@ const fileLabel = computed(() => active.value?.title || `第${bundle.value?.epis
 const rootComments = computed(() => comments.value.filter(c => !c.parent_id))
 const compareOptions = computed(() => submissions.value.filter(s => s.id !== active.value?.id))
 const compareTarget = computed(() => submissions.value.find(s => s.id === compareId.value) || compareOptions.value[0] || null)
+
+/** 竖屏成片：容器按视频真实比例收缩，避免宽容器里只留一条窄画面 */
+const videoBoxStyle = computed(() => (
+  boxSize.value.w && boxSize.value.h
+    ? { width: `${boxSize.value.w}px`, height: `${boxSize.value.h}px` }
+    : { width: '100%', height: '100%' }
+))
+
+function fitVideoBox() {
+  const frame = frameRef.value
+  const { w, h } = naturalSize.value
+  if (!frame || !w || !h) return
+  const cs = getComputedStyle(frame)
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+  const availW = Math.max(80, frame.clientWidth - padX)
+  const stacked = window.matchMedia('(max-width: 1200px)').matches
+  let bw = 0
+  let bh = 0
+  if (stacked) {
+    // 窄屏/移动端：视频铺满可用宽度，高度按比例算，超出视口就让页面滚动
+    const maxH = Math.max(220, window.innerHeight - 160)
+    bw = availW
+    bh = (bw * h) / w
+    if (bh > maxH) {
+      bh = maxH
+      bw = (bh * w) / h
+    }
+  } else {
+    const availH = Math.max(80, frame.clientHeight - padY)
+    const scale = Math.min(availW / w, availH / h)
+    bw = w * scale
+    bh = h * scale
+  }
+  const next = { w: Math.max(1, Math.round(bw)), h: Math.max(1, Math.round(bh)) }
+  if (boxSize.value.w === next.w && boxSize.value.h === next.h) return
+  boxSize.value = next
+  nextTick(() => syncCanvasSize())
+}
+
+function bumpControls() {
+  controlsVisible.value = true
+  window.clearTimeout(hideControlsTimer)
+  if (playing.value && !drawEnabled.value) {
+    hideControlsTimer = window.setTimeout(() => { controlsVisible.value = false }, 2600)
+  }
+}
+
+function scheduleHideControls() {
+  window.clearTimeout(hideControlsTimer)
+  if (playing.value && !drawEnabled.value) {
+    hideControlsTimer = window.setTimeout(() => { controlsVisible.value = false }, 1200)
+  }
+}
+
+function onVideoClick() {
+  togglePlay()
+  bumpControls()
+}
+
+function toggleFullscreen() {
+  const el = frameRef.value
+  if (!el) return
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+  else el.requestFullscreen?.().catch(() => {})
+}
 
 function repliesOf(parentId) {
   return comments.value.filter(c => c.parent_id === parentId)
@@ -450,6 +609,11 @@ function formatTime(v) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function authorInitial(name) {
+  const text = String(name || '').trim()
+  return text ? text.slice(0, 1) : '审'
+}
+
 function statusLabel(status) {
   const hit = statuses.value.find(s => s.key === status)
   if (hit) return hit.label
@@ -472,7 +636,7 @@ function goBack() {
 
 function onVersionChange(e) {
   activeId.value = Number(e.target.value)
-  colorMark.value = active.value?.color_mark || '#7b61ff'
+  colorMark.value = active.value?.color_mark || '#09caf5'
   void loadComments()
   redrawAll()
 }
@@ -502,9 +666,28 @@ function onTimeUpdate() {
 }
 
 function onMeta() {
-  duration.value = videoRef.value?.duration || 0
+  videoError.value = false
+  const el = videoRef.value
+  duration.value = el?.duration || 0
+  naturalSize.value = { w: el?.videoWidth || 0, h: el?.videoHeight || 0 }
+  boxSize.value = { w: 0, h: 0 }
+  observeFrame()
+  fitVideoBox()
   syncCanvasSize()
   redrawAll()
+  bumpControls()
+}
+
+function observeFrame() {
+  if (frameObserver || !frameRef.value || typeof ResizeObserver === 'undefined') return
+  frameObserver = new ResizeObserver(() => fitVideoBox())
+  frameObserver.observe(frameRef.value)
+}
+
+/** 成片文件缺失 / 访问不到时，video 只会静默黑屏，需明确提示 */
+function onVideoError() {
+  videoError.value = true
+  playing.value = false
 }
 
 function togglePlay() {
@@ -534,14 +717,12 @@ function syncCanvasSize() {
   const video = videoRef.value
   if (!canvas || !video) return
   const rect = video.getBoundingClientRect()
-  const frame = frameRef.value?.getBoundingClientRect()
-  if (!frame) return
   canvas.width = Math.max(1, Math.round(rect.width))
   canvas.height = Math.max(1, Math.round(rect.height))
-  canvas.style.width = `${rect.width}px`
-  canvas.style.height = `${rect.height}px`
-  canvas.style.left = `${rect.left - frame.left}px`
-  canvas.style.top = `${rect.top - frame.top}px`
+  canvas.style.width = '100%'
+  canvas.style.height = '100%'
+  canvas.style.left = '0'
+  canvas.style.top = '0'
   canvas.style.right = 'auto'
   canvas.style.bottom = 'auto'
 }
@@ -598,8 +779,8 @@ function undoDraftStroke() {
 
 function drawStroke(ctx, stroke, w, h) {
   if (!stroke?.points?.length) return
-  ctx.strokeStyle = stroke.color || '#7b61ff'
-  ctx.fillStyle = stroke.color || '#7b61ff'
+  ctx.strokeStyle = stroke.color || '#09caf5'
+  ctx.fillStyle = stroke.color || '#09caf5'
   ctx.lineWidth = Math.max(1, Number(stroke.width) || 2)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -697,7 +878,7 @@ async function load() {
     bundle.value = res
     activeId.value = res?.latest_submission?.id || null
     comments.value = res?.comments || []
-    colorMark.value = res?.latest_submission?.color_mark || '#7b61ff'
+    colorMark.value = res?.latest_submission?.color_mark || '#09caf5'
     await nextTick()
     syncCanvasSize()
     redrawAll()
@@ -903,13 +1084,23 @@ async function moveToTrash() {
   }
 }
 
+function handleViewportResize() {
+  fitVideoBox()
+  syncCanvasSize()
+}
+
 onMounted(() => {
   load()
-  window.addEventListener('resize', syncCanvasSize)
+  window.addEventListener('resize', handleViewportResize)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', syncCanvasSize)
+  window.removeEventListener('resize', handleViewportResize)
+  window.clearTimeout(hideControlsTimer)
+  frameObserver?.disconnect()
+  frameObserver = null
 })
+watch(playing, () => bumpControls())
+watch(drawEnabled, () => bumpControls())
 watch([dramaId, episodeId], load)
 </script>
 
@@ -964,10 +1155,10 @@ watch([dramaId, episodeId], load)
   align-items: center;
 }
 .mt-comment-reply {
-  margin: 8px 0 0 12px;
+  margin: 10px 0 0 12px;
   padding: 8px 10px;
-  border-left: 2px solid var(--mt-accent);
-  background: rgba(123, 97, 255, 0.08);
+  border-left: 2px solid rgba(9, 202, 245, 0.5);
+  background: rgba(9, 202, 245, 0.07);
   border-radius: 0 8px 8px 0;
 }
 </style>

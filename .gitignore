@@ -75,10 +75,17 @@ temp/
 
 # Local drama assets / extraction dumps (not product source)
 artifacts/
-assets/
+# 只忽略仓库根目录的素材目录；不能写成 assets/，否则会连
+# frontend/app/assets/*.css 一起忽略，导致审片样式表进不了版本库
+/assets/
 output/
 outputs/
 work_extract/
+
+# 大体积媒体素材保持不入库（登录页/OPC 背景片与海报）
+/frontend/app/assets/login/
+/frontend/app/assets/opc/
+/backend/assets/
 
 # Screenplay / review dumps at repo root
 *.docx

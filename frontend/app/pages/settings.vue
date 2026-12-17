@@ -1553,7 +1553,14 @@
         </section>
 
         <section class="setup-panel card">
-          <div class="setup-title">已有用户</div>
+          <div class="setup-title-row">
+            <div class="setup-title">已有用户</div>
+            <div class="setup-title-actions">
+              <button type="button" class="btn btn-sm" @click="copyApiInviteLink">
+                {{ apiInviteCopied ? '已复制 API 邀请链接' : '复制 API 邀请链接' }}
+              </button>
+            </div>
+          </div>
           <table class="user-table">
             <thead>
               <tr>
@@ -1568,6 +1575,7 @@
                 <th>积分</th>
                 <th>通道折扣</th>
                 <th>通道10会员</th>
+                <th>充值档</th>
                 <th>登录 IP</th>
                 <th>最近登录</th>
                 <th></th>
@@ -1575,7 +1583,10 @@
             </thead>
             <tbody>
               <tr v-for="u in teamUsers" :key="u.id">
-                <td>{{ u.username }}</td>
+                <td>
+                  <div>{{ u.username }}</div>
+                  <span v-if="u.is_api_user || u.signup_source === 'api_invite'" class="tag tag-accent" title="经 API 邀请链接注册">API用户</span>
+                </td>
                 <td>{{ u.display_name || '—' }}</td>
                 <td class="mono">{{ u.id_card_number || '—' }}</td>
                 <td>
@@ -1627,8 +1638,19 @@
                 <td>
                   <span v-if="u.channel10_membership?.is_member" class="tag tag-success" :title="formatChannel10Membership(u)">
                     {{ u.channel10_membership.tier_label || '会员' }}
+                    <template v-if="u.channel10_membership.credits_disabled">·无积分</template>
                   </span>
                   <span v-else class="dim">无</span>
+                </td>
+                <td>
+                  <span
+                    v-if="(u.custom_recharge_yuans || []).length"
+                    class="tag tag-accent"
+                    :title="(u.custom_recharge_yuans || []).map(y => `${y}元`).join(' / ')"
+                  >
+                    {{ (u.custom_recharge_yuans || []).join('/') }} 元
+                  </span>
+                  <span v-else class="dim">默认</span>
                 </td>
                 <td>
                   <span v-if="u.role === 'admin'" class="dim">不受限</span>
@@ -1654,6 +1676,8 @@
                   <button type="button" class="btn btn-sm" @click="openProfileDialog(u)">编辑</button>
                   <button type="button" class="btn btn-sm" @click="openExpiryDialog(u)">有效期</button>
                   <button type="button" class="btn btn-sm" @click="openDiscountDialog(u)">折扣</button>
+                  <button type="button" class="btn btn-sm" @click="openGiftMembershipDialog(u)">赠会员</button>
+                  <button type="button" class="btn btn-sm" @click="openCustomRechargeDialog(u)">充值档</button>
                   <button type="button" class="btn btn-sm" @click="openPasswordDialog(u)">改密码</button>
                   <button type="button" class="btn btn-sm" @click="openLoginDevicesDialog(u)">登录设备</button>
                   <button type="button" class="btn btn-sm" @click="openUserTrailDialog(u)">用户轨迹</button>
@@ -2004,14 +2028,16 @@
             <template v-if="discountDialogUser.channel10_membership?.is_member">
               {{ discountDialogUser.channel10_membership.tier_label }}
               · 至 {{ formatChannel10MembershipExpiry(discountDialogUser.channel10_membership.expires_at) }}
+              <template v-if="discountDialogUser.channel10_membership.credits_disabled">（赠送·无积分）</template>
             </template>
             <template v-else>未开通</template>
           </span>
-          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('super')">开通超级</button>
-          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('advanced')">开通高级</button>
-          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('standard')">开通标准</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('super')">赠送超级</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('advanced')">赠送高级</button>
+          <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="grantChannel10Membership('standard')">赠送标准</button>
           <button type="button" class="btn btn-sm" :disabled="membershipGrantSaving" @click="clearChannel10Membership">清除会员</button>
         </div>
+        <p class="dim modal-note" style="margin-top: -4px">以上开通仅赠会员身份，不赠送积分；也可用用户列表「赠会员」入口。</p>
         <div class="discount-bulk-row">
           <input
             v-model="discountBulkValue"
@@ -2043,6 +2069,110 @@
           <button type="button" class="btn" @click="closeDiscountDialog">取消</button>
           <button type="submit" class="btn btn-primary" :disabled="discountSaving">
             {{ discountSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 赠送会员（不送积分） -->
+    <div v-if="giftMembershipUser" class="overlay" @click.self="closeGiftMembershipDialog">
+      <form class="modal card" @submit.prevent="submitGiftMembership">
+        <h2 class="modal-title">赠送会员</h2>
+        <p class="dim modal-note">
+          用户：{{ giftMembershipUser.username }}
+          <span v-if="giftMembershipUser.display_name">（{{ giftMembershipUser.display_name }}）</span>
+        </p>
+        <p class="setup-desc">
+          仅开通会员身份与折扣资格，<strong>不赠送任何积分</strong>（含月赠）。已有会员将顺延有效期。
+        </p>
+        <p v-if="giftMembershipUser.channel10_membership?.is_member" class="dim modal-note">
+          当前：{{ giftMembershipUser.channel10_membership.tier_label }}
+          · 至 {{ formatChannel10MembershipExpiry(giftMembershipUser.channel10_membership.expires_at) }}
+          <template v-if="giftMembershipUser.channel10_membership.credits_disabled">（赠送·无积分）</template>
+        </p>
+        <label class="field">
+          <span class="field-label">会员档位</span>
+          <select v-model="giftMembershipTier" class="input" required>
+            <option value="basic">基础会员</option>
+            <option value="standard">标准会员</option>
+            <option value="advanced">高级会员</option>
+            <option value="super">超级会员</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">有效天数（可选）</span>
+          <input
+            v-model.number="giftMembershipDays"
+            class="input"
+            type="number"
+            min="1"
+            max="3660"
+            step="1"
+            placeholder="留空=套餐默认天数"
+          />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeGiftMembershipDialog">取消</button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="giftMembershipSaving"
+            @click="clearGiftMembership"
+          >
+            清除会员
+          </button>
+          <button type="submit" class="btn btn-primary" :disabled="giftMembershipSaving">
+            {{ giftMembershipSaving ? '处理中…' : '确认赠送' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 自定义充值金额 -->
+    <div v-if="customRechargeUser" class="overlay" @click.self="closeCustomRechargeDialog">
+      <form class="modal card" @submit.prevent="saveCustomRechargeAmounts">
+        <h2 class="modal-title">设置充值金额</h2>
+        <p class="dim modal-note">
+          用户：{{ customRechargeUser.username }}
+          <span v-if="customRechargeUser.display_name">（{{ customRechargeUser.display_name }}）</span>
+        </p>
+        <p class="setup-desc">
+          填写该用户可见的充值档（单位：元），例如 <code>10 20 50</code>。设置后充值页<strong>只显示这些金额</strong>；清空则恢复默认档位。
+        </p>
+        <label class="field">
+          <span class="field-label">金额列表</span>
+          <input
+            v-model="customRechargeEditText"
+            class="input"
+            type="text"
+            placeholder="例如：10, 20, 50"
+            autocomplete="off"
+          />
+        </label>
+        <div class="discount-bulk-row" style="flex-wrap: wrap; gap: 6px">
+          <button
+            v-for="preset in CUSTOM_RECHARGE_PRESETS"
+            :key="preset"
+            type="button"
+            class="btn btn-sm"
+            @click="appendCustomRechargePreset(preset)"
+          >
+            +{{ preset }}
+          </button>
+          <button type="button" class="btn btn-sm" @click="customRechargeEditText = '10 20 50'">填入 10/20/50</button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" @click="closeCustomRechargeDialog">取消</button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="customRechargeSaving"
+            @click="clearCustomRechargeAmounts"
+          >
+            恢复默认
+          </button>
+          <button type="submit" class="btn btn-primary" :disabled="customRechargeSaving">
+            {{ customRechargeSaving ? '保存中…' : '保存' }}
           </button>
         </div>
       </form>
@@ -2335,6 +2465,7 @@ import {
   VIDEO_CHANNEL_ACCESS_OPTIONS,
   VIDEO_CHANNEL_ACCESS_FULL_IDS,
   VIDEO_CHANNEL_ACCESS_PUBLIC_IDS,
+  API_INVITE_PATH,
 } from '~/constants/video-channels.js'
 
 const { isAdmin, user, impersonateUser } = useAuth()
@@ -4645,6 +4776,24 @@ function fmtExpiryTime(s) {
 // ===== Users =====
 const teamUsers = ref([])
 const grantCreditUsers = ref([])
+const apiInviteCopied = ref(false)
+let apiInviteCopiedTimer = 0
+
+async function copyApiInviteLink() {
+  const url = `${window.location.origin}${API_INVITE_PATH}`
+  try {
+    await navigator.clipboard.writeText(url)
+    apiInviteCopied.value = true
+    toast.success('已复制 API 邀请链接')
+    if (apiInviteCopiedTimer) window.clearTimeout(apiInviteCopiedTimer)
+    apiInviteCopiedTimer = window.setTimeout(() => {
+      apiInviteCopied.value = false
+      apiInviteCopiedTimer = 0
+    }, 2000)
+  } catch {
+    toast.error('复制失败，请手动复制：' + url)
+  }
+}
 const userForm = reactive({
   username: '',
   password: '',
@@ -4710,6 +4859,14 @@ const DISCOUNT_CHANNEL_LABELS = {
   '13': '通道13（特价）',
 }
 const discountDialogUser = ref(null)
+const giftMembershipUser = ref(null)
+const giftMembershipTier = ref('super')
+const giftMembershipDays = ref(null)
+const giftMembershipSaving = ref(false)
+const customRechargeUser = ref(null)
+const customRechargeEditText = ref('')
+const customRechargeSaving = ref(false)
+const CUSTOM_RECHARGE_PRESETS = [10, 20, 50, 100, 200]
 const discountForm = reactive(Object.fromEntries(DISCOUNT_CHANNEL_IDS.map(ch => [ch, ''])))
 const discountBulkValue = ref('')
 const discountSaving = ref(false)
@@ -4908,6 +5065,7 @@ function formatChannel10Membership(user) {
   const m = user?.channel10_membership
   if (!m?.is_member) return ''
   const parts = [m.tier_label || '会员']
+  if (m.credits_disabled) parts.push('赠送·无积分')
   if (m.expires_at) parts.push(`至 ${formatChannel10MembershipExpiry(m.expires_at)}`)
   if (m.effective_multiplier != null && m.effective_multiplier < 1) {
     parts.push(`实付 ${Math.round(m.effective_multiplier * 100)}%`)
@@ -4922,27 +5080,161 @@ function formatChannel10MembershipExpiry(iso) {
   return d.toLocaleString('zh-CN', { hour12: false })
 }
 
+function patchTeamUserMembership(userId, membership) {
+  const idx = teamUsers.value.findIndex(u => u.id === userId)
+  if (idx >= 0) {
+    teamUsers.value[idx] = {
+      ...teamUsers.value[idx],
+      channel10_membership: membership || null,
+    }
+  }
+  if (discountDialogUser.value?.id === userId) {
+    discountDialogUser.value = {
+      ...discountDialogUser.value,
+      channel10_membership: membership || null,
+    }
+  }
+  if (giftMembershipUser.value?.id === userId) {
+    giftMembershipUser.value = {
+      ...giftMembershipUser.value,
+      channel10_membership: membership || null,
+    }
+  }
+}
+
+function patchTeamUserCustomRecharge(userId, yuans) {
+  const list = Array.isArray(yuans) ? yuans : []
+  const idx = teamUsers.value.findIndex(u => u.id === userId)
+  if (idx >= 0) {
+    teamUsers.value[idx] = {
+      ...teamUsers.value[idx],
+      custom_recharge_yuans: list,
+    }
+  }
+  if (customRechargeUser.value?.id === userId) {
+    customRechargeUser.value = {
+      ...customRechargeUser.value,
+      custom_recharge_yuans: list,
+    }
+  }
+}
+
 async function grantChannel10Membership(tier) {
   if (!discountDialogUser.value || membershipGrantSaving.value) return
   membershipGrantSaving.value = true
   try {
-    const res = await usersAPI.setChannel10Membership(discountDialogUser.value.id, { tier })
-    toast.success(`已开通 ${discountDialogUser.value.username} 通道10会员`)
-    discountDialogUser.value = {
-      ...discountDialogUser.value,
-      channel10_membership: res?.membership || null,
-    }
-    const idx = teamUsers.value.findIndex(u => u.id === discountDialogUser.value.id)
-    if (idx >= 0) {
-      teamUsers.value[idx] = {
-        ...teamUsers.value[idx],
-        channel10_membership: res?.membership || null,
-      }
-    }
+    const res = await usersAPI.setChannel10Membership(discountDialogUser.value.id, {
+      tier,
+      grant_credits: false,
+    })
+    toast.success(`已赠送 ${discountDialogUser.value.username} 会员（不送积分）`)
+    patchTeamUserMembership(discountDialogUser.value.id, res?.membership || null)
   } catch (e) {
     toast.error(e.message || '开通失败')
   } finally {
     membershipGrantSaving.value = false
+  }
+}
+
+function openGiftMembershipDialog(user) {
+  giftMembershipUser.value = user
+  giftMembershipTier.value = user?.channel10_membership?.tier || 'super'
+  giftMembershipDays.value = null
+}
+
+function closeGiftMembershipDialog() {
+  giftMembershipUser.value = null
+  giftMembershipSaving.value = false
+}
+
+async function submitGiftMembership() {
+  if (!giftMembershipUser.value || giftMembershipSaving.value) return
+  giftMembershipSaving.value = true
+  try {
+    const payload = {
+      tier: giftMembershipTier.value,
+      grant_credits: false,
+    }
+    const days = Number(giftMembershipDays.value)
+    if (Number.isFinite(days) && days > 0) payload.days = Math.floor(days)
+    const res = await usersAPI.setChannel10Membership(giftMembershipUser.value.id, payload)
+    toast.success(`已赠送 ${giftMembershipUser.value.username} ${giftMembershipTier.value} 会员（不送积分）`)
+    patchTeamUserMembership(giftMembershipUser.value.id, res?.membership || null)
+    closeGiftMembershipDialog()
+  } catch (e) {
+    toast.error(e.message || '赠送失败')
+  } finally {
+    giftMembershipSaving.value = false
+  }
+}
+
+async function clearGiftMembership() {
+  if (!giftMembershipUser.value || giftMembershipSaving.value) return
+  if (!confirm(`确定清除 ${giftMembershipUser.value.username} 的会员？`)) return
+  giftMembershipSaving.value = true
+  try {
+    const res = await usersAPI.setChannel10Membership(giftMembershipUser.value.id, { clear: true })
+    toast.success('已清除会员')
+    patchTeamUserMembership(giftMembershipUser.value.id, res?.membership || null)
+    closeGiftMembershipDialog()
+  } catch (e) {
+    toast.error(e.message || '清除失败')
+  } finally {
+    giftMembershipSaving.value = false
+  }
+}
+
+function openCustomRechargeDialog(user) {
+  customRechargeUser.value = user
+  const list = Array.isArray(user?.custom_recharge_yuans) ? user.custom_recharge_yuans : []
+  customRechargeEditText.value = list.length ? list.join(' ') : ''
+}
+
+function closeCustomRechargeDialog() {
+  customRechargeUser.value = null
+  customRechargeEditText.value = ''
+  customRechargeSaving.value = false
+}
+
+function appendCustomRechargePreset(yuan) {
+  const cur = String(customRechargeEditText.value || '').trim()
+  customRechargeEditText.value = cur ? `${cur} ${yuan}` : String(yuan)
+}
+
+async function saveCustomRechargeAmounts() {
+  if (!customRechargeUser.value || customRechargeSaving.value) return
+  const text = String(customRechargeEditText.value || '').trim()
+  if (!text) {
+    toast.error('请填写金额，或点「恢复默认」')
+    return
+  }
+  customRechargeSaving.value = true
+  try {
+    const res = await usersAPI.setCustomRechargeAmounts(customRechargeUser.value.id, { yuans: text })
+    const yuans = res?.custom_recharge_yuans || []
+    toast.success(`已设置充值档：${yuans.map(y => `${y}元`).join(' / ')}`)
+    patchTeamUserCustomRecharge(customRechargeUser.value.id, yuans)
+    closeCustomRechargeDialog()
+  } catch (e) {
+    toast.error(e.message || '保存失败')
+  } finally {
+    customRechargeSaving.value = false
+  }
+}
+
+async function clearCustomRechargeAmounts() {
+  if (!customRechargeUser.value || customRechargeSaving.value) return
+  if (!confirm(`确定让 ${customRechargeUser.value.username} 恢复默认充值档位？`)) return
+  customRechargeSaving.value = true
+  try {
+    await usersAPI.setCustomRechargeAmounts(customRechargeUser.value.id, { clear: true })
+    toast.success('已恢复默认充值档')
+    patchTeamUserCustomRecharge(customRechargeUser.value.id, [])
+    closeCustomRechargeDialog()
+  } catch (e) {
+    toast.error(e.message || '清除失败')
+  } finally {
+    customRechargeSaving.value = false
   }
 }
 
@@ -4953,17 +5245,7 @@ async function clearChannel10Membership() {
   try {
     const res = await usersAPI.setChannel10Membership(discountDialogUser.value.id, { clear: true })
     toast.success('已清除通道10会员')
-    discountDialogUser.value = {
-      ...discountDialogUser.value,
-      channel10_membership: res?.membership || null,
-    }
-    const idx = teamUsers.value.findIndex(u => u.id === discountDialogUser.value.id)
-    if (idx >= 0) {
-      teamUsers.value[idx] = {
-        ...teamUsers.value[idx],
-        channel10_membership: res?.membership || null,
-      }
-    }
+    patchTeamUserMembership(discountDialogUser.value.id, res?.membership || null)
   } catch (e) {
     toast.error(e.message || '清除失败')
   } finally {
@@ -6303,6 +6585,22 @@ onMounted(() => {
   font-size: 16px;
   font-weight: 700;
   color: var(--text-0);
+}
+.setup-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.setup-title-row .setup-title {
+  margin: 0;
+}
+.setup-title-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .setup-desc {
   font-size: 12px;

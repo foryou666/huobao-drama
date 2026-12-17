@@ -24,6 +24,12 @@ import {
   specialChannelsForSignup,
 } from '../constants/special-offer-invite.js'
 import {
+  API_INVITE_SIGNUP_SOURCE,
+  API_INVITE_WELCOME_CREDITS,
+  isApiInviteCode,
+  isApiInviteSignupSource,
+} from '../constants/api-invite.js'
+import {
   isWorkbuddyConnectorInvite,
   WORKBUDDY_SIGNUP_SOURCE,
 } from '../constants/workbuddy-invite.js'
@@ -32,6 +38,7 @@ import {
   getUserEnabledVideoChannels,
   isStudioOnlyEnabledChannels,
 } from '../services/user-enabled-video-channels.js'
+import { provisionApiInviteUser } from '../services/api-invite.js'
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 const CODE_TTL_MS = 5 * 60 * 1000
@@ -65,18 +72,34 @@ function recordSmsIpHit(ip: string) {
 }
 
 function registrationAccess(body: Record<string, unknown>):
-  | { ok: true, viaInvite: boolean, viaWorkbuddy: boolean }
+  | { ok: true, viaInvite: boolean, viaApiInvite: boolean, viaWorkbuddy: boolean }
   | { ok: false, message: string } {
   const raw = body.invite_code ?? body.invite
   if (String(raw || '').trim()) {
-    if (isWorkbuddyConnectorInvite(raw)) return { ok: true, viaInvite: false, viaWorkbuddy: true }
+    if (isWorkbuddyConnectorInvite(raw)) {
+      return { ok: true, viaInvite: false, viaApiInvite: false, viaWorkbuddy: true }
+    }
+    if (isApiInviteCode(raw)) {
+      return { ok: true, viaInvite: false, viaApiInvite: true, viaWorkbuddy: false }
+    }
     if (!isSpecialOfferInviteCode(raw)) return { ok: false, message: '注册链接无效' }
-    return { ok: true, viaInvite: true, viaWorkbuddy: false }
+    return { ok: true, viaInvite: true, viaApiInvite: false, viaWorkbuddy: false }
   }
   if (!PUBLIC_REGISTRATION_ENABLED) {
     return { ok: false, message: '暂不开放注册，请联系管理员开通账号' }
   }
-  return { ok: true, viaInvite: false, viaWorkbuddy: false }
+  return { ok: true, viaInvite: false, viaApiInvite: false, viaWorkbuddy: false }
+}
+
+function resolveSignupSource(access: {
+  viaInvite: boolean
+  viaApiInvite: boolean
+  viaWorkbuddy: boolean
+}): string | null {
+  if (access.viaWorkbuddy) return WORKBUDDY_SIGNUP_SOURCE
+  if (access.viaApiInvite) return API_INVITE_SIGNUP_SOURCE
+  if (access.viaInvite) return SPECIAL_OFFER_SIGNUP_SOURCE
+  return null
 }
 
 export function buildAuthUserPayload(row: typeof schema.users.$inferSelect) {
@@ -108,6 +131,8 @@ export function buildAuthUserPayload(row: typeof schema.users.$inferSelect) {
     can_use_special_offer: specialChannels.special,
     can_use_special_offer_2: specialChannels.special2,
     can_access_camp_course: row.role === 'admin' || teams.some((t) => isCampTeamName(t.name)),
+    signup_source: row.signupSource || null,
+    is_api_user: isApiInviteSignupSource(row.signupSource),
     created_at: row.createdAt,
   }
   return payload
@@ -126,10 +151,17 @@ const app = new Hono<{ Variables: AuthVariables }>()
 /** GET /auth/invite/:code — 专用注册链接是否有效（不要求登录） */
 app.get('/invite/:code', (c) => {
   const code = c.req.param('code')
-  if (!isSpecialOfferInviteCode(code) && !isWorkbuddyConnectorInvite(code)) {
+  if (
+    !isSpecialOfferInviteCode(code)
+    && !isApiInviteCode(code)
+    && !isWorkbuddyConnectorInvite(code)
+  ) {
     return badRequest(c, '注册链接无效')
   }
-  return success(c, { valid: true })
+  const kind = isApiInviteCode(code)
+    ? 'api_invite'
+    : (isWorkbuddyConnectorInvite(code) ? 'workbuddy' : 'special_invite')
+  return success(c, { valid: true, kind })
 })
 
 /** POST /auth/sms/send — 发送注册验证码 */
@@ -247,9 +279,7 @@ app.post('/register', async (c) => {
     isActive: true,
     creditsBalance: 0,
     accessTier: 'public',
-    signupSource: access.viaWorkbuddy
-      ? WORKBUDDY_SIGNUP_SOURCE
-      : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
+    signupSource: resolveSignupSource(access),
     createdAt: ts,
     updatedAt: ts,
   }).run()
@@ -259,6 +289,14 @@ app.post('/register', async (c) => {
     .set({ consumedAt: ts })
     .where(eq(schema.smsCodes.id, row.id))
     .run()
+
+  if (access.viaApiInvite) {
+    try {
+      provisionApiInviteUser(userId, userId)
+    } catch (err) {
+      console.error('[auth.register] api_invite provision failed', userId, err)
+    }
+  }
 
   const [created] = db.select().from(schema.users).where(eq(schema.users.id, userId)).all()
   if (!created) return serverError(c, '注册失败')
@@ -279,14 +317,13 @@ app.post('/register', async (c) => {
     sessionId: session.id,
     authEpoch: getUserAuthEpoch(created.id),
   })
+  const signupSource = resolveSignupSource(access)
   logActivity(user, {
     action: 'auth.register',
-    summary: '手机号注册',
+    summary: access.viaApiInvite ? 'API邀请注册' : '手机号注册',
     metadata: {
       phone,
-      signup_source: access.viaWorkbuddy
-        ? WORKBUDDY_SIGNUP_SOURCE
-        : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
+      signup_source: signupSource,
       session_id: session.id,
     },
   })
@@ -295,15 +332,13 @@ app.post('/register', async (c) => {
     userId: created.id,
     username: created.username,
     displayName: created.displayName,
-    signupSource: access.viaWorkbuddy
-      ? WORKBUDDY_SIGNUP_SOURCE
-      : (access.viaInvite ? SPECIAL_OFFER_SIGNUP_SOURCE : null),
+    signupSource,
   })).catch(() => {})
 
   return success(c, {
     token,
     user: userPayload(created),
-    welcome_credits: 0,
+    welcome_credits: access.viaApiInvite ? API_INVITE_WELCOME_CREDITS : 0,
   })
 })
 

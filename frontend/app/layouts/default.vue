@@ -42,26 +42,27 @@
       <p v-if="channelHost" class="channel-slogan">{{ channelSlogan }}</p>
       <nav v-else class="header-nav header-nav-desktop">
         <NuxtLink
-          v-if="videoNavItems.length <= 1"
-          :to="videoNavItems[0]?.to || '/videos/studio'"
+          v-for="item in primaryVideoNavItems"
+          :key="item.to"
+          :to="item.to"
           class="nav-link"
-          :class="{ active: isVideoRoute }"
+          :class="{ active: isPrimaryVideoNavActive(item.to) }"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
           </svg>
-          <span>{{ videoNavItems[0]?.label || '生成视频(新)' }}</span>
+          <span>{{ item.label }}</span>
         </NuxtLink>
         <div
-          v-else
+          v-if="secondaryVideoNavItems.length"
           ref="videoNavRef"
           class="nav-dropdown"
-          :class="{ open: videoMenuOpen, active: isVideoRoute }"
+          :class="{ open: videoMenuOpen, active: isSecondaryVideoRoute }"
         >
           <button
             type="button"
             class="nav-link nav-dropdown-trigger"
-            :class="{ active: isVideoRoute }"
+            :class="{ active: isSecondaryVideoRoute }"
             aria-haspopup="menu"
             :aria-expanded="videoMenuOpen"
             @click="toggleVideoMenu"
@@ -69,14 +70,14 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
             </svg>
-            <span>视频生成</span>
+            <span>更多视频</span>
             <svg class="nav-dropdown-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="6 9 12 15 18 9"/>
             </svg>
           </button>
           <div v-if="videoMenuOpen" class="nav-dropdown-menu" role="menu">
             <NuxtLink
-              v-for="item in videoNavItems"
+              v-for="item in secondaryVideoNavItems"
               :key="item.to"
               :to="item.to"
               class="nav-dropdown-item"
@@ -275,6 +276,15 @@
                 Access Key
               </NuxtLink>
               <NuxtLink
+                to="/docs"
+                class="user-dropdown-item"
+                :class="{ active: route.path === '/docs' || route.path.startsWith('/docs/') }"
+                role="menuitem"
+                @click="closeUserMenu"
+              >
+                API 文档
+              </NuxtLink>
+              <NuxtLink
                 v-if="isAdmin"
                 to="/settings"
                 class="user-dropdown-item"
@@ -436,6 +446,14 @@
               >
                 Access Key
               </NuxtLink>
+              <NuxtLink
+                to="/docs"
+                class="mobile-nav-link"
+                :class="{ active: route.path === '/docs' || route.path.startsWith('/docs/') }"
+                @click="closeMobileNav"
+              >
+                API 文档
+              </NuxtLink>
             </div>
             <div v-if="toolboxNavItems.length" class="mobile-nav-section">
               <div class="mobile-nav-label">全部工具</div>
@@ -542,6 +560,22 @@ const videoNavItems = computed(() => buildVideoNavItems({
   user: user.value,
   enabledVideoChannels: user.value?.enabled_video_channels,
 }))
+/** 顶栏并列：生成视频(新) + HappyWan；其余进「更多视频」 */
+const PRIMARY_VIDEO_NAV_PATHS = ['/videos/studio', '/videos/happywan']
+const primaryVideoNavItems = computed(() =>
+  videoNavItems.value.filter((item) => PRIMARY_VIDEO_NAV_PATHS.includes(item.to)),
+)
+const secondaryVideoNavItems = computed(() =>
+  videoNavItems.value.filter((item) => !PRIMARY_VIDEO_NAV_PATHS.includes(item.to)),
+)
+function isPrimaryVideoNavActive(to) {
+  const path = route.path.replace(/\/+$/, '') || '/'
+  return path === to || path.startsWith(`${to}/`)
+}
+const isSecondaryVideoRoute = computed(() => {
+  if (!isVideoRoute.value) return false
+  return secondaryVideoNavItems.value.some((item) => isPrimaryVideoNavActive(item.to))
+})
 const toolboxNavItems = computed(() => buildToolboxNavItems({
   isAdmin: isAdmin.value,
   canUseReview: canUseReview.value,
@@ -1378,4 +1412,9 @@ button.nav-link.active:hover,
     max-width: 56px;
   }
 }
+</style>
+
+<style>
+/* 在线审片等 mt-* 页面与通用导航同处一个布局，样式随布局加载 */
+@import url('~/assets/review.css');
 </style>

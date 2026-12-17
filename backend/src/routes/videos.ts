@@ -240,6 +240,22 @@ import {
   specialOfferBillingUnit,
 } from '../constants/special-offer-channel.js'
 import {
+  HAPPYWAN_CREDIT_ACTION,
+  HAPPYWAN_MIN_MEMBER_TIER,
+  HAPPYWAN_MODEL_ID,
+  HAPPYWAN_TIER_RANK,
+  happyWanMembershipDeniedMessage,
+  happyWanModelSpec,
+  isHappyWanVideoRequest,
+  normalizeHappyWanDuration,
+  normalizeHappyWanResolution,
+  requestHasReferenceVideo,
+  resolveHappyWanUserCreditCost,
+  resolveHappyWanPromoKind,
+} from '../constants/happywan-channel.js'
+import { getHappyWanVideoOptionsPayload } from '../utils/happywan-video-options.js'
+import { getActiveChannel10Membership } from '../services/channel10-membership.js'
+import {
   isSpecialOffer2ModelAllowed,
   isSpecialOfferModelAllowed,
   resolveSpecialOffer2UserCreditCost,
@@ -256,6 +272,12 @@ import {
   userCanSeeSpecialOffer,
 } from '../services/special-offer-access.js'
 import { SPECIAL_OFFER_INVITE_PATH } from '../constants/special-offer-invite.js'
+import { API_INVITE_PATH } from '../constants/api-invite.js'
+import {
+  isApiInviteUser,
+  resolveApiInviteCreditCost,
+  resolveApiInviteHappyWanCreditCost,
+} from '../services/api-invite.js'
 import { getSpecialOfferPolicy, saveSpecialOfferPolicy } from '../services/special-offer-settings.js'
 import {
   assertBlobdrawApiKey,
@@ -394,6 +416,12 @@ function assertChengmengVideoModel(body: Record<string, unknown>, allowedModels:
 app.post('/', async (c) => {
   const body = await c.req.json()
   if (!body.prompt) return badRequest(c, 'prompt is required')
+
+  // Open API 标记仅信任本机回环转发；客户端伪造一律剥掉
+  {
+    const { isTrustedOpenLingluRequest } = await import('./open-linglu.js')
+    if (!isTrustedOpenLingluRequest(c)) delete body.open_linglu_api
+  }
 
   if (isOfficialVideoRequest(body)) {
     if (OFFICIAL_CHANNEL2_SUSPEND_NEW_TASKS) {
@@ -678,15 +706,62 @@ app.post('/', async (c) => {
     }
   }
 
+  // HappyWan 限时特价：灵鹿 happywan discount，基础会员+（API 邀请用户放行）
+  if (isHappyWanVideoRequest(body)) {
+    const auth = getAuthUser(c)
+    if (String(auth.role || '') !== 'admin' && !isApiInviteUser(auth.id)) {
+      const mem = getActiveChannel10Membership(auth.id)
+      const rank = mem?.tier ? (HAPPYWAN_TIER_RANK[mem.tier] || 0) : 0
+      if (rank < HAPPYWAN_TIER_RANK[HAPPYWAN_MIN_MEMBER_TIER]) {
+        return forbidden(c, happyWanMembershipDeniedMessage())
+      }
+    }
+    delete body.spark_hub
+    delete body.special_offer
+    body.linglu = true
+    body.happywan_offer = true
+    body.model = HAPPYWAN_MODEL_ID
+    const spec = happyWanModelSpec()
+    const seconds = normalizeHappyWanDuration(body.duration != null ? Number(body.duration) : null)
+    body.duration = seconds
+    const resolution = normalizeHappyWanResolution(body.resolution != null ? String(body.resolution) : null)
+    if (!spec.resolutions.includes(resolution)) {
+      return badRequest(c, `清晰度只支持 ${spec.resolutions.join(' / ')}`)
+    }
+    body.resolution = resolution
+    const aspect = normalizeLingluAspect(
+      HAPPYWAN_MODEL_ID,
+      body.aspect_ratio != null ? String(body.aspect_ratio) : (body.aspectRatio != null ? String(body.aspectRatio) : null),
+    )
+    if (!spec.aspects.includes(aspect)) {
+      return badRequest(c, `画面比例只支持 ${spec.aspects.join(' / ')}`)
+    }
+    body.aspect_ratio = aspect
+    const lingluConfigId = resolveLingluVideoConfigId({ ...body, linglu: true, model: HAPPYWAN_MODEL_ID })
+    if (!lingluConfigId) {
+      return badRequest(c, '未配置活动通道 API Key，请管理员在设置中填写')
+    }
+    body.config_id = lingluConfigId
+  }
+
   // 特价通道走灵鹿按条模型，不走通道10
   if (isSpecialOfferVideoRequest(body)) {
     const auth = getAuthUser(c)
-    if (!userCanSeeSpecialOffer(auth.id)) {
-      return forbidden(c, '活动通道不可用')
+    const openLinglu = body.open_linglu_api === true || body.open_linglu_api === 1 || body.open_linglu_api === '1'
+    if (!openLinglu) {
+      if (!userCanSeeSpecialOffer(auth.id)) {
+        return forbidden(c, '活动通道不可用')
+      }
     }
     const policy = getSpecialOfferPolicy()
     if (!policy.enabled) return forbidden(c, '活动通道不可用')
-    if (String(auth.role || '') !== 'admin' && specialOfferDailyRemaining(auth.id) <= 0) {
+    // Open API / API 邀请用户不限每日条数
+    if (
+      !openLinglu
+      && !isApiInviteUser(auth.id)
+      && String(auth.role || '') !== 'admin'
+      && specialOfferDailyRemaining(auth.id) <= 0
+    ) {
       return badRequest(c, policy.exhausted_message)
     }
     delete body.spark_hub
@@ -1019,15 +1094,22 @@ app.post('/', async (c) => {
   const aigcccRequest = isAigcccVideoRequest(body)
   const specialOfferRequest = isSpecialOfferVideoRequest(body)
   const specialOffer2Request = isSpecialOffer2VideoRequest(body)
+  const happyWanRequest = isHappyWanVideoRequest(body)
   if (specialOfferRequest) {
     delete body.spark_hub
     body.linglu = true
   }
+  if (happyWanRequest) {
+    delete body.spark_hub
+    delete body.special_offer
+    body.linglu = true
+    body.happywan_offer = true
+  }
   if (specialOffer2Request) {
     body.blobdraw = true
   }
-  const sparkHubRequest = isSparkHubVideoRequest(body) && !specialOfferRequest
-  const lingluRequest = isLingluVideoRequest(body) || specialOfferRequest
+  const sparkHubRequest = isSparkHubVideoRequest(body) && !specialOfferRequest && !happyWanRequest
+  const lingluRequest = isLingluVideoRequest(body) || specialOfferRequest || happyWanRequest
   const blobdrawRequest = isBlobdrawVideoRequest(body)
   const comfyH3Request = isComfyH3VideoRequest(body)
   const jimengRequest = isJimengVideoRequest(body)
@@ -1112,6 +1194,8 @@ app.post('/', async (c) => {
         : {}),
       billing_unit: specialOfferRequest
         ? specialOfferBillingUnit(effectiveModel)
+        : happyWanRequest
+          ? 'second'
         : specialOffer2Request
           ? specialOffer2BillingUnit(effectiveModel)
         : aistarslabRequest
@@ -1126,6 +1210,14 @@ app.post('/', async (c) => {
               ? 'duration_resolution'
               : (jimengRequest || cozeRequest ? 'second' : undefined)),
       ...(specialOfferRequest ? { special_offer: true, channel: 'special' } : {}),
+      ...(happyWanRequest
+        ? {
+            happywan_offer: true,
+            channel: 'happywan',
+            has_reference_video: requestHasReferenceVideo(body),
+            reference_video_multiplier: requestHasReferenceVideo(body) ? 2 : 1,
+          }
+        : {}),
       ...(specialOffer2Request ? { special_offer_2: true, channel: 'special2', markup_percent: getSpecialOfferPolicy().special2_markup_percent } : {}),
       ...(aistarslabRequest
         ? {
@@ -1151,7 +1243,7 @@ app.post('/', async (c) => {
     },
     ...(aistarslabRequest ? { flatCost: resolveAistarslabUserCreditCost(body) } : {}),
     ...(aigcccRequest ? { flatCost: resolveAigcccUserCreditCost(effectiveModel) } : {}),
-    ...(sparkHubRequest && !specialOfferRequest
+    ...(sparkHubRequest && !specialOfferRequest && !happyWanRequest
       ? {
           flatCost: resolveSparkHubUserCreditCost(
             effectiveModel,
@@ -1161,13 +1253,37 @@ app.post('/', async (c) => {
         }
       : {}),
     ...(specialOfferRequest
-      ? {
-          flatCost: resolveSpecialOfferUserCreditCost(
-            effectiveModel,
-            body.resolution != null ? String(body.resolution) : undefined,
-            body.duration != null ? Number(body.duration) : undefined,
-          ),
-        }
+      ? (() => {
+          const authSo = getAuthUser(c)
+          const res = body.resolution != null ? String(body.resolution) : undefined
+          const dur = body.duration != null ? Number(body.duration) : undefined
+          return {
+            flatCost: isApiInviteUser(authSo.id)
+              ? resolveApiInviteCreditCost(effectiveModel, res, dur)
+              : resolveSpecialOfferUserCreditCost(effectiveModel, res, dur),
+          }
+        })()
+      : {}),
+    ...(happyWanRequest
+      ? (() => {
+          const authHw = getAuthUser(c)
+          const res = body.resolution != null ? String(body.resolution) : undefined
+          const dur = body.duration != null ? Number(body.duration) : undefined
+          const hasRef = requestHasReferenceVideo(body)
+          if (isApiInviteUser(authHw.id)) {
+            return {
+              flatCost: resolveApiInviteHappyWanCreditCost(res, dur, hasRef),
+            }
+          }
+          const memHw = getActiveChannel10Membership(authHw.id)
+          const promoKind = resolveHappyWanPromoKind(
+            memHw?.tier,
+            String(authHw.role || '') === 'admin',
+          )
+          return {
+            flatCost: resolveHappyWanUserCreditCost(res, dur, hasRef, promoKind),
+          }
+        })()
       : {}),
     ...(blobdrawRequest && !specialOffer2Request
       ? {
@@ -1232,6 +1348,8 @@ app.post('/', async (c) => {
 
   const chargeAction = specialOfferRequest
     ? CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL
+    : happyWanRequest
+      ? CREDIT_ACTIONS.VIDEO_GENERATE_HAPPYWAN
     : specialOffer2Request
       ? CREDIT_ACTIONS.VIDEO_GENERATE_SPECIAL2
     : aistarslabRequest
@@ -1299,7 +1417,7 @@ app.post('/', async (c) => {
               ? 'doubao_training'
               : (videoConfig?.provider || null)
 
-  // 扣费前限流：普通账号 15 秒 1 条，管理员 10 秒 1 条（权威校验仍在 generateVideo）
+  // 扣费前限流：普通账号 15 秒 1 条。管理员不限间隔（权威校验仍在 generateVideo）。
   {
     const authUserForDedup = getAuthUser(c)
     const intervalMs = videoSubmitIntervalMs(authUserForDedup.role === 'admin')
@@ -1320,7 +1438,7 @@ app.post('/', async (c) => {
     }
   }
 
-  if ((specialOfferRequest || specialOffer2Request) && !(Number(chargeContext.flatCost) > 0)) {
+  if ((specialOfferRequest || specialOffer2Request || happyWanRequest) && !(Number(chargeContext.flatCost) > 0)) {
     return badRequest(c, '该模型暂不可用')
   }
 
@@ -1903,8 +2021,21 @@ app.get('/special-offer-options', (c) => {
   if (!userCanSeeSpecialOffer(user.id)) {
     return forbidden(c, '活动通道不可用')
   }
-  const payload = applyUserDiscountToVideoOptionsPayload(getSpecialOfferVideoOptionsPayload(), user.id, '13')
+  const payload = applyUserDiscountToVideoOptionsPayload(
+    getSpecialOfferVideoOptionsPayload({ userId: user.id }),
+    user.id,
+    '13',
+  )
   return success(c, payload)
+})
+
+// GET /videos/happywan-options — HappyWan 限时特价（刊例上游×2；超级会员限时专属价）
+app.get('/happywan-options', (c) => {
+  const user = getAuthUser(c)
+  return success(c, getHappyWanVideoOptionsPayload({
+    userId: user.id,
+    isAdmin: String(user.role || '') === 'admin',
+  }))
 })
 
 // GET /videos/special-offer-2-options — 特价通道2（通道11 上游，成本加价，不限条数）
@@ -1922,6 +2053,7 @@ app.get('/admin/special-offer-policy', (c) => {
     resolutions: [...SPECIAL_OFFER_RESOLUTION_CHOICES],
     special2_models: SPECIAL_OFFER_2_MODEL_CHOICES,
     invite_path: SPECIAL_OFFER_INVITE_PATH,
+    api_invite_path: API_INVITE_PATH,
     linglu: lingluKeyPublicView(),
   })
 })

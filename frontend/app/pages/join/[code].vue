@@ -8,7 +8,7 @@
           <div class="login-mark">影</div>
           <div>
             <h1 class="login-title">影光工场</h1>
-            <p class="login-desc">注册后即可开始制作</p>
+            <p class="login-desc">{{ inviteKind === 'api_invite' ? 'API 用户注册 · 开通活动通道与 Open API' : '注册后即可开始制作' }}</p>
           </div>
         </div>
 
@@ -66,6 +66,7 @@ const inviteCode = computed(() => String(route.params.code || '').trim())
 
 const checking = ref(true)
 const linkOk = ref(false)
+const inviteKind = ref('')
 const phone = ref('')
 const smsCode = ref('')
 const displayName = ref('')
@@ -79,8 +80,9 @@ let cooldownTimer = 0
 
 onMounted(async () => {
   try {
-    await api.get(`/auth/invite/${encodeURIComponent(inviteCode.value)}`)
+    const res = await api.get(`/auth/invite/${encodeURIComponent(inviteCode.value)}`)
     linkOk.value = true
+    inviteKind.value = String(res?.kind || '')
   } catch {
     linkOk.value = false
   } finally {

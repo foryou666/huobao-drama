@@ -340,10 +340,12 @@ export async function findExistingOssObjectKey(staticPath: string): Promise<stri
   if (!isOssConfigured()) return null
   // 优先信任 DB 映射（与播放器 resolve 一致），避免多次 HEAD 拖慢下载按钮
   const mapped = lookupOssObjectKey(staticPath)
-  if (mapped && !mapped.includes('unknown/asset/')) return mapped
+  const mappedIsFallback = !!mapped && mapped.includes('unknown/asset/')
+  if (mapped && !mappedIsFallback) return mapped
 
+  // 兜底键（unknown/asset/...）不可直接信任，需要 HEAD 确认，因此不跳过
   for (const key of resolveOssObjectKeyCandidates(staticPath)) {
-    if (mapped && key === mapped) continue
+    if (mapped && key === mapped && !mappedIsFallback) continue
     if (await headOssObjectKey(key)) return key
   }
   return null

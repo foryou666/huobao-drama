@@ -10,8 +10,8 @@ export const DUPLICATE_VIDEO_BLOCK_WINDOW_MS = 60 * 1000
 /** 同一用户任意内容提交间隔（15 秒内仅 1 条） */
 export const USER_VIDEO_SUBMIT_INTERVAL_MS = 15 * 1000
 
-/** 管理员批量出片：10 秒一条 */
-export const ADMIN_VIDEO_SUBMIT_INTERVAL_MS = 10 * 1000
+/** 管理员不限提交间隔，多部剧共用管理员账号时不再互相卡住。 */
+export const ADMIN_VIDEO_SUBMIT_INTERVAL_MS = 0
 
 export function videoSubmitIntervalMs(isAdmin?: boolean): number {
   return isAdmin ? ADMIN_VIDEO_SUBMIT_INTERVAL_MS : USER_VIDEO_SUBMIT_INTERVAL_MS
@@ -273,8 +273,8 @@ export function findInFlightDuplicateVideoId(input: VideoSubmitDedupInput): numb
 }
 
 /**
- * 入库前拦截：同用户间隔内已有任意提交（含并发短锁）。管理员 10 秒，其他账号 1 分钟。
- * 返回 fingerprint，调用方在入库成功后 release。
+ * 入库前拦截：同用户间隔内已有任意提交（含并发短锁）。管理员不限间隔，其他账号 15 秒。
+ * 相同内容的短锁仍然保留。返回 fingerprint，调用方在入库成功后 release。
  */
 export function assertNoDuplicateInFlightVideoSubmit(input: VideoSubmitDedupInput): string {
   if (!input.userId) return ''
@@ -284,17 +284,20 @@ export function assertNoDuplicateInFlightVideoSubmit(input: VideoSubmitDedupInpu
   pruneSubmitLocks()
   const now = Date.now()
 
-  const userLockedAt = userSubmitLocks.get(input.userId)
-  if (userLockedAt && now - userLockedAt < intervalMs) {
-    throw new VideoSubmitRateLimitError(null, Math.ceil((intervalMs - (now - userLockedAt)) / 1000))
-  }
+  if (intervalMs > 0) {
+    const userLockedAt = userSubmitLocks.get(input.userId)
+    if (userLockedAt && now - userLockedAt < intervalMs) {
+      throw new VideoSubmitRateLimitError(null, Math.ceil((intervalMs - (now - userLockedAt)) / 1000))
+    }
 
-  const recent = findRecentUserVideoSubmit(input.userId, intervalMs)
-  if (recent) {
-    throw new VideoSubmitRateLimitError(
-      recent.id,
-      secondsUntilWindowEnds(recent.createdAt, intervalMs, now),
-    )
+    const recent = findRecentUserVideoSubmit(input.userId, intervalMs)
+    if (recent) {
+      throw new VideoSubmitRateLimitError(
+        recent.id,
+        secondsUntilWindowEnds(recent.createdAt, intervalMs, now),
+      )
+    }
+    userSubmitLocks.set(input.userId, now)
   }
 
   const lockedAt = submittingFingerprints.get(fingerprint)
@@ -302,7 +305,6 @@ export function assertNoDuplicateInFlightVideoSubmit(input: VideoSubmitDedupInpu
     throw new DuplicateVideoSubmitError(null)
   }
 
-  userSubmitLocks.set(input.userId, now)
   submittingFingerprints.set(fingerprint, now)
   return fingerprint
 }

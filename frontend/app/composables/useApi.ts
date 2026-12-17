@@ -969,6 +969,7 @@ export const videoAPI = {
   aigcccOptions: () => api.get('/videos/aigccc-options'),
   sparkHubOptions: () => api.get('/videos/channel-10-options'),
   specialOfferOptions: () => api.get('/videos/special-offer-options'),
+  happyWanOptions: () => api.get('/videos/happywan-options'),
   specialOffer2Options: () => api.get('/videos/special-offer-2-options'),
   specialOfferPolicy: () => api.get('/videos/admin/special-offer-policy'),
   saveSpecialOfferPolicy: (policy: Record<string, unknown>) => api.put('/videos/admin/special-offer-policy', { policy }),
@@ -1938,13 +1939,22 @@ export const usersAPI = {
   /** 设置用户可访问视频通道；channels=null 清除自定义、回退档位 */
   setEnabledVideoChannels: (id: number, channels: string[] | null) =>
     api.put(`/users/${id}`, { enabled_video_channels: channels }),
-  /** 管理员开通/清除通道10会员 */
+  /** 管理员开通/清除通道10会员；grant_credits 默认 false（只送身份不送积分） */
   setChannel10Membership: (id: number, data: {
     package_id?: string
     tier?: 'basic' | 'standard' | 'advanced' | 'super'
     days?: number
     clear?: boolean
-  }) => api.put<{ user_id: number; membership: any }>(`/users/${id}/channel10-membership`, data),
+    grant_credits?: boolean
+  }) => api.put<{ user_id: number; membership: any; grant_credits?: boolean }>(`/users/${id}/channel10-membership`, data),
+  /** 管理员设置用户可见充值金额（元）；传 clear 恢复默认档 */
+  setCustomRechargeAmounts: (id: number, data: {
+    yuans?: number[] | string
+    clear?: boolean
+  }) => api.put<{ user_id: number; custom_recharge_yuans: number[] }>(
+    `/users/${id}/custom-recharge-amounts`,
+    data,
+  ),
   bulkLoginIps: (data: {
     team_id: number
     allowed_ips: string[] | string

@@ -30,6 +30,7 @@ export const VIDEO_CHANNEL_REF_LIMITS = {
   '/videos/channel-10-new': { images: 9, audios: 3, videos: 3 },
   // 特价通道：能力同通道10
   '/videos/special': { images: 9, audios: 3, videos: 3 },
+  '/videos/happywan': { images: 9, audios: 3, videos: 3 },
   '/videos/special-2': { images: 30, audios: 10, videos: 0 },
   '/videos/channel-11': { images: 10, audios: 10, videos: 0 },
   '/videos/channel-12': { images: 9, audios: 3, videos: 3 },
@@ -91,6 +92,9 @@ export const VIDEO_NAV_LIMITED = true
 /** 活动通道：管理员默认可看。其他人只有在用户权限里单独勾选后才可看。 */
 export const SPECIAL_OFFER_INVITE_PATH = '/join/9f3c7a2e6b14d805'
 
+/** API 用户专用注册链接（活动通道 + HappyWan，专属价上游+10%） */
+export const API_INVITE_PATH = '/join/a8e4c1b9d702f536'
+
 export function canSeeSpecialOfferChannel(user) {
   if (!user) return false
   if (user.role === 'admin') return true
@@ -107,6 +111,7 @@ export function canSeeSpecialOffer2Channel(_user) {
 /** 后台可勾选通道（与 backend user-enabled-video-channels 对齐） */
 export const VIDEO_CHANNEL_ACCESS_OPTIONS = [
   { id: 'studio', path: '/videos/studio', label: '生成视频(新)' },
+  { id: 'happywan', path: '/videos/happywan', label: 'HappyWan' },
   { id: 'special', path: '/videos/special', label: '活动通道' },
   { id: 'jimeng-new', path: '/videos/jimeng-new', label: '通道4新' },
   { id: 'xyq', path: '/videos/xyq', label: '通道5' },
@@ -168,15 +173,17 @@ export function isVideoPathInEnabledChannels(path, enabledIds) {
   return paths.some((p) => clean === p || clean.startsWith(`${p}/`))
 }
 
-/** 仅生成视频(新)：导航只留这一条，不含活动通道 */
+/** 仅生成视频(新)：导航留「生成视频(新)」+ 全员可见的限时特价 */
 export const VIDEO_NAV_STUDIO_ONLY_PATHS = new Set([
   '/videos/studio',
+  '/videos/happywan',
 ])
 
 /** 完整权限用户（管理员/存量）的导航收口列表 */
 const VIDEO_NAV_LIMITED_PATHS = new Set([
   '/videos/special',
   '/videos/studio',
+  '/videos/happywan',
   '/videos/jimeng-new',
   '/videos/xyq',
   '/videos/funshion-new',
@@ -220,6 +227,7 @@ export function buildVideoNavItems(opts = {}) {
   const items = [
     { to: '/videos/special', label: '活动通道' },
     { to: '/videos/studio', label: '生成视频(新)' },
+    { to: '/videos/happywan', label: 'HappyWan' },
     { to: '/videos', label: 'S通道1' },
     { to: '/videos/official', label: 'S通道2' },
     { to: '/videos/aistarslab', label: 'S通道3' },
@@ -259,12 +267,13 @@ export function buildVideoNavItems(opts = {}) {
   if (!includeSpecial2) {
     visible = visible.filter((item) => item.to !== '/videos/special-2')
   }
-  // 管理员自定义勾选：仅露出勾选通道（存量无配置时不走此分支）
+  // 管理员自定义勾选：仅露出勾选通道（存量无配置时不走此分支）；限时特价全员强制可见
   if (customEnabled != null) {
     const pathSet = new Set(enabledVideoChannelPaths(customEnabled) || [])
+    pathSet.add('/videos/happywan')
     return visible.filter((item) => pathSet.has(item.to))
   }
-  // 公开新用户：只留「生成视频(新)」
+  // 公开新用户：生成视频(新) + 限时特价
   if (studioOnly) {
     return visible.filter((item) => VIDEO_NAV_STUDIO_ONLY_PATHS.has(item.to))
   }

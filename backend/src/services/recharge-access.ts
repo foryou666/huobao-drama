@@ -19,6 +19,12 @@ import { getActiveChannel10Membership } from './channel10-membership.js'
 import { COURSE_TEAM_NAME } from './comic-course.js'
 import { getUserTeams } from './teams.js'
 import { userIsSpecialInviteMember } from './special-offer-access.js'
+import {
+  getUserCustomRechargeYuans,
+  isCustomRechargePackageId,
+  listUserCustomRechargePackages,
+  parseCustomRechargePackageId,
+} from './user-custom-recharge.js'
 
 const MEMBER_TIER_RANK: Record<Channel10MemberTier, number> = {
   basic: 1,
@@ -51,6 +57,10 @@ export function userCanSeeCampRechargeStarter(userId?: number | null, role?: str
 }
 
 export function listVisibleRechargePackages(userId: number, role?: string | null): RechargePackage[] {
+  // 管理员为该用户指定了自定义金额时：只展示这些档（不含双11/邀请档）
+  const custom = listUserCustomRechargePackages(userId)
+  if (custom.length) return custom
+
   const d11 = listActiveDouble11Packages()
   if (String(role || '').toLowerCase() !== 'admin' && userIsSpecialInviteMember(userId)) {
     return [...SPECIAL_INVITE_RECHARGE_PACKAGES, ...d11]
@@ -108,6 +118,18 @@ export function double11MemberGateMessage(minTier: Channel10MemberTier = DOUBLE1
 export function assertRechargePackageAllowed(userId: number, packageId: string, role?: string | null) {
   const pkg = findRechargePackage(packageId)
   if (!pkg) throw new Error('无效的充值套餐')
+  if (isCustomRechargePackageId(pkg.id)) {
+    const yuan = parseCustomRechargePackageId(pkg.id)
+    const allowed = getUserCustomRechargeYuans(userId)
+    if (yuan == null || !allowed.includes(yuan)) {
+      throw new Error('当前账号未开放该充值金额')
+    }
+    return pkg
+  }
+  // 有自定义档时禁止下默认/双11单
+  if (getUserCustomRechargeYuans(userId).length) {
+    throw new Error('当前账号仅开放管理员指定的充值金额')
+  }
   if (pkg.zone === 'double11') {
     if (!isDouble11PromoActive()) throw new Error('双11积分专区已结束')
     const minTier = pkg.memberMinTier || DOUBLE11_PROMO.memberMinTier

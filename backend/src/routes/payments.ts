@@ -188,9 +188,17 @@ app.get('/packages', (c) => {
       kind: 'recharge' as const,
     }
   }
+  const customYuans = items
+    .map((item) => {
+      const m = /^uc_(\d+)$/i.exec(String(item.id || ''))
+      return m ? Number(m[1]) : null
+    })
+    .filter((n): n is number => Number.isFinite(n as number) && (n as number) > 0)
   return success(c, {
     credits_per_yuan: CREDITS_PER_YUAN,
     recharge_tier: invite ? 'special_invite' : 'standard',
+    custom_recharge: customYuans.length > 0,
+    custom_recharge_yuans: customYuans,
     camp_starter_visible: items.some(item => item.campOnly),
     double11: {
       enabled: items.some(item => item.zone === 'double11'),

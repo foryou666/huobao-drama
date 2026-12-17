@@ -32,6 +32,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return
   }
 
+  // 公开 API 文档（对齐上游 /docs）
+  if (to.path === '/docs' || to.path.startsWith('/docs/')) {
+    return
+  }
+
   if (to.path === '/creators' || to.path === '/agents') return
 
   if (channelHost && to.path === '/') {
@@ -102,10 +107,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (isRepaintRoute) {
     /* allow */
   } else if (customEnabled != null && isVideoRoute) {
-    const allowed = isVideoPathInEnabledChannels(to.path, customEnabled)
-    if (allowed === false) {
-      const fallback = (enabledVideoChannelPaths(customEnabled) || [])[0] || '/videos/studio'
-      return navigateTo(fallback)
+    const cleanCustom = to.path.replace(/\/+$/, '') || '/'
+    const happyWanForced = cleanCustom === '/videos/happywan' || cleanCustom.startsWith('/videos/happywan/')
+    if (!happyWanForced) {
+      const allowed = isVideoPathInEnabledChannels(to.path, customEnabled)
+      if (allowed === false) {
+        const fallback = (enabledVideoChannelPaths(customEnabled) || [])[0] || '/videos/studio'
+        return navigateTo(fallback)
+      }
     }
   } else if (specialPath && (studioOnly.value || !canSpecial)) {
     return navigateTo(studioOnly.value ? '/videos/studio' : homeAfterAuth)
@@ -113,7 +122,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo(studioOnly.value ? '/videos/studio' : homeAfterAuth)
   } else if (studioOnly.value && isVideoRoute && !isRepaintRoute) {
     const clean = to.path.replace(/\/+$/, '') || '/'
-    const allowedPublic = ['/videos/studio']
+    const allowedPublic = ['/videos/studio', '/videos/happywan']
     const ok = allowedPublic.some((p) => clean === p || clean.startsWith(`${p}/`))
     if (!ok) return navigateTo('/videos/studio')
   }

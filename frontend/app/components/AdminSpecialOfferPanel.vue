@@ -9,9 +9,14 @@
     </div>
 
     <p v-if="inviteUrl" class="settings-desc">
-      注册链接
+      活动注册链接
       <code>{{ inviteUrl }}</code>
       <button type="button" class="btn btn-sm" @click="copyInvite">复制</button>
+    </p>
+    <p v-if="apiInviteUrl" class="settings-desc">
+      API 用户邀请链接（活动+HappyWan · 上游+10% · 送 1000 积分）
+      <code>{{ apiInviteUrl }}</code>
+      <button type="button" class="btn btn-sm" @click="copyApiInvite">复制</button>
     </p>
 
     <p v-if="error" class="aistarslab-remote-error">{{ error }}</p>
@@ -84,11 +89,17 @@ import { toast } from 'vue-sonner'
 import { videoAPI } from '~/composables/useApi'
 
 const invitePath = ref('')
+const apiInvitePath = ref('')
 const loading = ref(true)
 const inviteUrl = computed(() => {
   if (!invitePath.value) return ''
   if (typeof window === 'undefined') return invitePath.value
   return `${window.location.origin}${invitePath.value}`
+})
+const apiInviteUrl = computed(() => {
+  if (!apiInvitePath.value) return ''
+  if (typeof window === 'undefined') return apiInvitePath.value
+  return `${window.location.origin}${apiInvitePath.value}`
 })
 const saving = ref(false)
 const error = ref('')
@@ -130,6 +141,7 @@ async function load() {
     modelChoices.value = res?.models || []
     resolutionChoices.value = res?.resolutions || resolutionChoices.value
     invitePath.value = String(res?.invite_path || '')
+    apiInvitePath.value = String(res?.api_invite_path || '')
     keyMasked.value = String(res?.linglu?.api_key_masked || '')
     applyPolicy(res?.policy)
   } catch (e) {
@@ -144,6 +156,16 @@ async function copyInvite() {
   try {
     await navigator.clipboard.writeText(inviteUrl.value)
     toast.success('注册链接已复制')
+  } catch {
+    toast.error('复制失败，请手动选择链接')
+  }
+}
+
+async function copyApiInvite() {
+  if (!apiInviteUrl.value) return
+  try {
+    await navigator.clipboard.writeText(apiInviteUrl.value)
+    toast.success('API 邀请链接已复制')
   } catch {
     toast.error('复制失败，请手动选择链接')
   }

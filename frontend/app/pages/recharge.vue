@@ -10,6 +10,9 @@
       <div v-if="productTab === 'credits' || productTab === 'double11'" class="recharge-notice">
         <p><strong>充值前请注意：</strong></p>
         <ul>
+          <li v-if="customRechargeMode">
+            当前账号为管理员指定充值档，仅可选择页面展示的金额。
+          </li>
           <li v-if="productTab === 'double11'">
             积分超市积分有效期以套餐标注为准（当前为 <strong>90 / 180 天</strong>，自充值到账之日起计算），逾期未使用自动失效，不予延期或退款。
           </li>
@@ -317,7 +320,8 @@ const membershipPage = ref({
   rules: [],
 })
 const rechargeTier = ref('standard')
-const showMembership = computed(() => rechargeTier.value !== 'special_invite')
+const customRechargeMode = ref(false)
+const showMembership = computed(() => rechargeTier.value !== 'special_invite' && !customRechargeMode.value)
 const productTab = ref('credits')
 const creditsPerYuan = ref(10)
 const selectedId = ref('')
@@ -575,12 +579,16 @@ async function loadConfig() {
     if (double11Meta.value.enabled && double11Meta.value.ends_at) startCountdownTick()
     else stopCountdownTick()
     rechargeTier.value = pkgRes?.recharge_tier === 'special_invite' ? 'special_invite' : 'standard'
-    if (rechargeTier.value === 'special_invite' && productTab.value === 'membership') {
+    customRechargeMode.value = !!pkgRes?.custom_recharge
+    if ((rechargeTier.value === 'special_invite' || customRechargeMode.value) && productTab.value === 'membership') {
+      productTab.value = 'credits'
+    }
+    if (customRechargeMode.value && productTab.value === 'double11') {
       productTab.value = 'credits'
     }
     creditsPerYuan.value = Number(pkgRes?.credits_per_yuan) > 0 ? Number(pkgRes.credits_per_yuan) : 10
     balance.value = balRes?.balance ?? user.value?.credits_balance ?? null
-    if (rechargeTier.value !== 'special_invite') await loadMembership()
+    if (rechargeTier.value !== 'special_invite' && !customRechargeMode.value) await loadMembership()
     if (!selectedId.value) {
       selectedId.value = packagesForTab(productTab.value)[0]?.id || ''
     }
@@ -730,6 +738,9 @@ async function resumeOrderFromQuery() {
 }
 
 onMounted(() => {
+  const tabRaw = String(route.query.tab || '').trim().toLowerCase()
+  if (tabRaw === 'membership' || tabRaw === 'member') productTab.value = 'membership'
+  else if (tabRaw === 'double11' || tabRaw === 'credits') productTab.value = tabRaw === 'double11' ? 'double11' : 'credits'
   void loadConfig().then(() => resumeOrderFromQuery())
 })
 

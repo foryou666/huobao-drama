@@ -58,7 +58,7 @@ export function isDedicatedChannelPath(path) {
 }
 
 /** 频道域名仍可打开的账号页：积分调整/清零、明细、充值、工作记录。 */
-const CHANNEL_ACCOUNT_PATHS = ['/settings', '/activity', '/recharge', '/open-platform', '/pricing', '/recharge-agreement', '/creators', '/agents']
+const CHANNEL_ACCOUNT_PATHS = ['/settings', '/activity', '/recharge', '/open-platform', '/docs', '/pricing', '/recharge-agreement', '/creators', '/agents']
 
 export function isEnterpriseChannelAccountPath(path) {
   const clean = String(path || '').split('?')[0]

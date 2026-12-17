@@ -554,7 +554,16 @@
             </button>
           </div>
 
+          <NuxtLink
+            v-if="submitReplaceCta?.to && submitReplaceCta?.label"
+            :to="submitReplaceCta.to"
+            class="composer-submit composer-submit-cta"
+          >
+            <span>{{ submitReplaceCta.label }}</span>
+            <span v-if="submitReplaceCta.sub" class="composer-submit-cost">{{ submitReplaceCta.sub }}</span>
+          </NuxtLink>
           <button
+            v-else
             type="button"
             class="composer-submit"
             :disabled="submitBusy || submitDisabled || !prompt.trim() || ((officialMode || grokMode || jimengLikeMode || trainingMode || aistarslabMode || aigcccMode || sparkHubLikeMode) && !fixedModel)"
@@ -813,6 +822,10 @@ const props = defineProps({
   forceAdaptiveAspect: { type: Boolean, default: false },
   /** 生成按钮旁展示的积分提示 */
   creditCostHint: { type: String, default: '' },
+  /** 覆盖按钮积分文案（如非会员引流：「会员最低 0.09 元/s」） */
+  creditHintOverride: { type: String, default: '' },
+  /** 替换提交按钮为跳转 CTA（如非会员去开通）{ label, to, sub? } */
+  submitReplaceCta: { type: Object, default: null },
   /** 按秒计费单价（官方 Seedance 页） */
   creditCostPerSecond: { type: Number, default: null },
   /** 按秒计费划线标价（如通道4 Fast 促销前） */
@@ -1537,6 +1550,9 @@ const displayCreditHint = computed(() => {
 
 /** 生成按钮积分展示：支持划线标价（如通道4 Fast / 用户通道折扣） */
 const creditHintParts = computed(() => {
+  const override = String(props.creditHintOverride || '').trim()
+  if (override) return { list: null, text: override }
+
   const text = displayCreditHint.value
   if (!text) return null
 
@@ -4660,6 +4676,13 @@ defineExpose({ loadFromItem, clearPrompt, clearDraft, setPromptText })
   cursor: pointer;
   background: linear-gradient(135deg, #4c7dff 0%, #7c4dff 100%);
   box-shadow: 0 8px 24px rgba(76, 125, 255, 0.35);
+}
+
+a.composer-submit-cta {
+  text-decoration: none;
+  box-sizing: border-box;
+  text-align: center;
+  line-height: 1.25;
 }
 
 .composer-submit-cost {

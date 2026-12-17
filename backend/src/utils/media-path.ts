@@ -112,13 +112,16 @@ export async function ensureLocalMediaPath(relativePath: string): Promise<string
   } catch { /* ignore */ }
 
   const normalized = normalizeStaticPath(relativePath)
-  if (!normalized.startsWith('static/') || !isOssConfigured()) return ''
+  if (!normalized || path.isAbsolute(normalized) || /^[a-z]+:\/\//i.test(normalized)) return ''
+  // 与 resolveMediaFilePath 保持一致：允许传入 'videos/x.mp4' 这类省略 static/ 的写法
+  const staticPath = normalized.startsWith('static/') ? normalized : `static/${normalized}`
+  if (!isOssConfigured()) return ''
 
-  const cached = inFlight.get(normalized)
+  const cached = inFlight.get(staticPath)
   if (cached) return cached
 
   const task = (async () => {
-    const objectKey = await findExistingOssObjectKey(normalized)
+    const objectKey = await findExistingOssObjectKey(staticPath)
     if (!objectKey) return ''
     try {
       return await downloadFromOss(objectKey)
@@ -126,10 +129,10 @@ export async function ensureLocalMediaPath(relativePath: string): Promise<string
       return ''
     }
   })()
-  inFlight.set(normalized, task)
+  inFlight.set(staticPath, task)
   try {
     return await task
   } finally {
-    inFlight.delete(normalized)
+    inFlight.delete(staticPath)
   }
 }

@@ -1,55 +1,49 @@
 <template>
-  <div class="mt-body-fill">
-    <aside class="mt-side">
-      <div class="mt-side-title">
-        <span>项目列表</span>
-      </div>
-      <div class="mt-side-group">星标项目</div>
-      <button
-        v-for="item in starredItems"
-        :key="'s-' + item.id"
-        type="button"
-        class="mt-side-item"
-        @click="openDrama(item.id)"
-      >
-        {{ item.title }}
-      </button>
-      <div v-if="!starredItems.length" class="mt-side-item" style="cursor:default;opacity:.5">暂无星标</div>
-
-      <div class="mt-side-group">我可访问的项目</div>
-      <button
-        v-for="item in filteredItems"
-        :key="item.id"
-        type="button"
-        class="mt-side-item"
-        @click="openDrama(item.id)"
-      >
-        {{ item.title }}
-      </button>
-    </aside>
-
+  <div class="mt-body-fill mt-page">
     <section class="mt-content">
+      <div class="mt-page-head">
+        <div>
+          <h1>在线审片</h1>
+          <p>{{ summary.total || 0 }} 个项目 · {{ summary.pending || 0 }} 个待审版本</p>
+        </div>
+      </div>
+
       <div class="mt-content-head">
         <div class="mt-tabs">
-          <button type="button" class="mt-tab" :class="{ active: tab === 'all' }" @click="tab = 'all'">全部项目</button>
-          <button type="button" class="mt-tab" :class="{ active: tab === 'pending' }" @click="openPending">
-            待审看板
-            <span v-if="summary.pending" class="mt-badge pending" style="margin-left:6px">{{ summary.pending }}</span>
+          <button type="button" class="mt-tab" :class="{ active: tab === 'all' }" @click="tab = 'all'">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.6" cy="6" r="1" /><circle cx="3.6" cy="12" r="1" /><circle cx="3.6" cy="18" r="1" /></svg>
+            全部项目
           </button>
-          <button type="button" class="mt-tab" :class="{ active: tab === 'starred' }" @click="tab = 'starred'">星标项目</button>
+          <button type="button" class="mt-tab" :class="{ active: tab === 'pending' }" @click="openPending">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h5l2 3h4l2-3h5" /><path d="M5.5 5h13l2.5 7v6a2 2 0 0 1-2 2h-14a2 2 0 0 1-2-2v-6z" /></svg>
+            待审看板
+            <span v-if="summary.pending" class="mt-badge pending">{{ summary.pending }}</span>
+          </button>
+          <button type="button" class="mt-tab" :class="{ active: tab === 'starred' }" @click="tab = 'starred'">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3.8l2.6 5.2 5.7.8-4.1 4.1 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4.1 5.7-.8z" /></svg>
+            星标项目
+          </button>
           <button type="button" class="mt-tab" :class="{ active: tab === 'inbox' }" @click="openInbox">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6" /><path d="M10.4 20a2 2 0 0 0 3.2 0" /></svg>
             通知
-            <span v-if="unreadCount" class="mt-badge pending" style="margin-left:6px">{{ unreadCount }}</span>
+            <span v-if="unreadCount" class="mt-badge pending">{{ unreadCount }}</span>
           </button>
           <button type="button" class="mt-tab" :class="{ active: tab === 'todo' }" @click="openTodo">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3" /><path d="M8 12.2l2.6 2.6L16 9.4" /></svg>
             待办
-            <span v-if="todoPending" class="mt-badge pending" style="margin-left:6px">{{ todoPending }}</span>
+            <span v-if="todoPending" class="mt-badge pending">{{ todoPending }}</span>
           </button>
-          <button type="button" class="mt-tab" :class="{ active: tab === 'reports' }" @click="openReports">报表</button>
+          <button type="button" class="mt-tab" :class="{ active: tab === 'reports' }" @click="openReports">
+            <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M9.5 20V4M15 20v-7M20.5 20v-4" /></svg>
+            报表
+          </button>
         </div>
         <div class="mt-actions">
           <input v-if="tab !== 'pending'" v-model="keyword" class="mt-search" type="search" placeholder="搜索项目">
-          <button type="button" class="mt-btn" :disabled="loading" @click="refresh">刷新</button>
+          <button type="button" class="mt-btn" :disabled="loading" @click="refresh">
+            <svg class="mt-btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6.3" /><path d="M20 5v6h-6" /></svg>
+            刷新
+          </button>
         </div>
       </div>
 
@@ -158,6 +152,7 @@
         <table v-else class="mt-table">
           <thead>
             <tr>
+              <th style="width:72px">成片</th>
               <th>项目</th>
               <th>分集 / 版本</th>
               <th>上传人</th>
@@ -167,6 +162,14 @@
           </thead>
           <tbody>
             <tr v-for="item in pendingItems" :key="item.id" @click="openPendingItem(item)">
+              <td>
+                <div class="mt-pending-thumb">
+                  <img v-if="item.thumbnail_url" :src="mediaUrl(item.thumbnail_url)" alt="">
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 9.5l5 2.5-5 2.5z" />
+                  </svg>
+                </div>
+              </td>
               <td>
                 <div class="mt-proj-name">
                   <div class="mt-proj-avatar" :style="{ background: avatarColor(item.drama_title) }">
@@ -185,7 +188,10 @@
               <td>{{ item.uploaded_by_name || '—' }}</td>
               <td>{{ formatTime(item.updated_at || item.created_at) }}</td>
               <td>
-                <button type="button" class="mt-btn mt-btn-primary" style="padding:4px 10px" @click.stop="openPendingItem(item)">去审片</button>
+                <button type="button" class="mt-btn mt-btn-primary" style="padding:4px 10px" @click.stop="openPendingItem(item)">
+                  <svg class="mt-btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.5l10 6.5-10 6.5z" /></svg>
+                  去审片
+                </button>
               </td>
             </tr>
           </tbody>
@@ -195,7 +201,7 @@
       <template v-else>
         <div v-if="loading" class="mt-empty">加载中…</div>
         <div v-else-if="!tableItems.length" class="mt-empty">暂无项目</div>
-        <table v-else class="mt-table">
+        <table v-else class="mt-table mt-table-projects">
           <thead>
             <tr>
               <th>项目名称</th>
@@ -213,8 +219,7 @@
                     {{ (item.title || '?').slice(0, 1) }}
                   </div>
                   <div>
-                    <div>{{ item.title }}</div>
-                    <div style="color:var(--mt-text-3);font-size:11px;margin-top:2px">#{{ item.id }}</div>
+                    <div class="mt-proj-title">{{ item.title }}</div>
                   </div>
                 </div>
               </td>
@@ -229,21 +234,17 @@
                   type="button"
                   class="mt-star"
                   :class="{ on: item.starred }"
+                  :title="item.starred ? '取消星标' : '设为星标'"
                   @click.stop="toggleStar(item)"
-                >★</button>
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.8l2.6 5.2 5.7.8-4.1 4.1 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4.1 5.7-.8z" /></svg>
+                </button>
               </td>
             </tr>
           </tbody>
         </table>
       </template>
     </section>
-
-    <div class="mt-float-card">
-      <div>全部项目：<strong>{{ summary.total || 0 }}</strong></div>
-      <div>星标：<strong>{{ summary.starred || 0 }}</strong></div>
-      <div>待审版本：<strong>{{ summary.pending || 0 }}</strong></div>
-      <div v-if="tab === 'pending'">看板条目：<strong>{{ pendingItems.length }}</strong></div>
-    </div>
   </div>
 </template>
 
@@ -251,10 +252,11 @@
 import { toast } from 'vue-sonner'
 import { reviewAPI } from '~/composables/useApi'
 
-definePageMeta({ layout: 'review' })
+definePageMeta({ layout: 'default' })
 
 const loading = ref(false)
 const error = ref('')
+
 const items = ref([])
 const pendingItems = ref([])
 const notifications = ref([])
@@ -278,6 +280,13 @@ const tableItems = computed(() => {
   if (tab.value === 'starred') list = list.filter(i => i.starred)
   return list
 })
+
+function mediaUrl(url) {
+  if (!url) return ''
+  const s = String(url)
+  if (/^https?:\/\//i.test(s) || s.startsWith('/')) return s
+  return `/${s}`
+}
 
 function avatarColor(title) {
   const s = String(title || '')

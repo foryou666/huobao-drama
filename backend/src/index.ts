@@ -56,6 +56,7 @@ import media from './routes/media.js'
 import teams from './routes/teams.js'
 import payments from './routes/payments.js'
 import partnerApi from './routes/partner-api.js'
+import openLinglu from './routes/open-linglu.js'
 import partners from './routes/partners.js'
 import agentKeys from './routes/agent-keys.js'
 import mcp from './routes/mcp.js'
@@ -169,6 +170,8 @@ api.route('/comfy-minimax', comfyMinimax)
 api.route('/channel-15', comfyMinimax)
 // 合作商 Agent API（Bearer pk_…，不走用户 JWT）
 api.route('/partner/v1', partnerApi)
+// 对外开放 · 灵鹿兼容（Bearer yg_…）
+api.route('/open', openLinglu)
 // WorkBuddy MCP（Bearer yg_/wo_）
 api.route('/mcp', mcp)
 // LibTV 对齐 Agent-IM OpenAPI

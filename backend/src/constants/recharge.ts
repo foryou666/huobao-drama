@@ -256,13 +256,39 @@ export function isDouble11PromoActive(nowMs = Date.now()): boolean {
   return nowMs <= t
 }
 
+/** 管理员按用户配置的自定义金额档 id：uc_10 / uc_20 … */
+const CUSTOM_RECHARGE_ID_RE = /^uc_(\d+)$/i
+
+export function buildCustomRechargePackage(yuan: number): RechargePackage {
+  const y = Math.floor(Number(yuan))
+  if (!Number.isFinite(y) || y < 1) throw new Error('无效金额')
+  return {
+    id: `uc_${y}`,
+    label: `${y} 元`,
+    yuan: y,
+    credits: y * CREDITS_PER_YUAN,
+    zone: 'standard',
+    creditValidDays: STANDARD_RECHARGE_CREDIT_VALID_DAYS,
+  }
+}
+
+export function parseCustomRechargeYuanFromPackageId(id?: string | null): number | null {
+  const m = CUSTOM_RECHARGE_ID_RE.exec(String(id || '').trim())
+  if (!m) return null
+  const yuan = Math.floor(Number(m[1]))
+  return Number.isFinite(yuan) && yuan >= 1 ? yuan : null
+}
+
 export function findRechargePackage(id?: string | null): RechargePackage | null {
   const key = String(id || '').trim()
   if (!key) return null
-  return RECHARGE_PACKAGES.find(item => item.id === key)
+  const fromList = RECHARGE_PACKAGES.find(item => item.id === key)
     || SPECIAL_INVITE_RECHARGE_PACKAGES.find(item => item.id === key)
     || DOUBLE11_RECHARGE_PACKAGES.find(item => item.id === key)
-    || null
+  if (fromList) return fromList
+  const customYuan = parseCustomRechargeYuanFromPackageId(key)
+  if (customYuan != null) return buildCustomRechargePackage(customYuan)
+  return null
 }
 
 export function listRechargePackagesForUser(canSeeCampStarter: boolean): RechargePackage[] {

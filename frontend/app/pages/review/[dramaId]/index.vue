@@ -1,8 +1,11 @@
 <template>
-  <div class="mt-body-fill">
+  <div class="mt-body-fill mt-page">
     <aside class="mt-side">
       <div class="mt-side-title">
-        <button type="button" class="mt-btn mt-btn-ghost" style="padding:4px 8px" @click="navigateTo('/review')">← 列表</button>
+        <button type="button" class="mt-btn mt-btn-ghost mt-btn-xs" @click="navigateTo('/review')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+          返回列表
+        </button>
       </div>
       <div class="mt-side-group">当前项目</div>
       <div class="mt-side-item active" style="cursor:default">{{ drama?.title || '…' }}</div>
@@ -23,13 +26,34 @@
         <div>
           <h2 style="margin:0 0 6px;font-size:18px">{{ drama?.title }}</h2>
           <div class="mt-tabs" style="margin:0">
-            <button type="button" class="mt-tab" :class="{ active: tab === 'files' }" @click="tab = 'files'">文件</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'packages' }" @click="tab = 'packages'">审片包</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'members' }" @click="tab = 'members'">成员</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'flows' }" @click="tab = 'flows'">流程</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'shares' }" @click="openShares">分享</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
-            <button type="button" class="mt-tab" :class="{ active: tab === 'trash' }" @click="openTrash">回收站</button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'files' }" @click="tab = 'files'">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.4l2 2.4h6.6a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z" /></svg>
+              文件
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'packages' }" @click="tab = 'packages'">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 8.2 12 3.4 3.5 8.2 12 13z" /><path d="M3.5 8.2v8.1L12 21.2l8.5-4.9V8.2" /></svg>
+              审片包
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'members' }" @click="tab = 'members'">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.2" r="3.2" /><path d="M3.2 19.6c0-3.2 2.6-5.1 5.8-5.1s5.8 1.9 5.8 5.1" /><path d="M16.8 5.4a3 3 0 0 1 0 5.6M18.4 19.6c0-2.2-.7-3.7-2-4.6" /></svg>
+              成员
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'flows' }" @click="tab = 'flows'">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6" r="2.5" /><circle cx="17.5" cy="18" r="2.5" /><path d="M6.5 8.5v6.6a2.9 2.9 0 0 0 2.9 2.9h5.6" /></svg>
+              流程
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'shares' }" @click="openShares">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="17.5" cy="6" r="2.5" /><circle cx="6.5" cy="12" r="2.5" /><circle cx="17.5" cy="18" r="2.5" /><path d="M8.7 10.8l6.6-3.6M8.7 13.2l6.6 3.6" /></svg>
+              分享
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8M17 7h3M4 17h3M12 17h8" /><circle cx="14.5" cy="7" r="2.2" /><circle cx="9.5" cy="17" r="2.2" /></svg>
+              设置
+            </button>
+            <button type="button" class="mt-tab" :class="{ active: tab === 'trash' }" @click="openTrash">
+              <svg class="mt-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V5h5v2M6.5 7l.9 12.5h9.2L17.5 7" /><path d="M10 11v5M14 11v5" /></svg>
+              回收站
+            </button>
           </div>
         </div>
         <div class="mt-actions">
@@ -80,7 +104,7 @@
             @dblclick="openPlayer(ep)"
             @contextmenu.prevent="openCtxMenu($event, ep)"
           >
-            <div class="mt-file-thumb">
+            <div class="mt-file-thumb" :class="{ empty: !ep.latest_submission }">
               <img v-if="ep.latest_submission?.thumbnail_url" :src="mediaUrl(ep.latest_submission.thumbnail_url)" alt="">
               <video
                 v-else-if="ep.latest_submission?.video_url"
@@ -88,12 +112,15 @@
                 muted
                 preload="metadata"
               />
-              <span v-else style="color:var(--mt-text-3);font-size:12px">未上传</span>
+              <div v-else class="mt-file-thumb-empty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.5V5.2" /><path d="M7.8 9.4 12 5.2l4.2 4.2" /><path d="M4.5 15.4v3.1A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3.1" /></svg>
+                <span>未上传</span>
+              </div>
               <span v-if="ep.latest_submission" class="mt-file-ver">v{{ ep.latest_submission.version }}</span>
             </div>
             <div class="mt-file-meta">
               <strong>{{ ep.latest_submission?.title || ep.display_name || `第${ep.episode_number}集.mp4` }}</strong>
-              <div class="mt-file-sub">
+              <div v-if="ep.latest_submission" class="mt-file-sub">
                 <span>{{ formatDuration(ep.latest_submission?.duration_sec) }}</span>
                 <span>{{ formatTime(ep.latest_submission?.created_at) }}</span>
               </div>
@@ -529,7 +556,7 @@
 import { toast } from 'vue-sonner'
 import { reviewAPI, uploadAPI } from '~/composables/useApi'
 
-definePageMeta({ layout: 'review' })
+definePageMeta({ layout: 'default' })
 
 const route = useRoute()
 const dramaId = computed(() => Number(route.params.dramaId))
@@ -566,12 +593,12 @@ const packageBusy = ref(false)
 const statuses = ref([])
 const commentTags = ref([])
 const activity = ref([])
-const settingsColor = ref('#7b61ff')
+const settingsColor = ref('#09caf5')
 const settingsBrand = ref('')
 const newStatusLabel = ref('')
 const newStatusColor = ref('#94a3b8')
 const newTagName = ref('')
-const newTagColor = ref('#7b61ff')
+const newTagColor = ref('#09caf5')
 const members = ref([])
 const opcMembers = ref([])
 const acl = ref(null)
@@ -589,7 +616,7 @@ const ctxX = ref(0)
 const ctxY = ref(0)
 const ctxEpisode = ref(null)
 const ctxSub = ref('')
-const colorPresets = ['#ef4444', '#f59e0b', '#22c55e', '#2dd4bf', '#3b82f6', '#7b61ff', '#ec4899', '#a3a3a3']
+const colorPresets = ['#ef4444', '#f59e0b', '#22c55e', '#2dd4bf', '#3b82f6', '#09caf5', '#ec4899', '#a3a3a3']
 
 const episodesWithSubmission = computed(() => episodes.value.filter(ep => ep.latest_submission?.id))
 
@@ -693,7 +720,7 @@ function statusDot(key) {
   if (key === 'rejected') return '#ef4444'
   if (key === 'first_pass' || key === 'second_pass') return '#3b82f6'
   if (key === 'pending') return '#f59e0b'
-  return '#7b61ff'
+  return '#09caf5'
 }
 
 function onCtxKeydown(e) {
@@ -808,6 +835,10 @@ function triggerUpload() {
     toast.warning('请先单击选择一集')
     return
   }
+  if (Number(selectedEpisode.value.system_shot_count || 0) <= 2) {
+    toast.error('素材镜头生成记录不符合要求')
+    return
+  }
   fileRef.value?.click()
 }
 
@@ -852,6 +883,10 @@ async function onUpload(e) {
   const file = e.target?.files?.[0]
   e.target.value = ''
   if (!file || !selectedEpisode.value) return
+  if (Number(selectedEpisode.value.system_shot_count || 0) <= 2) {
+    toast.error('素材镜头生成记录不符合要求')
+    return
+  }
   uploading.value = true
   uploadPercent.value = 0
   uploadPhase.value = 'meta'
@@ -1207,7 +1242,7 @@ async function load() {
     flows.value = detail?.flows || []
     acl.value = detail?.acl || null
     report.value = detail?.report || null
-    settingsColor.value = detail?.settings?.color_mark || detail?.drama?.color_mark || '#7b61ff'
+    settingsColor.value = detail?.settings?.color_mark || detail?.drama?.color_mark || '#09caf5'
     settingsBrand.value = detail?.settings?.brand_name || detail?.drama?.brand_name || ''
     otherProjects.value = (list?.items || []).filter(p => p.id !== dramaId.value).slice(0, 12)
     try {

@@ -2,6 +2,7 @@
  * 特价通道上游：灵鹿（linglulink.com）
  * - Seedance 按条（*-per-video）：本站售价 = 上游单价 × 2
  * - Magi / minimax-h3 / wan-3 按秒等：本站售价 = 上游单价 × 1.1
+ * - HappyWan 特价版：本站售价 = 上游 discount × 1.2（独立频道，不进活动通道）
  * - minimax-h3按条：本站一口价 ¥2/条
  * - minimax-h3 wudou：本站一口价 150 积分/条（上游 discount ¥0.55/条）
  * 1 元 = 100 积分。活动套餐须在请求体带 preset=discount。
@@ -34,6 +35,8 @@ export const LINGLU_VIDEO_MODELS = {
   MINIMAX_H3_WUDOU: 'minimax-h3-wudou',
   /** Wan 3.0 按秒（展示名 wan-3） */
   WAN_3: 'wan-3.0',
+  /** HappyWan 特价版（按秒；独立「限时特价」频道，preset=discount） */
+  HAPPYWAN: 'happywan',
 } as const
 
 export type LingluVideoModel = (typeof LINGLU_VIDEO_MODELS)[keyof typeof LINGLU_VIDEO_MODELS]
@@ -56,6 +59,8 @@ export const LINGLU_VIDEO_MODEL_ALIASES: Record<string, LingluVideoModel> = {
   'wan-3': LINGLU_VIDEO_MODELS.WAN_3,
   'wan3': LINGLU_VIDEO_MODELS.WAN_3,
   'wan-3.0-per-second': LINGLU_VIDEO_MODELS.WAN_3,
+  'HappyWan': LINGLU_VIDEO_MODELS.HAPPYWAN,
+  'happy-wan': LINGLU_VIDEO_MODELS.HAPPYWAN,
 }
 
 /** 本站在售活动 SKU（上游已下线的型号勿再列入） */
@@ -93,6 +98,8 @@ export const LINGLU_USER_PRICE_MULTIPLIER = 2
 /** 活动通道加价 10%（Magi / minimax-h3 / wan-3 按秒等） */
 export const LINGLU_MAGI_USER_PRICE_MULTIPLIER = 1.1
 export const LINGLU_PLUS10_MULTIPLIER = LINGLU_MAGI_USER_PRICE_MULTIPLIER
+/** HappyWan 刊例：上游 discount × 2（超级会员限时专属折见 happywan-channel） */
+export const LINGLU_HAPPYWAN_USER_PRICE_MULTIPLIER = 2
 /** minimax-h3按条：本站一口价（元/条） */
 export const LINGLU_MINIMAX_H3_PER_VIDEO_USER_YUAN = 2
 /** minimax-h3 wudou：本站一口价（积分/条）。上游 discount 约 ¥0.55/条，不跟加价倍率走 */
@@ -145,6 +152,13 @@ const WAN3_SECONDS = [
   21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
 ] as const
 const WAN3_ASPECTS = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', 'adaptive'] as const
+
+const HAPPYWAN_SECONDS = [
+  2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+  21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+  41, 42, 43, 44, 45,
+] as const
+const HAPPYWAN_ASPECTS = ['1:1', '16:9', '21:9', '4:3', '3:4', '9:16'] as const
 
 const MAGI_SECONDS = [
   4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
@@ -335,6 +349,27 @@ export const LINGLU_MODEL_SPECS: Record<LingluVideoModel, LingluModelSpec> = {
     imageRequired: false,
     refLimits: { images: 30, videos: 10, audios: 10 },
   },
+  [LINGLU_VIDEO_MODELS.HAPPYWAN]: {
+    id: LINGLU_VIDEO_MODELS.HAPPYWAN,
+    label: 'HappyWan',
+    billing: 'per_second',
+    markup: LINGLU_HAPPYWAN_USER_PRICE_MULTIPLIER,
+    api: 'videos',
+    // 灵鹿 discount 特价版（无参考视频）：480p 0.12 / 720p 0.26 / 1080p 0.48 元/秒；有参考视频按 2 倍
+    upstreamYuanByResolution: {
+      '480p': 0.12,
+      '720p': 0.26,
+      '1080p': 0.48,
+    },
+    resolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '480p',
+    seconds: [...HAPPYWAN_SECONDS],
+    defaultSeconds: 5,
+    aspects: [...HAPPYWAN_ASPECTS],
+    defaultAspect: '16:9',
+    imageRequired: false,
+    refLimits: { images: 9, videos: 3, audios: 3 },
+  },
 }
 
 export function isLingluProvider(provider?: string | null): boolean {
@@ -416,35 +451,54 @@ function effectiveUpstreamYuan(model: string | null | undefined, resolution: str
   return resolveEffectiveUpstreamYuan(id, resolution, fallback)
 }
 
+export type LingluCreditCostOpts = {
+  /** 覆盖型号默认加价（如 API 用户强制上游 ×1.1） */
+  markup?: number
+}
+
 /** 本站积分。按条与时长无关；按秒 = 秒价 × 秒数。 */
 export function resolveLingluUserCreditCost(
   model?: string | null,
   resolution?: string | null,
   duration?: number | null,
+  opts?: LingluCreditCostOpts,
 ): number {
   const id = normalizeLingluVideoModel(model)
-  if (id === LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU) return LINGLU_MINIMAX_H3_WUDOU_USER_CREDITS
+  const markupOverride = opts?.markup
+  // wudou 默认锁 150 积分；有加价覆盖时改走真实上游 × markup
+  if (id === LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU && markupOverride == null) {
+    return LINGLU_MINIMAX_H3_WUDOU_USER_CREDITS
+  }
   const spec = lingluModelSpec(model)
   const res = normalizeLingluResolution(model, resolution)
-  const yuan = effectiveUpstreamYuan(model, res)
+  const yuan = id === LINGLU_VIDEO_MODELS.MINIMAX_H3_WUDOU && markupOverride != null
+    ? LINGLU_MINIMAX_H3_WUDOU_UPSTREAM_YUAN
+    : effectiveUpstreamYuan(model, res)
   if (yuan == null || !(yuan > 0)) return 0
+  const markup = markupOverride != null && Number.isFinite(markupOverride) && markupOverride > 0
+    ? markupOverride
+    : spec.markup
   if (spec.billing === 'per_second') {
-    return userCredits(yuan * normalizeLingluDuration(model, duration), spec.markup)
+    return userCredits(yuan * normalizeLingluDuration(model, duration), markup)
   }
-  return userCredits(yuan, spec.markup)
+  return userCredits(yuan, markup)
 }
 
 /** 按秒型号的每秒积分（用户价）；按条返回 null */
 export function resolveLingluUserCreditCostPerSecond(
   model?: string | null,
   resolution?: string | null,
+  opts?: LingluCreditCostOpts,
 ): number | null {
   const spec = lingluModelSpec(model)
   if (spec.billing !== 'per_second') return null
   const res = normalizeLingluResolution(model, resolution)
   const yuan = effectiveUpstreamYuan(model, res)
   if (yuan == null || !(yuan > 0)) return null
-  return userCredits(yuan, spec.markup)
+  const markup = opts?.markup != null && Number.isFinite(opts.markup) && opts.markup > 0
+    ? opts.markup
+    : spec.markup
+  return userCredits(yuan, markup)
 }
 
 export function lingluUserYuan(
